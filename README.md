@@ -1,70 +1,96 @@
 # Chunkfleet
 
-Chunkfleet runs a Minecraft network of Velocity, a lobby and game modes, on one machine or many. The panel (`chunkfleet`) holds what should run on every machine, with every setting, and serves the web pages and the API. An agent (`chunkfleet-agent`) on each machine runs that machine's servers, each as a systemd unit with its own limits, from blueprints: versioned packages that each describe one kind of server. A small base inside each server links it to its agent, for live settings, status, console lines from the panel, and moving players out before a stop.
+Chunkfleet runs a Minecraft network, a Velocity proxy, a lobby and game modes, on one machine or many, from a web panel. The panel (`chunkfleet`) holds what should run on each machine, with every setting, and serves the pages where you manage it. An agent (`chunkfleet-agent`) on each machine runs that machine's servers, each as a systemd unit with its own memory limit, and keeps them running while the panel is away.
 
-The network's own blueprints live in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint), which builds on this repository's base and `chunkfleet pack`.
+Each server comes from a blueprint: a server template, such as the proxy, the lobby or a game mode, which a developer writes and packs as a zip. You upload blueprints to the panel and make a component of each, which is the blueprint with your settings and memory. The servers a component runs are its instances, such as `smp-1`. Our network's blueprints are in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint).
 
-## Requirements
+## What a machine needs
 
-- **Go** 1.21 or newer, which fetches the release that `go.mod` pins by itself.
-- **Node.js** 22.22 or newer, only to build the web app.
-- **A JDK** 25 or newer, for `Base.jar`, in `JAVA_HOME` or on the `PATH`.
-- **Rust** through [rustup](https://rustup.rs), with a C linker (`build-essential` on Debian or Ubuntu), only for the base's Pumpkin crate. rustup installs the compiler and target that `base/rust/rust-toolchain.toml` pins.
-- **GNU Make.**
+- Linux on x86-64, booted with systemd, with SSH access as root or as a user with sudo. These steps use Debian 13, and their commands use `sudo`; as root, leave it out.
+- `curl`, for the install script: `sudo apt install curl`.
+- Memory for its servers. Each component's memory is a setting, with its blueprint's default, and the panel and the agent take about 30 MB together.
 
-The programs run on Linux. The agent isolates servers on a machine booted with systemd, and runs them as plain child processes elsewhere ([the agent](docs/agent.md)).
+Players need only the proxy's port. The panel listens on 127.0.0.1, and you reach its pages through an SSH tunnel, so it needs no firewall rule.
 
-## Build and test
+## Install
 
+On the machine, run the [install script](scripts/install.sh):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/FF0E/chunkfleet/main/scripts/install.sh | sudo sh
 ```
-make
-make check
+
+It asks for the link of a release's archive, where Enter takes the latest [release](https://github.com/FF0E/chunkfleet/releases), and installs the panel and the agent in `/usr/local/bin` with their systemd units, without starting them. With the script and an archive already on the machine, such as one downloaded from the releases page, run `sudo sh install.sh chunkfleet-linux-amd64.tar.gz` instead.
+
+## Start the panel and log in
+
+Make the panel's folder, write its bootstrap file so that it listens only on 127.0.0.1, make the admin token, and start the panel:
+
+```bash
+sudo install -d -m 700 /var/lib/chunkfleet
+printf 'listen = "127.0.0.1:8080"\ndatabase = "sqlite:chunkfleet.db"\nfiles = "files"\n' | sudo tee /var/lib/chunkfleet/chunkfleet.toml
+sudo chunkfleet reset-admin-token -config /var/lib/chunkfleet/chunkfleet.toml
+sudo systemctl enable --now chunkfleet
 ```
 
-`make` builds the web app, then the panel, which carries it, the agent and `Base.jar`, and puts them into `dist/` with the systemd units `chunkfleet.service` and `chunkfleet-agent.service`. `make web`, `make panel`, `make agent` or `make base` builds one part. Without the web app the Go build and the tests still work, and the panel's pages say that the app is missing. `make check` runs `go vet`, the Go tests, the web app's type check and ESLint, the base's Java tests, and the Rust crate's build and tests.
+The third line shows the admin token, only this once. Copy it and keep it safe, since it opens the panel.
 
-To install the programs on a machine, see the [install guide](docs/install.md). To run them on your own computer, see [development](docs/development.md).
+From your computer, open a tunnel to the panel:
 
-## Releases
+```bash
+ssh -L 8080:127.0.0.1:8080 you@MACHINE
+```
 
-Each [release](https://github.com/FF0E/chunkfleet/releases) carries `chunkfleet-linux-amd64.tar.gz`, which `make release` packs into `dist/`: the panel and the agent for x86-64 Linux, without debug data or the build machine's paths, and their units. [scripts/install.sh](scripts/install.sh) installs it on a machine, as in the [install guide](docs/install.md#1-the-programs-and-their-units).
+Then open http://127.0.0.1:8080 in your browser and log in with the admin token. Notices at the top of every page show problems until they clear.
 
-To make a release, press Run workflow on the [release workflow](.github/workflows/release.yml)'s page under Actions and give the version, such as `v1.2.0`. The workflow builds the archive with `make release` from the newest commit of `main`, tags that commit and publishes the release with notes that GitHub generates. It runs only when started this way, and its Go and npm caches carry over from one run to the next.
+## Add a machine and start its agent
 
-## Layout
+On the Machines page, add the machine, such as `main`. The panel shows its token once, as a line for the agent's settings file. In the shell on the machine, write that file, which only root may read, and start the agent:
+
+```bash
+read -rs LINE   # paste the line token = "..." from the Machines page, then press Enter
+(umask 077; printf 'panel = "http://127.0.0.1:8080"\n%s\n' "$LINE" | sudo tee /etc/chunkfleet-agent.toml >/dev/null)
+unset LINE
+sudo systemctl enable --now chunkfleet-agent
+```
+
+The Machines page now shows the machine online, in systemd mode.
+
+## Run the servers
+
+For our network, continue with its [deploy guide](https://github.com/FF0E/chunkfleet-blueprint/blob/main/README.md#2-the-database) at its database step: it sets up MariaDB, then takes these steps for our servers. Any network takes the same steps on the panel's pages:
+
+1. **Settings:** the network's JDK, which every Java server runs, as the address of a `.tar.gz` from jdk.java.net with its SHA-256, and the game database's address.
+2. **Blueprints:** upload the blueprints' zips.
+3. **Components:** create one for each server, the proxy's first, since it makes the secret the other servers need. A server whose setting has no value, such as a database password, waits with a notice that names the setting until you save it on the component's page.
+
+Within a few minutes the agent fetches the JDK and the servers' downloads, checks each against its SHA-256, and starts the servers. The Instances page shows them running, each with its console.
+
+## More machines
+
+Install the programs on each further machine, then add it and start its agent as above, with the panel's address on the private network between the machines in its settings file. The panel must listen there too: set `listen` in its bootstrap file to its address on that network, such as `10.0.0.1:8080`, restart it with `sudo systemctl restart chunkfleet`, and use that address in place of 127.0.0.1 for the agent on its own machine and for your tunnel. The agents' requests carry the network's secrets over plain HTTP, so the panel warns about an agent that reaches it from a public address, unless TLS covers the way, such as nginx in front of the panel with `proxy_set_header X-Forwarded-Proto $scheme;`.
+
+Velocity dials the servers on other machines at the address that the proxy component's setting `backend-network` or `backend-addresses` gives each machine, which belongs on the private network too, since that traffic is unencrypted. Until a machine has such an address, a notice names it.
+
+## Where things are
 
 | Path | What it holds |
 |---|---|
-| `cmd/chunkfleet/` | The panel program, which also packs blueprints, and its systemd unit |
-| `cmd/chunkfleet-agent/` | The agent program and its systemd unit |
-| `internal/protocol/` | The messages between the panel and the agents, those of the agent's local API, and the blueprint manifest |
-| `internal/blueprint/` | `blueprint.toml`, and the zips that `chunkfleet pack` makes and the panel imports |
-| `internal/panel/` | The panel: bootstrap file, database and migrations, tokens, admin API, agent API, file store, views, and the web app's files |
-| `internal/agent/` | The agent: settings file, talk with the panel, download cache, instance folders and processes, and the local API |
-| [web/](web/) | The web app: the panel's pages as a React single page app, embedded in the panel |
-| [base/](base/) | The base inside each server: `Base.jar` for Paper and Purpur, the Velocity layer, and the crate for Pumpkin plugins |
-| [docs/](docs/) | The design and the reference |
-| `scripts/` | `install.sh`, which installs a release on a machine |
-| `.github/workflows/` | The workflow that builds and publishes releases |
+| `/var/lib/chunkfleet/` | The panel's folder, which only root may read: the bootstrap file `chunkfleet.toml`, the database `chunkfleet.db` with every setting and password, and the blueprint files in `files/` |
+| `/etc/chunkfleet-agent.toml` | The agent's settings: `panel`, the panel's address, and `token`, the machine's token |
+| `/var/lib/chunkfleet-agent/` | The agent's folder: its downloads, and each server's folder and log in `instances/` |
+| `/var/lib/chunkfleet-agent/instances/<instance>.log` | A server's output, such as `smp-1.log` |
 
-## Docs
+The panel and the agent are the units `chunkfleet` and `chunkfleet-agent`, and each server is a unit named after it, such as `chunkfleet-smp-1`. `systemctl status` shows them, and `journalctl -u chunkfleet -u chunkfleet-agent` the panel's and the agent's own output. Start and stop servers on the panel: the agent counts a server stopped with `systemctl` as crashed, and starts a kept one again.
 
-- [Architecture](docs/architecture.md): the design, from the concepts and parts to security and deployment shapes.
-- [The panel](docs/panel.md): the bootstrap file and tokens, the web pages, notices and console, modes on demand, moving an instance, the API, and the panel's unit.
-- [The agent](docs/agent.md): its settings file, how it runs servers in plain and systemd mode, files and placeholders, its data folder, and its unit.
-- [Blueprints and settings](docs/blueprints.md): `blueprint.toml`, settings and secrets, ports and addresses.
-- [The local API](docs/local-api.md): how the base inside a server talks to its agent, with the views for Velocity and the lobby.
-- [The base](base/README.md): how plugins use it on Paper, Velocity and Pumpkin.
-- [The web app](web/README.md): its stack, layout and conventions.
-- [Install](docs/install.md): the panel and an agent on a Debian 13 machine with systemd, and daily work.
-- [Development](docs/development.md): the panel and an agent on your own computer.
+To replace a lost admin token, run `sudo chunkfleet reset-admin-token -config /var/lib/chunkfleet/chunkfleet.toml`, which shows the new one. The old one stops working at once, which logs every browser out.
 
-## Conventions
+## Upgrade
 
-- **One Go module:** the programs in `cmd/`, each with its unit file beside it, the web app in `web/`, and everything else in `internal/`, with the messages both programs share in `internal/protocol/`.
-- **cgo stays off,** so each program is one static file that runs on any Linux.
-- **The standard library comes first,** and an outside module only where it has nothing, such as the pure Go SQLite driver and the TOML parser, pinned exactly in `go.mod` and `go.sum`. `go.mod` keeps the Go tools out of the web app's `node_modules`.
-- **The web app** uses only the admin API, and has its own conventions in its [README](web/README.md#conventions).
-- **The panel's tables** change only through numbered SQL files in `internal/panel/migrations/`, in plain SQL that SQLite and MariaDB both accept; a change is a new file.
-- **Tests** use the standard `testing` package, only where a bug is plausible, and test HTTP handlers through a real server on a temporary database instead of mocks.
-- **Code** is formatted with `gofmt`, and comments say why.
+- **Chunkfleet:** run the install script again on each machine, then `sudo systemctl restart chunkfleet chunkfleet-agent`, or only `chunkfleet-agent` on a machine without the panel. The servers keep running, and the new agent takes them over.
+- **A blueprint:** upload its new version on the Blueprints page, choose it on the component's page, and restart the component's servers on the Instances page, which marks the servers that a restart would change.
+- **The JDK:** set the new one on the Settings page, then restart the Java servers.
+
+## Development
+
+To build Chunkfleet from source, run it on your own computer or change it, see [development](docs/development.md).
