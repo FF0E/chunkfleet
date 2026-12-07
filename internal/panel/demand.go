@@ -12,7 +12,7 @@ import (
 	"github.com/FF0E/chunkfleet/internal/protocol"
 )
 
-// Modes on demand (docs/panel.md). A component whose
+// Modes on demand (architecture, section 9). A component whose
 // blueprint is fresh runs on demand: its instances come and go with the
 // players. The panel keeps its ready count of instances waiting for players,
 // starts one more while players wait in Velocity for the mode, never runs

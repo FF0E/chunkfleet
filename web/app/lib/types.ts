@@ -1,4 +1,4 @@
-// What the panel's API answers, as docs/panel.md describes it.
+// What the panel's API answers, as docs/api.md describes it.
 
 export type Notice = { text: string; link: string };
 

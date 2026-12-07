@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Moving a kept instance to another machine (docs/panel.md):
+// Moving a kept instance to another machine (architecture, section 10):
 // the agent of the machine it leaves stops it and sends its folder to the
 // panel as a tar archive, and the agent of the machine it goes to unpacks
 // that archive in place of the instance's folder before its first start

@@ -1,4 +1,4 @@
-// The panel's admin API (docs/panel.md). Requests carry the login
+// The panel's admin API (docs/api.md). Requests carry the login
 // cookie, which the browser adds by itself, so the app never holds the token.
 
 export class ApiError extends Error {

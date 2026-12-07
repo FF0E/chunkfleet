@@ -79,7 +79,7 @@ type machineView struct {
 	LastSeen *time.Time      `json:"last_seen,omitempty"`
 	Facts    json.RawMessage `json:"facts"`
 	// Address is where Velocity dials the machine's servers that take
-	// players (Addresses in docs/blueprints.md), empty while it has none.
+	// players (architecture, section 5.3), empty while it has none.
 	Address string `json:"address,omitempty"`
 	// Metrics are from the agent's last report, while the machine is online.
 	Metrics *protocol.Metrics `json:"metrics,omitempty"`

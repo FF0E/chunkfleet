@@ -1,5 +1,5 @@
-# The Chunkfleet panel as a systemd unit: /etc/systemd/system/chunkfleet.service, as the install guide
-# (docs/install.md) installs it.
+# The Chunkfleet panel as a systemd unit: /etc/systemd/system/chunkfleet.service, where scripts/install.sh
+# installs it.
 [Unit]
 Description=Chunkfleet panel
 After=network.target

@@ -24,7 +24,7 @@ import (
 const File = "blueprint.toml"
 
 var (
-	// Names are lowercase words joined by hyphens, as docs/blueprints.md says.
+	// Names are lowercase words joined by hyphens.
 	nameRe    = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 	versionRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 	sha256Re  = regexp.MustCompile(`^[0-9a-f]{64}$`)

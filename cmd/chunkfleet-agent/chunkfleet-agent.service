@@ -1,5 +1,5 @@
-# The Chunkfleet agent as a systemd unit: /etc/systemd/system/chunkfleet-agent.service, as the install guide
-# (docs/install.md) installs it.
+# The Chunkfleet agent as a systemd unit: /etc/systemd/system/chunkfleet-agent.service, where
+# scripts/install.sh installs it.
 [Unit]
 Description=Chunkfleet agent
 After=network.target

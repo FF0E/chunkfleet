@@ -13,7 +13,7 @@ import (
 )
 
 // Moving a kept instance to another machine with its folder, as
-// docs/panel.md describes it. The admin names the machine; the
+// section 10 of the architecture describes it. The admin names the machine; the
 // instance stops where it is, and its agent sends its folder to the panel as
 // a tar archive (upload).
 // The panel keeps the archive in its file store and gives the instance its
