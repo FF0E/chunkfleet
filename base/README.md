@@ -1,6 +1,6 @@
 # Base
 
-The code inside each server that links it to the agent on its machine ([architecture, section 3](../docs/architecture.md#3-the-parts-and-what-each-owns)). It reports the server's status, hands the server's settings to the server's own plugins live, runs console lines from the panel, and moves the players out before a stop, all through the agent's [local API](../docs/local-api.md), which it finds through `AGENT_URL` and `AGENT_TOKEN` in its environment. A server started without them, outside the panel, runs as if the base were not there.
+The code inside each server that links it to the agent on its machine ([architecture, section 3](../docs/architecture.md#3-the-parts-and-what-each-owns)). It reports the server's status, hands the server's settings to the server's own plugins live, runs console lines from the panel, and moves the players out before a stop, all through the agent's [local API](../docs/local-api.md), which it finds through `AGENT_URL` and `AGENT_TOKEN` in its environment. A server started without them, outside the panel, runs as if the base were not there. The settings it hands over hold secrets in clear, such as database passwords, so never log them.
 
 | Folder | What it holds |
 |---|---|
@@ -31,7 +31,7 @@ base.send(player, "lobby");                                         // or a mode
 base.done();                                                        // the round is over
 ```
 
-The settings hold secrets in clear, such as database passwords, so never log them. `done()` sets the phase to `done` and stops taking players; the panel then deletes an instance of a [mode on demand](../docs/panel.md#modes-on-demand), once the drain has moved its players to the lobby.
+`done()` sets the phase to `done` and stops taking players; the panel then deletes an instance of a [mode on demand](../docs/architecture.md#9-modes-on-demand), once the drain has moved its players to the lobby.
 
 ## On Velocity
 
@@ -67,8 +67,6 @@ base::joinable(false);                          // takes no one new
 base::send(&player, "lobby");                   // or a mode's component name
 base::done();                                   // the round is over
 ```
-
-As on Paper, the settings hold secrets in clear, so never log them.
 
 ## Build and test
 

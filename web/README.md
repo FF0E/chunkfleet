@@ -1,6 +1,6 @@
 # The web app
 
-The panel's pages are a React single page app, which the panel's program carries once it is built ([the panel](../docs/panel.md#web-pages)). The app uses only the panel's admin API. Building it needs Node.js 22.22 or newer; running it needs nothing but the panel.
+The panel's pages are a React single page app, which the panel's program carries once it is built, so running it needs nothing but the panel. The app uses only the panel's [admin API](../docs/api.md). Building it needs Node.js, as the [requirements](../docs/development.md#requirements) say.
 
 | Path | What it holds |
 |---|---|
@@ -20,7 +20,7 @@ npm run typecheck
 npm run lint
 ```
 
-The build goes into `build/client`, which git leaves out, and the panel's Go build then carries it; `make` in the repository's root does both. `npm run dev` serves the app with hot reload at http://localhost:5173 and passes `/v1/` on to a panel at 127.0.0.1:8080, so logging in works as usual.
+The build goes into `build/client`, which git leaves out, and the panel's Go build then carries it; `make` in the repository's root does both. Run the type check and ESLint, with the React Hooks and TanStack Query plugins, after each change. `npm run dev` serves the app with hot reload at http://localhost:5173 and passes `/v1/` on to a panel at 127.0.0.1:8080, so logging in works as usual.
 
 ## Conventions
 
@@ -29,8 +29,7 @@ The build goes into `build/client`, which git leaves out, and the panel's Go bui
 - **Reading data.** Every request goes through TanStack Query. Each page's `clientLoader` waits for its data from `queryClient.query()` through `load()`, which sends the app to the login page on a 401, and components read the same queries with `useSuspenseQuery`. Never use `ensureQueryData` or `staleTime: 'static'`, which return cached data even after an invalidation. The client's default `staleTime` is 5 s.
 - **Writes.** Every write, forms included, is a `useMutation` that invalidates the queries it changes, never a `clientAction` or `useFetcher`. Forms check their input before they send it, and each write reports its result in a toast or at its field.
 - **Polling.** With `refetchInterval`: the notices and the instances every 2 s, and a console every second.
-- **Login.** The panel keeps the admin token in a cookie that the app cannot read, and the app never stores it.
+- **Login.** The panel keeps the admin token in a cookie that the app cannot read ([login](../docs/api.md#login)), and the app never stores it.
 - **Theme.** The system's light or dark setting, also when it changes, unless the admin picks Light or Dark, which `localStorage` remembers. The script in `app/lib/theme.ts` applies it before the first paint.
 - **States.** Every page shows its loading, empty and error states, and works on a phone.
 - **Text.** Sentence case and plain language. The name Chunkfleet is the only branding.
-- **Checks.** After each change, `npm run typecheck`, and `npm run lint` with the React Hooks and TanStack Query plugins.
