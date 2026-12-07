@@ -25,6 +25,12 @@ make check
 
 To install the programs on a machine, see the [install guide](docs/install.md). To run them on your own computer, see [development](docs/development.md).
 
+## Releases
+
+Each [release](https://github.com/FF0E/chunkfleet/releases) carries `chunkfleet-linux-amd64.tar.gz`, which `make release` packs into `dist/`: the panel and the agent for x86-64 Linux, without debug data or the build machine's paths, and their units. [scripts/install.sh](scripts/install.sh) installs it on a machine, as in the [install guide](docs/install.md#1-the-programs-and-their-units).
+
+To make a release, push a tag `vX.Y.Z` on a commit of `main`, such as `git tag v1.2.0 && git push origin v1.2.0`. The [release workflow](.github/workflows/release.yml) then builds the archive with `make release` and publishes the release with notes that GitHub generates. It builds every push to `main` the same way, which fills the Go and npm caches that the runs for tags use.
+
 ## Layout
 
 | Path | What it holds |
@@ -38,6 +44,8 @@ To install the programs on a machine, see the [install guide](docs/install.md). 
 | [web/](web/) | The web app: the panel's pages as a React single page app, embedded in the panel |
 | [base/](base/) | The base inside each server: `Base.jar` for Paper and Purpur, the Velocity layer, and the crate for Pumpkin plugins |
 | [docs/](docs/) | The design and the reference |
+| `scripts/` | `install.sh`, which installs a release on a machine |
+| `.github/workflows/` | The workflow that builds and publishes releases |
 
 ## Docs
 

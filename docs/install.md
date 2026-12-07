@@ -5,25 +5,30 @@ How to install the panel and an agent on one Debian 13 machine. The panel and th
 ## Before you start
 
 - A Debian 13 x86-64 machine with SSH access as root or as a user with sudo, with memory for the servers it will run ([deployment shapes](architecture.md#9-deployment-shapes)).
-- On your computer, this repository's build: `make` makes `dist/` with the panel `chunkfleet`, which carries its web app, the agent `chunkfleet-agent` and their units ([README](../README.md#build-and-test)).
-- `curl` on the machine, for the API: `sudo apt install curl`.
+- `curl` on the machine, for the install script and the API: `sudo apt install curl`.
 
 The panel listens only on 127.0.0.1 here, so it needs no firewall rule, and its pages are reached through an SSH tunnel, as in [daily work](#daily-work).
 
 ## 1. The programs and their units
 
-From your computer, in the repository folder:
+On the machine, run the [install script](../scripts/install.sh):
 
 ```bash
-scp dist/chunkfleet dist/chunkfleet-agent dist/chunkfleet.service dist/chunkfleet-agent.service you@MACHINE:
+curl -fsSL https://raw.githubusercontent.com/FF0E/chunkfleet/main/scripts/install.sh | sudo sh
+```
+
+It asks for the link of a release's archive, `chunkfleet-linux-amd64.tar.gz`, where Enter takes the latest [release](https://github.com/FF0E/chunkfleet/releases). It installs the panel `chunkfleet`, which carries its web app, and the agent `chunkfleet-agent` in `/usr/local/bin`, and their units in `/etc/systemd/system`. It reloads systemd but starts nothing. The question also takes the path of an archive on the machine, and `sudo sh -s -- LINK` in place of `sudo sh` above gives the link or path without the question.
+
+To build from source instead, run `make release` on your computer, which packs the same archive into `dist/` ([README](../README.md#releases)). Then, from your computer, in the repository folder:
+
+```bash
+scp dist/chunkfleet-linux-amd64.tar.gz scripts/install.sh you@MACHINE:
 ```
 
 On the machine, in your home folder:
 
 ```bash
-sudo install -m 755 chunkfleet chunkfleet-agent /usr/local/bin/
-sudo install -m 644 chunkfleet.service chunkfleet-agent.service /etc/systemd/system/
-sudo systemctl daemon-reload
+sudo sh install.sh chunkfleet-linux-amd64.tar.gz
 ```
 
 ## 2. Start the panel
@@ -96,4 +101,4 @@ Daily work happens on the panel's pages. From your computer, open a tunnel to th
 
 - **A new blueprint version:** upload its zip on the Blueprints page, choose the new version on the component's page, save, and restart its server on the Instances page. With the API: import the zip as in step 4, then `api -X PATCH -d '{"version":"1.0.1"}' 127.0.0.1:8080/v1/components/smp`, then `restart` as above.
 - **The network's JDK:** set its new address and SHA-256 on the Settings page or as in step 4, then restart the Java servers.
-- **The panel and the agent:** build them, copy them to the machine and install them as in step 1, then `sudo systemctl restart chunkfleet chunkfleet-agent`. The servers keep running, and the new agent takes them over. When a unit file changes, install it as in step 1 and run `sudo systemctl daemon-reload` before the restart.
+- **The panel and the agent:** run the install script again as in step 1, then `sudo systemctl restart chunkfleet chunkfleet-agent`. The servers keep running, and the new agent takes them over.
