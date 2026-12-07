@@ -1,0 +1,12 @@
+[package]
+name = "chunkfleet-base"
+version = "0.3.0"
+edition = "2024"
+
+[dependencies]
+# Full version string: 0.2.1+26.3-26.51. Cargo ignores the build metadata, so pin the plain version.
+pumpkin-plugin-api = "=0.2.1"
+# The bindings for WASI 0.2, for requests through wasi:http that never wait.
+wasip2 = "=1.0.4"
+# The JSON of the local API. The plugin API already brings it.
+serde_json = "=1.0.154"

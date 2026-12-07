@@ -1,0 +1,43 @@
+# The Chunkfleet panel as a systemd unit: /etc/systemd/system/chunkfleet.service, as the install guide
+# (docs/install.md) installs it.
+[Unit]
+Description=Chunkfleet panel
+After=network.target
+
+[Service]
+# Root, inside the sandbox below. The bootstrap file, the database and the blueprint files live in
+# /var/lib/chunkfleet, which only root may enter.
+StateDirectory=chunkfleet
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/chunkfleet serve -config /var/lib/chunkfleet/chunkfleet.toml
+Restart=always
+RestartSec=5
+# Go keeps its memory below GOMEMLIMIT, under the hard limit. The panel weighs least for CPU, and when
+# the machine runs out of memory it goes before Velocity, the lobby and MariaDB (architecture, section 7).
+Environment=GOMEMLIMIT=100MiB
+MemoryMax=128M
+CPUWeight=10
+OOMScoreAdjust=500
+# The rest of the system is read only, homes, devices and other processes are hidden, and there is no
+# way to gain privileges or change the kernel.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

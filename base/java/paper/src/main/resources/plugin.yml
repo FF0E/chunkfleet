@@ -1,0 +1,6 @@
+name: Base
+# Filled in from the version in build.gradle.kts at build time. Keep the token as is.
+version: '@version@'
+main: io.github.ff0e.chunkfleet.base.BasePlugin
+api-version: '26.3'
+description: Chunkfleet's shared base. It links the server to the Chunkfleet agent on its machine for its status, live settings, console lines from the panel and moving players out before a stop.

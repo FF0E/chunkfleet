@@ -1,0 +1,19 @@
+# Build output
+/dist/
+.gradle/
+.kotlin/
+build/
+target/
+
+# Jars outside the build folders
+*.jar
+!gradle-wrapper.jar
+
+# The programs built with go build in this folder, the panel's database, and the agent's settings file with its
+# machine token, in case they run inside the repository
+/chunkfleet
+/chunkfleet-agent
+*.db
+*.db-shm
+*.db-wal
+chunkfleet-agent.toml
