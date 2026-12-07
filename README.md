@@ -14,13 +14,13 @@ Players need only the proxy's port. The panel listens on 127.0.0.1, and you reac
 
 ## Install
 
-On the machine, run the [install script](scripts/install.sh):
+On the machine that runs the panel, run the [install script](scripts/install.sh) twice, once for the panel and once for the agent. A further machine needs only the agent, as under [More machines](#more-machines).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/FF0E/chunkfleet/main/scripts/install.sh | sudo sh
 ```
 
-It asks for the download address of a [release](https://github.com/FF0E/chunkfleet/releases), where Enter takes the latest. A given version has an address such as `https://github.com/FF0E/chunkfleet/releases/download/v1.2.0`. The script downloads the panel and the agent from there, installs them in `/usr/local/bin` and writes their systemd units, without starting them. In place of an address, it takes a folder on the machine that holds the two programs, `chunkfleet-linux-amd64` and `chunkfleet-agent-linux-amd64`, such as one they were downloaded into from the releases page. With the script on the machine too, an address or a folder as its argument skips the question, such as `sudo sh install.sh FOLDER`.
+It asks whether to install the panel or the agent, then for the direct link to that program's file, where Enter takes the file from the latest [release](https://github.com/FF0E/chunkfleet/releases). Each release carries the panel as `chunkfleet-linux-amd64` and the agent as `chunkfleet-agent-linux-amd64`, so a given version's agent has a link such as `https://github.com/FF0E/chunkfleet/releases/download/v1.2.0/chunkfleet-agent-linux-amd64`. In place of a link, it takes the path of a file on the machine. Whatever the file is called, the script installs the program in `/usr/local/bin` as `chunkfleet` or `chunkfleet-agent` and writes its systemd unit, without starting it. Arguments answer the questions in the same order, such as `sudo sh install.sh agent FILE` with the script on the machine, or `sudo sh -s panel` in place of `sudo sh` after the pipe.
 
 ## Start the panel and log in
 
@@ -68,7 +68,7 @@ Within a few minutes the agent fetches the JDK and the servers' downloads, check
 
 ## More machines
 
-Install the programs on each further machine, then add it and start its agent as above, with the panel's address on the private network between the machines in its settings file. The panel must listen there too: set `listen` in its bootstrap file to its address on that network, such as `10.0.0.1:8080`, restart it with `sudo systemctl restart chunkfleet`, and use that address in place of 127.0.0.1 for the agent on its own machine and for your tunnel. The agents' requests carry the network's secrets over plain HTTP, so the panel warns about an agent that reaches it from a public address, unless TLS covers the way, such as nginx in front of the panel with `proxy_set_header X-Forwarded-Proto $scheme;`.
+On each further machine, install only the agent, then add the machine and start its agent as above, with the panel's address on the private network between the machines in its settings file. The panel must listen there too: set `listen` in its bootstrap file to its address on that network, such as `10.0.0.1:8080`, restart it with `sudo systemctl restart chunkfleet`, and use that address in place of 127.0.0.1 for the agent on its own machine and for your tunnel. The agents' requests carry the network's secrets over plain HTTP, so the panel warns about an agent that reaches it from a public address, unless TLS covers the way, such as nginx in front of the panel with `proxy_set_header X-Forwarded-Proto $scheme;`.
 
 Velocity dials the servers on other machines at the address that the proxy component's setting `backend-network` or `backend-addresses` gives each machine, which belongs on the private network too, since that traffic is unencrypted. Until a machine has such an address, a notice names it.
 
@@ -87,7 +87,7 @@ To replace a lost admin token, run `sudo chunkfleet reset-admin-token -config /v
 
 ## Upgrade
 
-- **Chunkfleet:** run the install script again on each machine, which replaces the programs and their units, then `sudo systemctl restart chunkfleet chunkfleet-agent`, or only `chunkfleet-agent` on a machine without the panel. The servers keep running, and the new agent takes them over.
+- **Chunkfleet:** on each machine, run the install script again for each program it has, which replaces the program and its unit, then `sudo systemctl restart chunkfleet chunkfleet-agent`, or only `chunkfleet-agent` on a machine without the panel. The servers keep running, and the new agent takes them over.
 - **A blueprint:** upload its new version on the Blueprints page, choose it on the component's page, and restart the component's servers on the Instances page, which marks the servers that a restart would change.
 - **The JDK:** set the new one on the Settings page, then restart the Java servers.
 

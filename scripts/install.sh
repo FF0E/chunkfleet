@@ -1,45 +1,55 @@
 #!/bin/sh
-# Installs or upgrades the panel and the agent from a release, whose programs chunkfleet-linux-amd64 and
-# chunkfleet-agent-linux-amd64 go into /usr/local/bin as chunkfleet and chunkfleet-agent, where their systemd units
-# expect them. The script writes the units, below, into /etc/systemd/system. It reloads systemd but starts and
-# restarts nothing. Run it as root. It asks for the release's download address, such as
-# https://github.com/FF0E/chunkfleet/releases/download/v1.2.0, where Enter takes the latest release, or for a folder
-# that holds the two programs, such as dist/ after make release, unless the address or folder comes as its argument:
+# Installs or upgrades the panel or the agent. It puts the program into /usr/local/bin as chunkfleet or
+# chunkfleet-agent, where its systemd unit expects it, whatever the file is called, and writes that unit, one of the
+# two below, into /etc/systemd/system. It reloads systemd but starts and restarts nothing. Run it as root. It asks
+# whether to install the panel or the agent, then for the direct link to that program's file, where Enter takes the
+# latest release's, or for the path of a file on the machine, such as a build of your own in dist/. Its arguments
+# answer the questions, panel or agent first, then the link or path:
 #
 #   curl -fsSL https://raw.githubusercontent.com/FF0E/chunkfleet/main/scripts/install.sh | sudo sh
-#   sudo sh scripts/install.sh dist
+#   sudo sh scripts/install.sh agent dist/chunkfleet-agent-linux-amd64
 set -eu
-
-latest=https://github.com/FF0E/chunkfleet/releases/latest/download
 
 if [ "$(id -u)" -ne 0 ]; then
 	echo "Run this script as root, such as with sudo." >&2
 	exit 1
 fi
 
-if [ $# -gt 0 ]; then
-	src=$1
-else
-	# The terminal, not standard input, which is the script itself when it comes through a pipe from curl.
-	printf 'Download address of the release or a folder with its programs, or Enter for the latest release:\n%s\n> ' \
-		"$latest" >/dev/tty
+# The questions read the terminal, not standard input, which is the script itself when it comes through a pipe from
+# curl.
+what=${1:-}
+if [ -z "$what" ]; then
+	printf 'Install the panel or the agent? Type panel or agent:\n> ' >/dev/tty
+	read -r what </dev/tty
+fi
+case $what in
+panel) prog=chunkfleet ;;
+agent) prog=chunkfleet-agent ;;
+*)
+	echo "Choose panel or agent." >&2
+	exit 1
+	;;
+esac
+
+latest=https://github.com/FF0E/chunkfleet/releases/latest/download/$prog-linux-amd64
+src=${2:-}
+if [ -z "$src" ]; then
+	printf "Direct link to the %s's file or a path to it on this machine, or Enter for the latest release's:\n%s\n> " \
+		"$what" "$latest" >/dev/tty
 	read -r src </dev/tty
 	src=${src:-$latest}
 fi
-src=${src%/}
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 case $src in
 http://* | https://*)
-	for f in chunkfleet-linux-amd64 chunkfleet-agent-linux-amd64; do
-		curl -fL --progress-bar -o "$tmp/$f" "$src/$f"
-	done
-	dir=$tmp
+	curl -fL --progress-bar -o "$tmp/$prog" "$src"
+	file=$tmp/$prog
 	;;
 *)
-	dir=$src
+	file=$src
 	;;
 esac
 
@@ -114,8 +124,7 @@ CPUWeight=10
 WantedBy=multi-user.target
 EOF
 
-install -m 755 "$dir/chunkfleet-linux-amd64" /usr/local/bin/chunkfleet
-install -m 755 "$dir/chunkfleet-agent-linux-amd64" /usr/local/bin/chunkfleet-agent
-install -m 644 "$tmp/chunkfleet.service" "$tmp/chunkfleet-agent.service" /etc/systemd/system/
+install -m 755 "$file" "/usr/local/bin/$prog"
+install -m 644 "$tmp/$prog.service" /etc/systemd/system/
 systemctl daemon-reload
-echo "Installed chunkfleet and chunkfleet-agent. Nothing was started or restarted."
+echo "Installed the $what as /usr/local/bin/$prog, with the unit $prog.service. Nothing was started or restarted."
