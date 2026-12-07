@@ -53,6 +53,12 @@ http://* | https://*)
 	;;
 esac
 
+# A Linux program starts with the four bytes 0x7f E L F, so a link to a web page or a wrong file stops here.
+if [ "$(head -c 4 "$file")" != "$(printf '\177ELF')" ]; then
+	echo "$src is not a Linux program. Give the direct link to $prog-linux-amd64, or a path to it." >&2
+	exit 1
+fi
+
 cat >"$tmp/chunkfleet.service" <<'EOF'
 # The Chunkfleet panel as a systemd unit: /etc/systemd/system/chunkfleet.service, where scripts/install.sh
 # installs it.
