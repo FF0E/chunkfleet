@@ -1,12 +1,17 @@
-# Every push to main builds the release archive with make release, and a tag such as v1.2.0 also publishes it as a
-# GitHub release. The builds on main fill the Go and npm caches, since a run for a tag may restore the caches of the
-# default branch but not those of another tag.
+# Every push to main builds the release archive with make release. A tag such as v1.2.0, or the Run workflow button
+# on the Actions page with a version, also publishes it as a GitHub release. The builds on main fill the Go and npm
+# caches, since a run for a tag may restore the caches of the default branch but not those of another tag.
 name: release
 
 on:
   push:
     branches: [main]
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to release, such as v1.2.0
+        required: true
 
 jobs:
   release:
@@ -25,7 +30,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: make release
-      - if: startsWith(github.ref, 'refs/tags/v')
-        run: gh release create "$GITHUB_REF_NAME" dist/chunkfleet-linux-amd64.tar.gz --generate-notes
+      # The button's run makes the tag on the commit it built.
+      - if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: gh release create "$VERSION" dist/chunkfleet-linux-amd64.tar.gz --target "$GITHUB_SHA" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
