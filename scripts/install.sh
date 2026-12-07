@@ -1,14 +1,16 @@
 #!/bin/sh
-# Installs or upgrades the panel and the agent from a release archive, chunkfleet-linux-amd64.tar.gz: the programs go
-# into /usr/local/bin, where their systemd units expect them, and the script writes the units, below, into
-# /etc/systemd/system. It reloads systemd but starts and restarts nothing. Run it as root. It asks for the archive's
-# link or a local path, where Enter takes the latest release, unless the link or path comes as its argument:
+# Installs or upgrades the panel and the agent from a release, whose programs chunkfleet-linux-amd64 and
+# chunkfleet-agent-linux-amd64 go into /usr/local/bin as chunkfleet and chunkfleet-agent, where their systemd units
+# expect them. The script writes the units, below, into /etc/systemd/system. It reloads systemd but starts and
+# restarts nothing. Run it as root. It asks for the release's download address, such as
+# https://github.com/FF0E/chunkfleet/releases/download/v1.2.0, where Enter takes the latest release, or for a folder
+# that holds the two programs, such as dist/ after make release, unless the address or folder comes as its argument:
 #
 #   curl -fsSL https://raw.githubusercontent.com/FF0E/chunkfleet/main/scripts/install.sh | sudo sh
-#   sudo sh install.sh chunkfleet-linux-amd64.tar.gz
+#   sudo sh scripts/install.sh dist
 set -eu
 
-latest=https://github.com/FF0E/chunkfleet/releases/latest/download/chunkfleet-linux-amd64.tar.gz
+latest=https://github.com/FF0E/chunkfleet/releases/latest/download
 
 if [ "$(id -u)" -ne 0 ]; then
 	echo "Run this script as root, such as with sudo." >&2
@@ -19,25 +21,27 @@ if [ $# -gt 0 ]; then
 	src=$1
 else
 	# The terminal, not standard input, which is the script itself when it comes through a pipe from curl.
-	printf 'Download link or path of the archive, or Enter for the latest release:\n%s\n> ' "$latest" >/dev/tty
+	printf 'Download address of the release or a folder with its programs, or Enter for the latest release:\n%s\n> ' \
+		"$latest" >/dev/tty
 	read -r src </dev/tty
 	src=${src:-$latest}
 fi
+src=${src%/}
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 case $src in
 http://* | https://*)
-	curl -fL --progress-bar -o "$tmp/release.tar.gz" "$src"
-	archive=$tmp/release.tar.gz
+	for f in chunkfleet-linux-amd64 chunkfleet-agent-linux-amd64; do
+		curl -fL --progress-bar -o "$tmp/$f" "$src/$f"
+	done
+	dir=$tmp
 	;;
 *)
-	archive=$src
+	dir=$src
 	;;
 esac
-
-tar -xzf "$archive" -C "$tmp"
 
 cat >"$tmp/chunkfleet.service" <<'EOF'
 # The Chunkfleet panel as a systemd unit: /etc/systemd/system/chunkfleet.service, where scripts/install.sh
@@ -110,7 +114,8 @@ CPUWeight=10
 WantedBy=multi-user.target
 EOF
 
-install -m 755 "$tmp/chunkfleet" "$tmp/chunkfleet-agent" /usr/local/bin/
+install -m 755 "$dir/chunkfleet-linux-amd64" /usr/local/bin/chunkfleet
+install -m 755 "$dir/chunkfleet-agent-linux-amd64" /usr/local/bin/chunkfleet-agent
 install -m 644 "$tmp/chunkfleet.service" "$tmp/chunkfleet-agent.service" /etc/systemd/system/
 systemctl daemon-reload
 echo "Installed chunkfleet and chunkfleet-agent. Nothing was started or restarted."

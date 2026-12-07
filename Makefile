@@ -1,6 +1,6 @@
 # make builds the panel with its web app, the agent and Base.jar into dist/, and make check runs the tests and
-# checks. make web, panel, agent or base builds one part. make release packs the archive that a GitHub release
-# carries.
+# checks. make web, panel, agent or base builds one part. make release builds the two programs that a GitHub
+# release carries.
 
 .PHONY: all web panel agent base release check clean
 
@@ -28,12 +28,13 @@ base:
 	mkdir -p dist
 	cp base/java/paper/build/libs/Base.jar dist/
 
-# The release holds the panel and the agent for x86-64 Linux, which scripts/install.sh installs with their units.
-# -trimpath leaves this machine's paths out of the programs, and -s -w their debug data. Base.jar stays out, since
-# the blueprints' build makes its own from this repository's source.
+# A release carries the panel and the agent for x86-64 Linux, which scripts/install.sh installs. -trimpath leaves this
+# machine's paths out of the programs, and -s -w their debug data. Base.jar stays out, since the blueprints' build
+# makes its own from this repository's source.
+release_build = GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"
 release: web
-	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/ ./cmd/...
-	tar -czf dist/chunkfleet-linux-amd64.tar.gz -C dist chunkfleet chunkfleet-agent
+	$(release_build) -o dist/chunkfleet-linux-amd64 ./cmd/chunkfleet
+	$(release_build) -o dist/chunkfleet-agent-linux-amd64 ./cmd/chunkfleet-agent
 
 check: web/node_modules
 	go vet ./...

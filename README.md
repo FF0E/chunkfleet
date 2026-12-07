@@ -20,7 +20,7 @@ On the machine, run the [install script](scripts/install.sh):
 curl -fsSL https://raw.githubusercontent.com/FF0E/chunkfleet/main/scripts/install.sh | sudo sh
 ```
 
-It asks for the link of a release's archive, where Enter takes the latest [release](https://github.com/FF0E/chunkfleet/releases), and installs the panel and the agent in `/usr/local/bin` with their systemd units, without starting them. With the script and an archive already on the machine, such as one downloaded from the releases page, run `sudo sh install.sh chunkfleet-linux-amd64.tar.gz` instead.
+It asks for the download address of a [release](https://github.com/FF0E/chunkfleet/releases), where Enter takes the latest. A given version has an address such as `https://github.com/FF0E/chunkfleet/releases/download/v1.2.0`. The script downloads the panel and the agent from there, installs them in `/usr/local/bin` and writes their systemd units, without starting them. In place of an address, it takes a folder on the machine that holds the two programs, `chunkfleet-linux-amd64` and `chunkfleet-agent-linux-amd64`, such as one they were downloaded into from the releases page. With the script on the machine too, an address or a folder as its argument skips the question, such as `sudo sh install.sh FOLDER`.
 
 ## Start the panel and log in
 
@@ -87,7 +87,7 @@ To replace a lost admin token, run `sudo chunkfleet reset-admin-token -config /v
 
 ## Upgrade
 
-- **Chunkfleet:** run the install script again on each machine, then `sudo systemctl restart chunkfleet chunkfleet-agent`, or only `chunkfleet-agent` on a machine without the panel. The servers keep running, and the new agent takes them over.
+- **Chunkfleet:** run the install script again on each machine, which replaces the programs and their units, then `sudo systemctl restart chunkfleet chunkfleet-agent`, or only `chunkfleet-agent` on a machine without the panel. The servers keep running, and the new agent takes them over.
 - **A blueprint:** upload its new version on the Blueprints page, choose it on the component's page, and restart the component's servers on the Instances page, which marks the servers that a restart would change.
 - **The JDK:** set the new one on the Settings page, then restart the Java servers.
 

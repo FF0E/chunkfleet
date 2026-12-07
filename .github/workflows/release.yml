@@ -1,6 +1,6 @@
-# Run by hand from the Actions page with a version such as v1.2.0: it builds the release archive with make release
-# from the newest commit of main, tags that commit and publishes a GitHub release. The Go and npm caches carry over
-# from one run to the next.
+# Run by hand from the Actions page with a version such as v1.2.0: it builds the panel and the agent with make release
+# from the newest commit of main, tags that commit and publishes a GitHub release that carries the two programs. The
+# Go and npm caches carry over from one run to the next.
 name: release
 
 on:
@@ -27,7 +27,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: make release
-      - run: gh release create "$VERSION" dist/chunkfleet-linux-amd64.tar.gz --target "$GITHUB_SHA" --generate-notes
+      - run: |
+          gh release create "$VERSION" --target "$GITHUB_SHA" --generate-notes \
+            dist/chunkfleet-linux-amd64 dist/chunkfleet-agent-linux-amd64
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
