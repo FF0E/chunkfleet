@@ -17,7 +17,7 @@ make
 make check
 ```
 
-`make` builds the web app, then the panel, which carries it, the agent and `Base.jar`, and puts them into `dist/` with the systemd units. `make web`, `make panel`, `make agent` or `make base` builds one part. Without the web app the Go build and the tests still work, and the panel's pages say that the app is missing. `make check` runs `go vet`, the Go tests, the web app's type check and ESLint, the base's Java tests, and the Rust crate's build and tests.
+`make` builds the web app, then the panel, which carries it, the agent and `Base.jar`, and puts them into `dist/`. `make web`, `make panel`, `make agent` or `make base` builds one part. Without the web app the Go build and the tests still work, and the panel's pages say that the app is missing. `make check` runs `go vet`, the Go tests, the web app's type check and ESLint, the base's Java tests, and the Rust crate's build and tests.
 
 ## Run it on your computer
 
@@ -63,8 +63,8 @@ The blueprint format is described where blueprints are written, in [FF0E/chunkfl
 
 | Path | What it holds |
 |---|---|
-| `cmd/chunkfleet/` | The panel program, which also packs blueprints, and its systemd unit |
-| `cmd/chunkfleet-agent/` | The agent program and its systemd unit |
+| `cmd/chunkfleet/` | The panel program, which also packs blueprints |
+| `cmd/chunkfleet-agent/` | The agent program |
 | `internal/protocol/` | The messages between the panel and the agents, those of the agent's local API, and the blueprint manifest |
 | `internal/blueprint/` | `blueprint.toml`, and the zips that `chunkfleet pack` makes and the panel imports |
 | `internal/panel/` | The panel: bootstrap file, database and migrations, tokens, admin API, agent API, file store, views, and the web app's files |
@@ -72,14 +72,14 @@ The blueprint format is described where blueprints are written, in [FF0E/chunkfl
 | [web/](../web/) | The web app: the panel's pages as a React single page app, embedded in the panel |
 | [base/](../base/) | The base inside each server: `Base.jar` for Paper and Purpur, the Velocity layer, and the crate for Pumpkin plugins |
 | `docs/` | This guide, the [architecture](architecture.md), the [panel's API](api.md) and the [local API](local-api.md) |
-| `scripts/` | `install.sh`, which installs a release on a machine |
+| `scripts/` | `install.sh`, which installs a release on a machine and writes the panel's and the agent's systemd units |
 | `.github/workflows/` | The workflow that builds and publishes releases |
 
 The [web app](../web/README.md) and the [base](../base/README.md) each have a README of their own.
 
 ## Conventions
 
-- **One Go module:** the programs in `cmd/`, each with its unit file beside it, the web app in `web/`, and everything else in `internal/`, with the messages both programs share in `internal/protocol/`.
+- **One Go module:** the programs in `cmd/`, the web app in `web/`, and everything else in `internal/`, with the messages both programs share in `internal/protocol/`.
 - **cgo stays off,** so each program is one static file that runs on any Linux.
 - **The standard library comes first,** and an outside module only where it has nothing, such as the pure Go SQLite driver and the TOML parser, pinned exactly in `go.mod` and `go.sum`. `go.mod` keeps the Go tools out of the web app's `node_modules`.
 - **The web app** uses only the admin API, and has its own conventions in its [README](../web/README.md#conventions).
@@ -89,6 +89,6 @@ The [web app](../web/README.md) and the [base](../base/README.md) each have a RE
 
 ## Releases
 
-Each [release](https://github.com/FF0E/chunkfleet/releases) carries `chunkfleet-linux-amd64.tar.gz`, which `make release` packs into `dist/`: the panel and the agent for x86-64 Linux, without debug data or the build machine's paths, and their units, as [scripts/install.sh](../scripts/install.sh) installs them.
+Each [release](https://github.com/FF0E/chunkfleet/releases) carries `chunkfleet-linux-amd64.tar.gz`, which `make release` packs into `dist/`: the panel and the agent for x86-64 Linux, without debug data or the build machine's paths, which [scripts/install.sh](../scripts/install.sh) installs with their units.
 
 To make a release, press Run workflow on the [release workflow](../.github/workflows/release.yml)'s page under Actions and give the version, such as `v1.2.0`. The workflow builds the archive with `make release` from the newest commit of `main`, tags that commit and publishes the release with notes that GitHub generates. It runs only when started this way, and its Go and npm caches carry over from one run to the next.
