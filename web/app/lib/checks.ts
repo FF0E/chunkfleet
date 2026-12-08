@@ -3,7 +3,7 @@
 
 const nameRule = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
-// nameProblem checks a machine's or a component's name by the blueprints'
+// nameProblem checks a machine's or a component's name by the modules'
 // rule for names.
 export function nameProblem(name: string, example: string) {
   if (name === "") return `Give it a name, such as ${example}.`;

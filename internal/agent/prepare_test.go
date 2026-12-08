@@ -39,16 +39,16 @@ func TestPlaceholders(t *testing.T) {
 
 	// The instance's own facts win over settings of the same name.
 	in := protocol.Instance{Name: "smp-1", Component: "smp", Port: 30067, Memory: 2048, Settings: map[string]string{"port": "1", "motd": "Hi"}}
-	v, err := values(in, protocol.Blueprint{JavaOverhead: 400})
+	v, err := values(in, protocol.Module{JavaOverhead: 400})
 	if err != nil || v["port"] != "30067" || v["heap"] != "1648" || v["bind"] != "127.0.0.1:30067" || v["motd"] != "Hi" || v["instance"] != "smp-1" {
 		t.Errorf("values %v, %v", v, err)
 	}
 	in.Address = "0.0.0.0"
-	if v, _ := values(in, protocol.Blueprint{}); v["address"] != "0.0.0.0" || v["bind"] != "0.0.0.0:30067" {
+	if v, _ := values(in, protocol.Module{}); v["address"] != "0.0.0.0" || v["bind"] != "0.0.0.0:30067" {
 		t.Errorf("values with the proxy's address: %v", v)
 	}
 	in.Memory = 400
-	if _, err := values(in, protocol.Blueprint{JavaOverhead: 400}); err == nil {
+	if _, err := values(in, protocol.Module{JavaOverhead: 400}); err == nil {
 		t.Error("memory without room for a heap was accepted")
 	}
 }
@@ -79,7 +79,7 @@ func TestInstall(t *testing.T) {
 	vals := map[string]string{"port": "30067"}
 	ctx := context.Background()
 
-	v1 := protocol.Blueprint{Kept: true,
+	v1 := protocol.Module{Kept: true,
 		Downloads: []protocol.File{{Path: "server.jar", URL: "http://unused.invalid/server.jar", SHA256: jar},
 			{Path: "pumpkin", URL: "http://unused.invalid/pumpkin", SHA256: program, Executable: true}},
 		Files: []protocol.File{{Path: "server.properties", SHA256: conf}, {Path: "plugins/Old.jar", SHA256: plugin}}}
@@ -168,10 +168,10 @@ func TestInstallLinks(t *testing.T) {
 		}
 	}
 	os.WriteFile(dir+".files", []byte("old.txt\n"), 0o600)
-	bp := protocol.Blueprint{Kept: true,
+	mod := protocol.Module{Kept: true,
 		Downloads: []protocol.File{{Path: "plugins/x.jar", URL: "http://unused.invalid/x.jar", SHA256: jar}},
 		Files:     []protocol.File{{Path: "server.properties", SHA256: conf}, {Path: "plugins/x/config.yml", SHA256: conf}, {Path: "eula.txt", SHA256: conf}}}
-	if err := install(context.Background(), c, dir, dir+".files", bp, map[string]string{"port": "30067"}); err != nil {
+	if err := install(context.Background(), c, dir, dir+".files", mod, map[string]string{"port": "30067"}); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(outside, "shadow")); string(data) != "secret" {

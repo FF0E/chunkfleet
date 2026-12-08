@@ -404,7 +404,7 @@ uninstall)
 			rm -f /etc/systemd/system/chunkfleet.service "$panel_dir/chunkfleet"
 			systemctl daemon-reload
 			echo 'Removed the panel. Agents elsewhere keep their servers running, but get no changes.'
-			if confirm 'Also delete /var/lib/chunkfleet, with every setting, password and blueprint of the panel?' n; then
+			if confirm 'Also delete /var/lib/chunkfleet, with every setting, password and module of the panel?' n; then
 				rm -rf /var/lib/chunkfleet
 				echo 'Deleted it.'
 			else

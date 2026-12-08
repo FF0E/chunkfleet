@@ -77,7 +77,7 @@ type queued struct {
 	expires time.Time
 }
 
-// New makes the panel's API on an open database, with blueprint files kept in
+// New makes the panel's API on an open database, with module files kept in
 // the folder files.
 func New(db *sql.DB, files string, log *slog.Logger) *Server {
 	s := &Server{
@@ -107,8 +107,8 @@ func New(db *sql.DB, files string, log *slog.Logger) *Server {
 	m.HandleFunc("GET /v1/machines", s.admin(s.listMachines))
 	m.HandleFunc("POST /v1/machines", s.admin(s.addMachine))
 	m.HandleFunc("DELETE /v1/machines/{name}", s.admin(s.deleteMachine))
-	m.HandleFunc("GET /v1/blueprints", s.admin(s.listBlueprints))
-	m.HandleFunc("POST /v1/blueprints", s.admin(s.addBlueprint))
+	m.HandleFunc("GET /v1/modules", s.admin(s.listModules))
+	m.HandleFunc("POST /v1/modules", s.admin(s.addModule))
 	m.HandleFunc("POST /v1/files", s.admin(s.addFile))
 	m.HandleFunc("GET /v1/settings", s.admin(s.getSettings))
 	m.HandleFunc("PATCH /v1/settings", s.admin(s.changeSettings))

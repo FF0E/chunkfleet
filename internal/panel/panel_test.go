@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FF0E/chunkfleet/internal/blueprint"
+	"github.com/FF0E/chunkfleet/internal/module"
 	"github.com/FF0E/chunkfleet/internal/protocol"
 )
 
@@ -98,7 +98,7 @@ func (p *testPanel) must(want int, method, path, token string, body, v any) {
 	}
 }
 
-const testBlueprint = `
+const testModule = `
 name = "game"
 version = "1.0.0"
 platform = "paper"
@@ -118,7 +118,7 @@ motd = { default = "A game" }
 max-players = { default = 20 }
 `
 
-// packZip packs a component folder made of a blueprint.toml and the files
+// packZip packs a module folder made of a module.toml and the files
 // given, by their paths under files/.
 func packZip(t *testing.T, def string, files map[string]string) []byte {
 	t.Helper()
@@ -134,24 +134,24 @@ func packZip(t *testing.T, def string, files map[string]string) []byte {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, blueprint.File), []byte(def), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, module.File), []byte(def), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if _, err := blueprint.Pack(dir, &buf); err != nil {
+	if _, err := module.Pack(dir, &buf); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
 }
 
-// setup adds the machine main, the blueprint game@1.0.0 and the component game
+// setup adds the machine main, the module game@1.0.0 and the component game
 // with two instances, and returns the machine's token.
 func (p *testPanel) setup() string {
 	p.t.Helper()
 	var m machineView
 	p.must(201, "POST", "/v1/machines", p.admin, map[string]any{"name": "main"}, &m)
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(p.t, testBlueprint, nil), nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "game", "blueprint": "game", "version": "1.0.0",
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(p.t, testModule, nil), nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "game", "module": "game", "version": "1.0.0",
 		"instances": 2, "settings": map[string]string{"motd": "Hello"}}, nil)
 	return m.Token
 }
@@ -231,11 +231,11 @@ func TestDesiredState(t *testing.T) {
 	if len(d.Instances) != 2 || one.Port != 30066 || instance(t, d, "game-2").Port != 30067 {
 		t.Fatalf("instances %+v, want game-1 on 30066 and game-2 on 30067", d.Instances)
 	}
-	if one.Desired != protocol.Running || one.Gen != 1 || one.Blueprint != "game@1.0.0" || d.Blueprints[one.Blueprint].Start == "" {
-		t.Errorf("game-1 is %+v with blueprints %v", one, d.Blueprints)
+	if one.Desired != protocol.Running || one.Gen != 1 || one.Module != "game@1.0.0" || d.Modules[one.Module].Start == "" {
+		t.Errorf("game-1 is %+v with modules %v", one, d.Modules)
 	}
 	if one.Settings["motd"] != "Hello" || one.Settings["max-players"] != "20" {
-		t.Errorf("settings %v, want the component's motd over the blueprint's default, and the default max-players", one.Settings)
+		t.Errorf("settings %v, want the component's motd over the module's default, and the default max-players", one.Settings)
 	}
 
 	// A change raises the instance's gen and the machine's.
@@ -302,11 +302,11 @@ func TestDesiredState(t *testing.T) {
 		t.Errorf("after scaling up game-3 is %+v", g)
 	}
 
-	// A blueprint version never changes: the same import again is fine, other
+	// A module version never changes: the same import again is fine, other
 	// content is refused.
-	p.must(200, "POST", "/v1/blueprints", p.admin, packZip(t, testBlueprint, nil), nil)
-	changed := strings.Replace(testBlueprint, "memory = 2048", "memory = 4096", 1)
-	p.must(409, "POST", "/v1/blueprints", p.admin, packZip(t, changed, nil), nil)
+	p.must(200, "POST", "/v1/modules", p.admin, packZip(t, testModule, nil), nil)
+	changed := strings.Replace(testModule, "memory = 2048", "memory = 4096", 1)
+	p.must(409, "POST", "/v1/modules", p.admin, packZip(t, changed, nil), nil)
 }
 
 func TestWatchHolds(t *testing.T) {
@@ -413,41 +413,41 @@ func TestFiles(t *testing.T) {
 
 }
 
-func TestBlueprintImport(t *testing.T) {
+func TestModuleImport(t *testing.T) {
 	p := newTestPanel(t)
 	machine := p.setup()
 
 	// The files of a zip go into the store, where agents fetch them.
-	def := strings.Replace(testBlueprint, `version = "1.0.0"`, `version = "1.1.0"`, 1)
+	def := strings.Replace(testModule, `version = "1.0.0"`, `version = "1.1.0"`, 1)
 	files := map[string]string{"server.properties": "motd={{motd}}\n", "plugins/Base.jar": "PK\x03\x04\x00jar"}
-	var v blueprintView
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, def, files), &v)
-	if v != (blueprintView{"game", "1.1.0", "mode", "paper", true}) {
+	var v moduleView
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, def, files), &v)
+	if v != (moduleView{"game", "1.1.0", "mode", "paper", true}) {
 		t.Errorf("import answered %+v", v)
 	}
 	p.must(200, "PATCH", "/v1/components/game", p.admin, map[string]any{"version": "1.1.0"}, nil)
-	bp := p.desired(machine).Blueprints["game@1.1.0"]
-	if len(bp.Files) != 2 || len(bp.Downloads) != 1 || bp.Settings["max-players"].Default != "20" {
-		t.Fatalf("manifest %+v", bp)
+	mod := p.desired(machine).Modules["game@1.1.0"]
+	if len(mod.Files) != 2 || len(mod.Downloads) != 1 || mod.Settings["max-players"].Default != "20" {
+		t.Fatalf("manifest %+v", mod)
 	}
-	for _, f := range bp.Files {
+	for _, f := range mod.Files {
 		if status, out := p.call("GET", "/v1/agent/files/"+f.SHA256, machine, nil); status != http.StatusOK || string(out) != files[f.Path] {
 			t.Errorf("%s from the store: status %d, %q", f.Path, status, out)
 		}
 	}
 
-	// A broken zip or blueprint is refused, and so is a used version with
+	// A broken zip or module is refused, and so is a used version with
 	// other files.
-	p.must(400, "POST", "/v1/blueprints", p.admin, []byte("not a zip"), nil)
+	p.must(400, "POST", "/v1/modules", p.admin, []byte("not a zip"), nil)
 	var broken bytes.Buffer
 	zw := zip.NewWriter(&broken)
-	f, _ := zw.Create(blueprint.File)
+	f, _ := zw.Create(module.File)
 	f.Write([]byte(strings.Replace(def, `role = "mode"`, `role = "game"`, 1)))
 	zw.Close()
-	p.must(400, "POST", "/v1/blueprints", p.admin, broken.Bytes(), nil)
+	p.must(400, "POST", "/v1/modules", p.admin, broken.Bytes(), nil)
 	files["server.properties"] = "motd=changed\n"
-	p.must(409, "POST", "/v1/blueprints", p.admin, packZip(t, def, files), nil)
-	if status, _ := p.call("POST", "/v1/blueprints", machine, packZip(t, def, nil)); status != http.StatusUnauthorized {
+	p.must(409, "POST", "/v1/modules", p.admin, packZip(t, def, files), nil)
+	if status, _ := p.call("POST", "/v1/modules", machine, packZip(t, def, nil)); status != http.StatusUnauthorized {
 		t.Errorf("import with a machine token: status %d, want 401", status)
 	}
 }
@@ -529,7 +529,7 @@ motd = { default = "Hi" }
 func TestForwardingSecret(t *testing.T) {
 	p := newTestPanel(t)
 	machine := p.setup()
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, testProxy, nil), nil)
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, testProxy, nil), nil)
 	if _, ok := instance(t, p.desired(machine), "game-1").Settings[forwardingSecret]; ok {
 		t.Error("game-1 has a forwarding secret before there is a proxy")
 	}
@@ -537,7 +537,7 @@ func TestForwardingSecret(t *testing.T) {
 
 	// The panel makes the secret, and answers show secrets masked.
 	var c component
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "blueprint": "proxy", "version": "1.0.0",
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "module": "proxy", "version": "1.0.0",
 		"settings": map[string]string{"db-password": "pw", "motd": "Hello"}}, &c)
 	if want := map[string]string{forwardingSecret: mask, "db-password": mask, "motd": "Hello"}; !maps.Equal(c.Settings, want) {
 		t.Errorf("new proxy's settings %v, want %v", c.Settings, want)
@@ -584,17 +584,17 @@ func TestForwardingSecret(t *testing.T) {
 	}
 
 	// One proxy per network, so there is one secret.
-	p.must(409, "POST", "/v1/components", p.admin, map[string]any{"name": "proxy-two", "blueprint": "proxy", "version": "1.0.0"}, nil)
+	p.must(409, "POST", "/v1/components", p.admin, map[string]any{"name": "proxy-two", "module": "proxy", "version": "1.0.0"}, nil)
 }
 
 // A change of settings touches only the settings it names, so a password left
 // out of a change is not lost.
 func TestSettingsChange(t *testing.T) {
 	p := newTestPanel(t)
-	machine := p.setup() // game's own motd is "Hello"; its blueprint's defaults are "A game" and max-players 20
+	machine := p.setup() // game's own motd is "Hello"; its module's defaults are "A game" and max-players 20
 	p.must(200, "PATCH", "/v1/settings", p.admin, map[string]string{"db-address": "db.internal"}, nil)
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, testProxy, nil), nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "blueprint": "proxy", "version": "1.0.0",
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, testProxy, nil), nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "module": "proxy", "version": "1.0.0",
 		"settings": map[string]string{"db-password": "pw"}}, nil)
 	settings := func(name string) map[string]string {
 		t.Helper()
@@ -611,7 +611,7 @@ func TestSettingsChange(t *testing.T) {
 		t.Errorf("velocity-1 after a change of its motd alone: %v", s)
 	}
 
-	// An empty value or null clears a setting, so the blueprint's default or
+	// An empty value or null clears a setting, so the module's default or
 	// the network's value applies again.
 	p.must(200, "PATCH", "/v1/components/game", p.admin, map[string]any{"settings": map[string]any{"motd": "", "max-players": nil, "db-address": nil}}, nil)
 	if s := settings("game-1"); s["motd"] != "A game" || s["max-players"] != "20" || s["db-address"] != "db.internal" {
@@ -638,8 +638,8 @@ func TestSettingsChange(t *testing.T) {
 func TestRequiredSetting(t *testing.T) {
 	p := newTestPanel(t)
 	machine := p.setup()
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, testProxy, nil), nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "blueprint": "proxy", "version": "1.0.0"}, nil)
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, testProxy, nil), nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "module": "proxy", "version": "1.0.0"}, nil)
 	velocity := func() protocol.Instance {
 		t.Helper()
 		return instance(t, p.desired(machine), "velocity-1")
@@ -663,10 +663,10 @@ func TestPorts(t *testing.T) {
 	p := newTestPanel(t)
 	var m machineView
 	p.must(201, "POST", "/v1/machines", p.admin, map[string]any{"name": "main"}, &m)
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, testBlueprint, nil), nil)
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, testProxy, nil), nil)
-	add := func(name, bp string, port int) (int, []byte) {
-		return p.call("POST", "/v1/components", p.admin, map[string]any{"name": name, "blueprint": bp, "version": "1.0.0", "port": port})
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, testModule, nil), nil)
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, testProxy, nil), nil)
+	add := func(name, mod string, port int) (int, []byte) {
+		return p.call("POST", "/v1/components", p.admin, map[string]any{"name": name, "module": mod, "version": "1.0.0", "port": port})
 	}
 	port := func(name string) protocol.Instance {
 		t.Helper()
@@ -676,10 +676,10 @@ func TestPorts(t *testing.T) {
 	// Pinned ports hold whatever the order, and the proxy's port comes from
 	// its bind setting, never from the range for backends.
 	for _, c := range []struct {
-		name, bp string
-		port     int
+		name, mod string
+		port      int
 	}{{"smp", "game", 30067}, {"velocity", "proxy", 0}, {"lobby", "game", 30066}, {"extra", "game", 0}} {
-		if status, out := add(c.name, c.bp, c.port); status != http.StatusCreated {
+		if status, out := add(c.name, c.mod, c.port); status != http.StatusCreated {
 			t.Fatalf("adding %s: status %d: %s", c.name, status, out)
 		}
 	}
@@ -738,7 +738,7 @@ func TestRemoveMachine(t *testing.T) {
 	main := p.setup()
 	var other machineView
 	p.must(201, "POST", "/v1/machines", p.admin, map[string]any{"name": "other"}, &other)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "solo", "blueprint": "game", "version": "1.0.0", "machines": []string{"other"}}, nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "solo", "module": "game", "version": "1.0.0", "machines": []string{"other"}}, nil)
 
 	// A component whose machines name it keeps it.
 	if status, out := p.call("DELETE", "/v1/machines/other", p.admin, nil); status != http.StatusConflict {
@@ -850,13 +850,13 @@ func TestMove(t *testing.T) {
 }
 
 // A component's page gets a field for each setting: the component's own
-// value, and what applies without one, the network's value or the blueprint's
+// value, and what applies without one, the network's value or the module's
 // default, with secrets only ever masked.
 func TestComponentDetail(t *testing.T) {
 	p := newTestPanel(t)
 	machine := p.setup()
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, testProxy, nil), nil)
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, `
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, testProxy, nil), nil)
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, `
 name = "mode"
 version = "1.0.0"
 platform = "paper"
@@ -869,9 +869,9 @@ start = "{{java}} -jar paper.jar"
 forwarding-secret = { secret = true }
 db-address = { label = "Database", help = "Where MariaDB is." }
 `, nil), nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "blueprint": "proxy", "version": "1.0.0",
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "module": "proxy", "version": "1.0.0",
 		"settings": map[string]string{"db-password": "Hunter22", "extra": "x"}}, nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "mode", "blueprint": "mode", "version": "1.0.0"}, nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "mode", "module": "mode", "version": "1.0.0"}, nil)
 	p.must(200, "PATCH", "/v1/settings", p.admin, map[string]string{"db-address": "db.internal"}, nil)
 	secret := instance(t, p.desired(machine), "game-1").Settings[forwardingSecret]
 	detail := func(name string) (componentDetail, map[string]settingField) {

@@ -17,25 +17,25 @@ import { RouteError } from "~/components/route-error";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { TableRow } from "~/components/ui/table";
 import { mb } from "~/lib/format";
-import { blueprintsQuery, componentsQuery, load, queryClient } from "~/lib/queries";
+import { modulesQuery, componentsQuery, load, queryClient } from "~/lib/queries";
 
 export function clientLoader() {
-  return load(queryClient.query(componentsQuery), queryClient.query(blueprintsQuery));
+  return load(queryClient.query(componentsQuery), queryClient.query(modulesQuery));
 }
 
 export default function Components() {
   const { data: components } = useSuspenseQuery(componentsQuery);
-  const { data: blueprints } = useSuspenseQuery(blueprintsQuery);
-  // A component whose blueprint is fresh runs on demand, so its count is the most at once.
-  const onDemand = (c: { blueprint: string; version: string }) =>
-    blueprints.some((bp) => bp.name === c.blueprint && bp.version === c.version && !bp.kept);
+  const { data: modules } = useSuspenseQuery(modulesQuery);
+  // A component whose module is fresh runs on demand, so its count is the most at once.
+  const onDemand = (c: { module: string; version: string }) =>
+    modules.some((bp) => bp.name === c.module && bp.version === c.version && !bp.kept);
   return (
     <>
       <title>Components: Chunkfleet</title>
       <PageHeader>
         <PageTitle>Components</PageTitle>
         <PageDescription>
-          What should run: each component is made from a blueprint version, with its memory, its instances and its
+          What should run: each component is made from a module version, with its memory, its instances and its
           settings. A name opens its page.
         </PageDescription>
       </PageHeader>
@@ -46,7 +46,7 @@ export default function Components() {
               <CubeIcon />
             </EmptyMedia>
             <EmptyTitle>No components yet</EmptyTitle>
-            <EmptyDescription>Create one below from a blueprint.</EmptyDescription>
+            <EmptyDescription>Create one below from a module.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
@@ -54,7 +54,7 @@ export default function Components() {
           <DataTableHeader>
             <TableRow>
               <DataTableHead>Component</DataTableHead>
-              <DataTableHead>Blueprint</DataTableHead>
+              <DataTableHead>Module</DataTableHead>
               <DataTableHead>Memory</DataTableHead>
               <DataTableHead>Instances</DataTableHead>
               <DataTableHead>Port</DataTableHead>
@@ -68,8 +68,8 @@ export default function Components() {
                     {component.name}
                   </Link>
                 </DataTableCell>
-                <DataTableCell label="Blueprint">
-                  {component.blueprint} {component.version}
+                <DataTableCell label="Module">
+                  {component.module} {component.version}
                 </DataTableCell>
                 <DataTableCell label="Memory" className="tabular-nums">{mb(component.memory)}</DataTableCell>
                 <DataTableCell label="Instances">

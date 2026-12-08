@@ -74,10 +74,10 @@ func roleWeights(role string) (factor, oomScore int) {
 // and cache included; no sight of other processes and no way to gain
 // privileges; only its own port to listen on; its memory as a hard limit
 // without swap; and a CPU weight and out of memory order from its role. The
-// heap stays the start line's {{heap}}, below the limit by the blueprint's
+// heap stays the start line's {{heap}}, below the limit by the module's
 // Java overhead.
-func unitProperties(dir, base string, in protocol.Instance, bp protocol.Blueprint) []string {
-	factor, oomScore := roleWeights(bp.Role)
+func unitProperties(dir, base string, in protocol.Instance, mod protocol.Module) []string {
+	factor, oomScore := roleWeights(mod.Role)
 	weight := in.CPUWeight
 	if weight < 1 {
 		weight = 100 // systemd's default, for a panel that sends none
@@ -156,7 +156,7 @@ func (i *instance) startUnit(ctx context.Context, args, env []string, exited cha
 	}
 	cmd := []string{"--unit=" + name, "--description=" + fmt.Sprintf(unitDescription, i.name, w.in.Gen, w.in.Restart),
 		"--service-type=exec", "--quiet"}
-	for _, p := range unitProperties(i.dir, i.base, w.in, w.bp) {
+	for _, p := range unitProperties(i.dir, i.base, w.in, w.mod) {
 		cmd = append(cmd, "--property="+p)
 	}
 	cmd = append(cmd, "--")
@@ -203,7 +203,7 @@ func (i *instance) adopt(ctx context.Context) {
 		p.stopping, p.killAt = true, time.Now().Add(stopTimeout)
 	}
 	if token := envToken(i.base + ".env"); token != "" {
-		i.link = newLink(token, i.want.bp.Role, liveSettings(p.want, i.want))
+		i.link = newLink(token, i.want.mod.Role, liveSettings(p.want, i.want))
 	}
 	i.proc, i.restart, i.tried = p, restart, gen
 	go u.wait(ctx, p.exited)

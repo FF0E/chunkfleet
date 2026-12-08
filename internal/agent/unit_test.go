@@ -59,7 +59,7 @@ func TestUnitWeights(t *testing.T) {
 		{"mode", 100, []string{"CPUWeight=100", "OOMScoreAdjust=500"}},
 		{"proxy", 5000, []string{"CPUWeight=10000"}}, // systemd's highest
 	} {
-		props := unitProperties("/d", "/b", protocol.Instance{Name: "x-1", Port: 30066, Memory: 256, CPUWeight: c.weight}, protocol.Blueprint{Role: c.role})
+		props := unitProperties("/d", "/b", protocol.Instance{Name: "x-1", Port: 30066, Memory: 256, CPUWeight: c.weight}, protocol.Module{Role: c.role})
 		for _, p := range append(c.want, "MemoryMax=256M", "SocketBindAllow=tcp:30066") {
 			if !slices.Contains(props, p) {
 				t.Errorf("%s with weight %d: no %s in %q", c.role, c.weight, p, props)

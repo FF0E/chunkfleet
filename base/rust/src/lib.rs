@@ -27,7 +27,7 @@ use pumpkin_plugin_api::{Context, Player, Result, Server};
 
 use http::Request;
 
-/// The permissions the base needs, for the plugin's metadata. The blueprint's pumpkin.toml approves them in advance,
+/// The permissions the base needs, for the plugin's metadata. The module's pumpkin.toml approves them in advance,
 /// since Pumpkin started without a terminal skips a plugin whose permissions nobody approved.
 pub const PERMISSIONS: [&str; 3] = ["http.outbound", "sys.env.AGENT_URL", "sys.env.AGENT_TOKEN"];
 

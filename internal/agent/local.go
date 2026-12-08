@@ -52,7 +52,7 @@ const (
 // its base reads, and what it last said. It lives under the agent's lock.
 type link struct {
 	token    string
-	role     string // the server's blueprint's role, which says the view it reads
+	role     string // the server's module's role, which says the view it reads
 	gen      int64  // rises with every change of settings, drain or the view it reads
 	answered bool   // a watch had an answer in this run of the server
 	settings map[string]string
@@ -376,11 +376,11 @@ func (i *instance) queueConsole(c protocol.Command) {
 }
 
 // live reports whether a running server takes a setting live through its
-// base: one its blueprint declares and no placeholder of the blueprint uses
+// base: one its module declares and no placeholder of the module uses
 // (Setting.Restart false). Every other setting, the global ones included,
 // may be in its files, so it applies at the next start.
-func live(bp protocol.Blueprint, name string) bool {
-	s, ok := bp.Settings[name]
+func live(mod protocol.Module, name string) bool {
+	s, ok := mod.Settings[name]
 	return ok && !s.Restart
 }
 
@@ -393,17 +393,17 @@ func restartNeeded(start, now want) bool {
 		return true
 	}
 	x, y := start.in, now.in
-	if x.Component != y.Component || x.Blueprint != y.Blueprint || x.Port != y.Port || x.Address != y.Address ||
+	if x.Component != y.Component || x.Module != y.Module || x.Port != y.Port || x.Address != y.Address ||
 		x.Memory != y.Memory || x.CPUWeight != y.CPUWeight {
 		return true
 	}
 	for name := range x.Settings {
-		if v, ok := y.Settings[name]; (!ok || v != x.Settings[name]) && !live(start.bp, name) {
+		if v, ok := y.Settings[name]; (!ok || v != x.Settings[name]) && !live(start.mod, name) {
 			return true
 		}
 	}
 	for name := range y.Settings {
-		if _, ok := x.Settings[name]; !ok && !live(start.bp, name) {
+		if _, ok := x.Settings[name]; !ok && !live(start.mod, name) {
 			return true
 		}
 	}
@@ -421,8 +421,8 @@ func liveSettings(start, now want) map[string]string {
 	if settings == nil {
 		settings = map[string]string{}
 	}
-	for name := range start.bp.Settings {
-		if !live(start.bp, name) {
+	for name := range start.mod.Settings {
+		if !live(start.mod, name) {
 			continue
 		}
 		if v, ok := now.in.Settings[name]; ok {

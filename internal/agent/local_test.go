@@ -22,9 +22,9 @@ import (
 	"github.com/FF0E/chunkfleet/internal/protocol"
 )
 
-// testBlueprint runs `sleep 600` as its server, so a test plays its base. motd
+// testModule runs `sleep 600` as its server, so a test plays its base. motd
 // is a live setting, size one that applies at the next start.
-var testBlueprint = protocol.Blueprint{Name: "game", Version: "1.0.0", Role: "mode", Kept: true, Memory: 64, Start: "sleep 600",
+var testModule = protocol.Module{Name: "game", Version: "1.0.0", Role: "mode", Kept: true, Memory: 64, Start: "sleep 600",
 	Settings: map[string]protocol.Setting{"motd": {Default: "Hi"}, "size": {Default: "1", Restart: true}}}
 
 // shorten sets the local API's timings for a test, and puts them back after it.
@@ -59,12 +59,12 @@ func newTestAgent(t *testing.T, panel string) (*Agent, context.Context) {
 
 // game is the instance game-n as the panel wants it.
 func game(n int, gen int64, desired string, settings map[string]string) protocol.Instance {
-	return protocol.Instance{Name: fmt.Sprintf("game-%d", n), Component: "game", Blueprint: "game@1.0.0", Port: 30065 + n, Memory: 64,
+	return protocol.Instance{Name: fmt.Sprintf("game-%d", n), Component: "game", Module: "game@1.0.0", Port: 30065 + n, Memory: 64,
 		Settings: settings, Desired: desired, Gen: gen}
 }
 
 func (a *Agent) want(ctx context.Context, gen int64, ins ...protocol.Instance) {
-	a.apply(ctx, &protocol.Desired{Gen: gen, Instances: ins, Blueprints: map[string]protocol.Blueprint{"game@1.0.0": testBlueprint}}, false)
+	a.apply(ctx, &protocol.Desired{Gen: gen, Instances: ins, Modules: map[string]protocol.Module{"game@1.0.0": testModule}}, false)
 }
 
 // waitFor waits until the instance's state is want, and returns its token.
@@ -363,9 +363,9 @@ func TestDrain(t *testing.T) {
 }
 
 func TestLiveSettings(t *testing.T) {
-	bp := protocol.Blueprint{Settings: map[string]protocol.Setting{"motd": {}, "label": {}, "max-players": {Restart: true}}}
+	mod := protocol.Module{Settings: map[string]protocol.Setting{"motd": {}, "label": {}, "max-players": {Restart: true}}}
 	start := want{in: protocol.Instance{Memory: 64, Settings: map[string]string{"motd": "Hi", "label": "A", "max-players": "20", "db-address": "db"}},
-		bp: bp, hasBP: true}
+		mod: mod, hasBP: true}
 	with := func(change func(in *protocol.Instance)) want {
 		w := start
 		w.in.Settings = maps.Clone(start.in.Settings)
@@ -385,7 +385,7 @@ func TestLiveSettings(t *testing.T) {
 			map[string]string{"motd": "Hi", "max-players": "20", "db-address": "db"}},
 		{"a restart setting", with(func(in *protocol.Instance) { in.Settings["max-players"] = "30"; in.Settings["motd"] = "Hey" }), true,
 			map[string]string{"motd": "Hey", "label": "A", "max-players": "20", "db-address": "db"}},
-		{"a setting the blueprint does not declare", with(func(in *protocol.Instance) { in.Settings["db-address"] = "other" }), true, start.in.Settings},
+		{"a setting the module does not declare", with(func(in *protocol.Instance) { in.Settings["db-address"] = "other" }), true, start.in.Settings},
 		{"a new undeclared setting", with(func(in *protocol.Instance) { in.Settings["forwarding-secret"] = "X" }), true, start.in.Settings},
 		{"memory", with(func(in *protocol.Instance) { in.Memory = 128 }), true, start.in.Settings},
 	} {
@@ -406,7 +406,7 @@ func TestLiveSettings(t *testing.T) {
 
 func TestEnvToken(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "smp-1.env")
-	content, _ := environmentFile([]string{"HOME=/x", "AGENT_TOKEN=from-blueprint", "AGENT_URL=http://127.0.0.1:30065", "AGENT_TOKEN=abc-123"})
+	content, _ := environmentFile([]string{"HOME=/x", "AGENT_TOKEN=from-module", "AGENT_URL=http://127.0.0.1:30065", "AGENT_TOKEN=abc-123"})
 	os.WriteFile(path, content, 0o600)
 	if got := envToken(path); got != "abc-123" {
 		t.Errorf("envToken = %q, want the last one, abc-123", got)
@@ -417,9 +417,9 @@ func TestEnvToken(t *testing.T) {
 }
 
 var (
-	proxyBlueprint = protocol.Blueprint{Name: "proxy", Version: "1.0.0", Role: "proxy", Kept: true, Memory: 64, Start: "sleep 600"}
-	lobbyBlueprint = protocol.Blueprint{Name: "lobby", Version: "1.0.0", Role: "lobby", Kept: true, Memory: 64, Start: "sleep 600"}
-	proxyInstance  = protocol.Instance{Name: "velocity-1", Component: "velocity", Blueprint: "proxy@1.0.0", Port: 25565, Memory: 64,
+	proxyModule   = protocol.Module{Name: "proxy", Version: "1.0.0", Role: "proxy", Kept: true, Memory: 64, Start: "sleep 600"}
+	lobbyModule   = protocol.Module{Name: "lobby", Version: "1.0.0", Role: "lobby", Kept: true, Memory: 64, Start: "sleep 600"}
+	proxyInstance = protocol.Instance{Name: "velocity-1", Component: "velocity", Module: "proxy@1.0.0", Port: 25565, Memory: 64,
 		Desired: protocol.Running, Gen: 1}
 	testViews = protocol.Views{Version: "v1",
 		Registry: &protocol.Registry{Components: []protocol.RegistryComponent{{Name: "lobby", Role: "lobby",
@@ -434,9 +434,9 @@ func TestViewsToBases(t *testing.T) {
 	shorten(t, 400*time.Millisecond, time.Minute, time.Minute, time.Second)
 	a, ctx := newTestAgent(t, "")
 	a.apply(ctx, &protocol.Desired{Gen: 1, Instances: []protocol.Instance{proxyInstance,
-		{Name: "lobby-1", Component: "lobby", Blueprint: "lobby@1.0.0", Port: 30066, Memory: 64, Desired: protocol.Running, Gen: 1},
+		{Name: "lobby-1", Component: "lobby", Module: "lobby@1.0.0", Port: 30066, Memory: 64, Desired: protocol.Running, Gen: 1},
 		game(2, 1, protocol.Running, nil)},
-		Blueprints: map[string]protocol.Blueprint{"proxy@1.0.0": proxyBlueprint, "lobby@1.0.0": lobbyBlueprint, "game@1.0.0": testBlueprint}}, false)
+		Modules: map[string]protocol.Module{"proxy@1.0.0": proxyModule, "lobby@1.0.0": lobbyModule, "game@1.0.0": testModule}}, false)
 	names := []string{"velocity-1", "lobby-1", "game-2"}
 	tokens := map[string]string{}
 	for _, name := range names {
@@ -496,7 +496,7 @@ func TestSavedViews(t *testing.T) {
 		t.Skip("needs sleep to stand in for a server")
 	}
 	data := t.TempDir()
-	desired := protocol.Desired{Gen: 1, Instances: []protocol.Instance{proxyInstance}, Blueprints: map[string]protocol.Blueprint{"proxy@1.0.0": proxyBlueprint}}
+	desired := protocol.Desired{Gen: 1, Instances: []protocol.Instance{proxyInstance}, Modules: map[string]protocol.Module{"proxy@1.0.0": proxyModule}}
 	asked := make(chan string, 100) // the views each watch says the agent has
 	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/agent/watch" {

@@ -23,13 +23,13 @@ const partPrefix = ".part-"
 
 var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// cache keeps downloads and blueprint files under their SHA-256, one copy per
+// cache keeps downloads and module files under their SHA-256, one copy per
 // machine. A file is checked when it arrives and never changes after, so every
 // instance can share it read only.
 type cache struct {
 	dir    string
 	client *http.Client
-	panel  string // the panel's address, where blueprint files come from
+	panel  string // the panel's address, where module files come from
 	token  string // the machine token, sent only to the panel
 	// One download at a time: instances that start together often need the
 	// same file, such as a server jar or the JDK, and this way it comes once.
@@ -45,8 +45,8 @@ func (c *cache) download(ctx context.Context, sum, url string) (string, error) {
 	return c.get(ctx, sum, url, "")
 }
 
-// blueprintFile returns the cached copy of a file from the panel's store.
-func (c *cache) blueprintFile(ctx context.Context, sum string) (string, error) {
+// moduleFile returns the cached copy of a file from the panel's store.
+func (c *cache) moduleFile(ctx context.Context, sum string) (string, error) {
 	return c.get(ctx, sum, c.panel+"/v1/agent/files/"+sum, c.token)
 }
 
@@ -103,7 +103,7 @@ func (c *cache) fetch(ctx context.Context, path, sum, url, token string) error {
 		return fmt.Errorf("%s has the SHA-256 %s, not the pinned %s", url, got, sum)
 	}
 	// Read only, so no instance can change what the others share. A file
-	// the blueprint marks executable gets its executable bits when placed.
+	// the module marks executable gets its executable bits when placed.
 	if err := os.Chmod(tmp.Name(), 0o444); err != nil {
 		return err
 	}

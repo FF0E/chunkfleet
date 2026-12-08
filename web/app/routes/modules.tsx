@@ -1,8 +1,8 @@
 import { PackageIcon } from "@phosphor-icons/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 
-import type { Route } from "./+types/blueprints";
-import { UploadBlueprint } from "~/components/blueprints/upload-blueprint";
+import type { Route } from "./+types/modules";
+import { UploadModule } from "~/components/modules/upload-module";
 import {
   DataTable,
   DataTableBody,
@@ -15,28 +15,28 @@ import { PageDescription, PageHeader, PageTitle } from "~/components/page";
 import { RouteError } from "~/components/route-error";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { TableRow } from "~/components/ui/table";
-import { blueprintsQuery, load, queryClient } from "~/lib/queries";
+import { modulesQuery, load, queryClient } from "~/lib/queries";
 
 export function clientLoader() {
-  return load(queryClient.query(blueprintsQuery));
+  return load(queryClient.query(modulesQuery));
 }
 
-export default function Blueprints() {
-  const { data: blueprints } = useSuspenseQuery(blueprintsQuery);
+export default function Modules() {
+  const { data: modules } = useSuspenseQuery(modulesQuery);
   return (
     <>
-      <title>Blueprints: Chunkfleet</title>
+      <title>Modules: Chunkfleet</title>
       <PageHeader>
-        <PageTitle>Blueprints</PageTitle>
-        <PageDescription>The blueprint versions the panel holds, from which components are made.</PageDescription>
+        <PageTitle>Modules</PageTitle>
+        <PageDescription>The module versions the panel holds, from which components are made.</PageDescription>
       </PageHeader>
-      {blueprints.length === 0 ? (
+      {modules.length === 0 ? (
         <Empty className="border">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <PackageIcon />
             </EmptyMedia>
-            <EmptyTitle>No blueprints yet</EmptyTitle>
+            <EmptyTitle>No modules yet</EmptyTitle>
             <EmptyDescription>Upload one below.</EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -44,7 +44,7 @@ export default function Blueprints() {
         <DataTable>
           <DataTableHeader>
             <TableRow>
-              <DataTableHead>Blueprint</DataTableHead>
+              <DataTableHead>Module</DataTableHead>
               <DataTableHead>Version</DataTableHead>
               <DataTableHead>Platform</DataTableHead>
               <DataTableHead>Role</DataTableHead>
@@ -52,7 +52,7 @@ export default function Blueprints() {
             </TableRow>
           </DataTableHeader>
           <DataTableBody>
-            {blueprints.map((bp) => (
+            {modules.map((bp) => (
               <DataTableRow key={`${bp.name}@${bp.version}`}>
                 <DataTableCell className="font-medium @max-3xl:text-sm">{bp.name}</DataTableCell>
                 <DataTableCell label="Version">{bp.version}</DataTableCell>
@@ -64,7 +64,7 @@ export default function Blueprints() {
           </DataTableBody>
         </DataTable>
       )}
-      <UploadBlueprint />
+      <UploadModule />
     </>
   );
 }

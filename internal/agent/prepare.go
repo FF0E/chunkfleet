@@ -22,14 +22,14 @@ import (
 const defaultAddress = "127.0.0.1"
 
 // values are what placeholders are filled with: the instance's settings, which
-// the panel already merged with the blueprint's defaults and the network's
+// the panel already merged with the module's defaults and the network's
 // values, and the instance's own facts. A fact wins over a setting of the same
 // name, since it is what the instance really has. {{java}} comes later, and
-// only for a blueprint that uses it, since it may mean a long download.
-func values(in protocol.Instance, bp protocol.Blueprint) (map[string]string, error) {
-	heap := in.Memory - bp.JavaOverhead
+// only for a module that uses it, since it may mean a long download.
+func values(in protocol.Instance, mod protocol.Module) (map[string]string, error) {
+	heap := in.Memory - mod.JavaOverhead
 	if heap < 1 {
-		return nil, fmt.Errorf("its memory of %d MB leaves no heap beside the blueprint's Java overhead of %d MB", in.Memory, bp.JavaOverhead)
+		return nil, fmt.Errorf("its memory of %d MB leaves no heap beside the module's Java overhead of %d MB", in.Memory, mod.JavaOverhead)
 	}
 	address := in.Address
 	if address == "" {
@@ -90,7 +90,7 @@ func commandLine(start string, values map[string]string) ([]string, error) {
 	return args, nil
 }
 
-// environment fills the blueprint's environment variables, in a fixed order.
+// environment fills the module's environment variables, in a fixed order.
 func environment(env, values map[string]string) ([]string, error) {
 	var list []string
 	for _, name := range slices.Sorted(maps.Keys(env)) {
@@ -103,21 +103,21 @@ func environment(env, values map[string]string) ([]string, error) {
 	return list, nil
 }
 
-// install puts a blueprint's files into the instance folder dir. Downloads,
-// and blueprint files that are not text, become symbolic links to the cache,
+// install puts a module's files into the instance folder dir. Downloads,
+// and module files that are not text, become symbolic links to the cache,
 // so every instance shares one read only copy that stays the agent's: a
 // server can read it but never change it, and handing the folder to the
 // server's user (systemd mode) changes only the links, never the cached
 // files, as a hard link would. Text files get their placeholders filled and
-// are written afresh at every start. Files that an older blueprint version
+// are written afresh at every start. Files that an older module version
 // placed and this one lacks are removed; everything else, such as worlds and
 // plugin data, stays. The list of placed files is kept in the file record.
 //
 // The agent may run as root while the server owns its folder, so every step
 // goes through os.Root, which keeps it inside the folder, and place never
 // follows a symbolic link.
-func install(ctx context.Context, c *cache, dir, record string, bp protocol.Blueprint, values map[string]string) error {
-	if !bp.Kept {
+func install(ctx context.Context, c *cache, dir, record string, mod protocol.Module, values map[string]string) error {
+	if !mod.Kept {
 		// A fresh instance starts from a new copy every time.
 		if err := os.RemoveAll(dir); err != nil {
 			return err
@@ -135,7 +135,7 @@ func install(ctx context.Context, c *cache, dir, record string, bp protocol.Blue
 		return func(name string) error { return root.Symlink(src, name) }
 	}
 	var placed []string
-	for _, f := range bp.Downloads {
+	for _, f := range mod.Downloads {
 		src, err := c.download(ctx, f.SHA256, f.URL)
 		if err != nil {
 			return fmt.Errorf("download %s: %w", f.Path, err)
@@ -148,10 +148,10 @@ func install(ctx context.Context, c *cache, dir, record string, bp protocol.Blue
 		}
 		placed = append(placed, f.Path)
 	}
-	for _, f := range bp.Files {
-		src, err := c.blueprintFile(ctx, f.SHA256)
+	for _, f := range mod.Files {
+		src, err := c.moduleFile(ctx, f.SHA256)
 		if err != nil {
-			return fmt.Errorf("blueprint file %s: %w", f.Path, err)
+			return fmt.Errorf("module file %s: %w", f.Path, err)
 		}
 		put := link(src)
 		text, err := isText(src)
@@ -190,7 +190,7 @@ func install(ctx context.Context, c *cache, dir, record string, bp protocol.Blue
 	return writeAtomic(record, []byte(strings.Join(placed, "\n")+"\n"))
 }
 
-// executable gives a cached file its executable bits when the blueprint marks
+// executable gives a cached file its executable bits when the module marks
 // it a program. Its links in instance folders share them.
 func executable(cached string, f protocol.File) error {
 	if !f.Executable {
@@ -236,7 +236,7 @@ func mkdirs(root *os.Root, dir string) error {
 			return err
 		}
 	case err == nil:
-		return fmt.Errorf("%s is a file where the blueprint needs a folder", filepath.ToSlash(dir))
+		return fmt.Errorf("%s is a file where the module needs a folder", filepath.ToSlash(dir))
 	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
@@ -258,14 +258,14 @@ func writeNew(root *os.Root, name string, data []byte, mode fs.FileMode) error {
 	return err
 }
 
-// localPath reports whether a blueprint's file path stays inside the instance
+// localPath reports whether a module's file path stays inside the instance
 // folder. The panel checks this too, but the agent is the one that writes.
 func localPath(p string) bool {
 	return fs.ValidPath(p) && p != "." && filepath.IsLocal(filepath.FromSlash(p))
 }
 
 // isText tells a file whose placeholders get filled from one placed as it is,
-// by protocol.Text, as the blueprint's parser does.
+// by protocol.Text, as the module's parser does.
 func isText(path string) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {

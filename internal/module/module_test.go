@@ -1,4 +1,4 @@
-package blueprint
+package module
 
 import (
 	"archive/zip"
@@ -51,22 +51,22 @@ online = { default = true }
 db-password = { secret = true }
 `
 
-// load reads a blueprint.toml without files, as Pack and Read would.
-func load(def string) (protocol.Blueprint, error) {
+// load reads a module.toml without files, as Pack and Read would.
+func load(def string) (protocol.Module, error) {
 	d, err := parse([]byte(def))
 	if err != nil {
-		return protocol.Blueprint{}, err
+		return protocol.Module{}, err
 	}
-	bp := d.manifest(nil, nil)
-	return bp, check(bp)
+	mod := d.manifest(nil, nil)
+	return mod, check(mod)
 }
 
 func TestParse(t *testing.T) {
-	bp, err := load(valid)
+	mod, err := load(valid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := protocol.Blueprint{
+	want := protocol.Module{
 		Name: "smp", Version: "1.2.3", Platform: "paper", Role: "mode", Kept: true, Memory: 4546, JavaOverhead: 450,
 		Start: "{{java}} -Xmx{{heap}}M -jar paper.jar --nogui",
 		Env:   map[string]string{"EXTRA_FLAGS": "{{motd}}"},
@@ -83,8 +83,8 @@ func TestParse(t *testing.T) {
 			"db-password": {Secret: true},
 		},
 	}
-	if !reflect.DeepEqual(bp, want) {
-		t.Errorf("manifest\n%+v\nwant\n%+v", bp, want)
+	if !reflect.DeepEqual(mod, want) {
+		t.Errorf("manifest\n%+v\nwant\n%+v", mod, want)
 	}
 
 	for _, c := range []struct{ old, new, err string }{
@@ -111,7 +111,7 @@ func TestParse(t *testing.T) {
 		{`max-players = { default = 20 }`, `max-players = { default = 20, restart = true }`, "restart"},
 	} {
 		if !strings.Contains(valid, c.old) {
-			t.Fatalf("the test blueprint lacks %q", c.old)
+			t.Fatalf("the test module lacks %q", c.old)
 		}
 		_, err := load(strings.Replace(valid, c.old, c.new, 1))
 		if err == nil || !strings.Contains(err.Error(), c.err) {
@@ -120,7 +120,7 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// component writes a component folder from a map of relative paths to contents.
+// component writes a module folder from a map of relative paths to contents.
 func component(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -149,14 +149,14 @@ func (s store) put(r io.Reader) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func pack(t *testing.T, dir string) ([]byte, protocol.Blueprint, error) {
+func pack(t *testing.T, dir string) ([]byte, protocol.Module, error) {
 	t.Helper()
 	var buf bytes.Buffer
-	bp, err := Pack(dir, &buf)
-	return buf.Bytes(), bp, err
+	mod, err := Pack(dir, &buf)
+	return buf.Bytes(), mod, err
 }
 
-func read(t *testing.T, data []byte, s store) (protocol.Blueprint, error) {
+func read(t *testing.T, data []byte, s store) (protocol.Module, error) {
 	t.Helper()
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -201,23 +201,23 @@ from = "target/release/lobby.wasm"
 		t.Fatal(err)
 	}
 	s := store{}
-	bp, err := read(t, data, s)
+	mod, err := read(t, data, s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(bp, packed) {
-		t.Errorf("read back\n%+v\nwant what pack made\n%+v", bp, packed)
+	if !reflect.DeepEqual(mod, packed) {
+		t.Errorf("read back\n%+v\nwant what pack made\n%+v", mod, packed)
 	}
 	// A text file uses db-password and the environment motd, so both wait for
 	// a start; the agent places the binary file as it is, so its braces count
 	// for nothing.
 	for name, restart := range map[string]bool{"db-password": true, "motd": true, "max-players": false, "online": false} {
-		if bp.Settings[name].Restart != restart {
-			t.Errorf("setting %s: restart %v, want %v", name, bp.Settings[name].Restart, restart)
+		if mod.Settings[name].Restart != restart {
+			t.Errorf("setting %s: restart %v, want %v", name, mod.Settings[name].Restart, restart)
 		}
 	}
 	var paths []string
-	for _, f := range bp.Files {
+	for _, f := range mod.Files {
 		paths = append(paths, f.Path)
 		want := files["files/"+f.Path]
 		if f.Path == "plugins/lobby.wasm" {
@@ -246,7 +246,7 @@ from = "target/release/lobby.wasm"
 			os.WriteFile(filepath.Join(d, "files/plugins/lobby.wasm"), []byte("old"), 0o644)
 		}, "files/ holds a file at that path too"},
 		{"symbolic link", func(d string) { os.Symlink("/etc/passwd", filepath.Join(d, "files/passwd")) }, "not a plain file"},
-		{"broken blueprint.toml", func(d string) { os.WriteFile(filepath.Join(d, File), []byte("name = "), 0o644) }, File},
+		{"broken module.toml", func(d string) { os.WriteFile(filepath.Join(d, File), []byte("name = "), 0o644) }, File},
 	} {
 		d := component(t, files)
 		c.edit(d)
@@ -262,8 +262,8 @@ from = "target/release/lobby.wasm"
 		entries []string
 		error   string
 	}{
-		{"no blueprint.toml", []string{"files/a", "a"}, "holds no"},
-		{"two blueprint.toml", []string{File, small, File, small}, "appears twice"},
+		{"no module.toml", []string{"files/a", "a"}, "holds no"},
+		{"two module.toml", []string{File, small, File, small}, "appears twice"},
 		{"a path out of files/", []string{File, small, "files/../evil", "x"}, "must be relative"},
 		{"an absolute path", []string{File, small, "files//etc/passwd", "x"}, "must be relative"},
 		{"a file twice", []string{File, small, "files/a", "1", "files/a", "2"}, "appears twice"},

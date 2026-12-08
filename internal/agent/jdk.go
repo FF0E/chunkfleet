@@ -15,13 +15,13 @@ import (
 	"github.com/FF0E/chunkfleet/internal/protocol"
 )
 
-// usesJava reports whether a blueprint starts with {{java}}, the only reason
+// usesJava reports whether a module starts with {{java}}, the only reason
 // to fetch the network's JDK. Pumpkin needs none.
-func usesJava(bp protocol.Blueprint) bool {
-	if strings.Contains(bp.Start, "{{java}}") {
+func usesJava(mod protocol.Module) bool {
+	if strings.Contains(mod.Start, "{{java}}") {
 		return true
 	}
-	for _, v := range bp.Env {
+	for _, v := range mod.Env {
 		if strings.Contains(v, "{{java}}") {
 			return true
 		}

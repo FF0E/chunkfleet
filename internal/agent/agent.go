@@ -207,8 +207,8 @@ func (a *Agent) apply(ctx context.Context, d *protocol.Desired, saved bool) {
 			continue
 		}
 		listed[in.Name] = true
-		bp, ok := d.Blueprints[in.Blueprint]
-		w := want{in: in, bp: bp, hasBP: ok}
+		mod, ok := d.Modules[in.Module]
+		w := want{in: in, mod: mod, hasBP: ok}
 		if i := a.insts[in.Name]; i != nil {
 			i.send(w)
 			continue
@@ -228,7 +228,7 @@ func (a *Agent) apply(ctx context.Context, d *protocol.Desired, saved bool) {
 			i.dir = stateDir(in.Name)
 			i.adopt(ctx)
 		}
-		if saved && ok && !bp.Kept && i.proc == nil && in.Desired == protocol.Running {
+		if saved && ok && !mod.Kept && i.proc == nil && in.Desired == protocol.Running {
 			// Its round went with the restart of the agent or the machine, so
 			// it counts as crashed, which only a restart from the panel
 			// starts again; the panel replaces it instead (section 5.4).
@@ -311,7 +311,7 @@ func (a *Agent) watchLoop(ctx context.Context) {
 				// keeps asking in case the panel takes the token again.
 				refused, gen = true, 0
 				a.log.Warn("the panel refuses this machine's token, as after the machine was removed; stopping every server, whose folders stay", "err", err)
-				none := &protocol.Desired{Instances: []protocol.Instance{}, Blueprints: map[string]protocol.Blueprint{}}
+				none := &protocol.Desired{Instances: []protocol.Instance{}, Modules: map[string]protocol.Module{}}
 				a.save(a.desiredPath(), none)
 				a.apply(ctx, none, false)
 			case fails == 1:

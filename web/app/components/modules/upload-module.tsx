@@ -9,20 +9,20 @@ import { Spinner } from "~/components/ui/spinner";
 import { toast } from "~/components/ui/toast";
 import { request, sentence } from "~/lib/api";
 import { focusFirst } from "~/lib/checks";
-import { blueprintsQuery } from "~/lib/queries";
-import type { Blueprint } from "~/lib/types";
+import { modulesQuery } from "~/lib/queries";
+import type { Module } from "~/lib/types";
 
-// UploadBlueprint imports a blueprint zip as it is.
-export function UploadBlueprint() {
+// UploadModule imports a module zip as it is.
+export function UploadModule() {
   const queryClient = useQueryClient();
-  const { data: blueprints } = useSuspenseQuery(blueprintsQuery);
+  const { data: modules } = useSuspenseQuery(modulesQuery);
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState("");
   const [field, setField] = useState(0); // a new key empties the file field
   const upload = useMutation({
-    mutationFn: (zip: File) => request<Blueprint>("POST", "/v1/blueprints", zip),
+    mutationFn: (zip: File) => request<Module>("POST", "/v1/modules", zip),
     onSuccess: (bp) => {
-      const known = blueprints.some((b) => b.name === bp.name && b.version === bp.version);
+      const known = modules.some((b) => b.name === bp.name && b.version === bp.version);
       toast.add({
         type: "success",
         title: known ? `The panel already has ${bp.name} ${bp.version}` : `Imported ${bp.name} ${bp.version}`,
@@ -35,7 +35,7 @@ export function UploadBlueprint() {
       setProblem(sentence(error));
       focusFirst(["zip"]);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["blueprints"] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["modules"] }),
   });
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -44,23 +44,23 @@ export function UploadBlueprint() {
       upload.mutate(file);
       return;
     }
-    setProblem(file ? "Choose a zip, as chunkfleet pack makes it." : "Choose a blueprint zip.");
+    setProblem(file ? "Choose a zip, as chunkfleet pack makes it." : "Choose a module zip.");
     focusFirst(["zip"]);
   }
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Upload a blueprint</CardTitle>
+        <CardTitle>Upload a module</CardTitle>
         <CardDescription>
           <code>chunkfleet pack</code> makes the zips. A version never changes once uploaded, so a changed
-          blueprint needs a new version.
+          module needs a new version.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form id="upload-blueprint" noValidate onSubmit={submit}>
+        <form id="upload-module" noValidate onSubmit={submit}>
           <Field data-invalid={problem !== "" || undefined} className="max-w-md">
-            <FieldLabel htmlFor="zip">Blueprint zip</FieldLabel>
+            <FieldLabel htmlFor="zip">Module zip</FieldLabel>
             <Input
               key={field}
               id="zip"
@@ -78,9 +78,9 @@ export function UploadBlueprint() {
         </form>
       </CardContent>
       <CardFooter>
-        <Button type="submit" form="upload-blueprint" disabled={upload.isPending}>
+        <Button type="submit" form="upload-module" disabled={upload.isPending}>
           {upload.isPending && <Spinner data-icon="inline-start" />}
-          {upload.isPending ? "Uploading…" : "Upload blueprint"}
+          {upload.isPending ? "Uploading…" : "Upload module"}
         </Button>
       </CardFooter>
     </Card>

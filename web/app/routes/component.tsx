@@ -23,11 +23,11 @@ export default function ComponentPage({ params }: Route.ComponentProps) {
       <PageHeader>
         <PageTitle>Component {component.name}</PageTitle>
         <PageDescription>
-          Made from the blueprint {component.blueprint},{" "}
+          Made from the module {component.module},{" "}
           {component.on_demand ? "on demand: its instances come and go with the players" : `with ${count}`}
           {component.port ? ` on port ${component.port}` : ""}. The version, the memory and settings that apply at the
           next start reach its instances when they start next, and the <Link to="/instances">instances page</Link> marks
-          those a restart would change. The blueprint's other settings reach a running server's base at once.
+          those a restart would change. The module's other settings reach a running server's base at once.
         </PageDescription>
       </PageHeader>
       <ComponentForm key={saves} component={component} onSaved={() => setSaves((n) => n + 1)} />

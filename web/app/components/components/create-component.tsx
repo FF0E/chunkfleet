@@ -11,23 +11,23 @@ import { Spinner } from "~/components/ui/spinner";
 import { toast } from "~/components/ui/toast";
 import { request, sentence } from "~/lib/api";
 import { componentNameProblem, focusFirst, portProblem } from "~/lib/checks";
-import { blueprintsQuery } from "~/lib/queries";
+import { modulesQuery } from "~/lib/queries";
 import type { Component } from "~/lib/types";
 
-type Problems = { name?: string; blueprint?: string; port?: string; form?: string };
+type Problems = { name?: string; module?: string; port?: string; form?: string };
 
-// CreateComponent makes a component from a blueprint version, and then
+// CreateComponent makes a component from a module version, and then
 // opens its page, where its settings are.
 export function CreateComponent() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { data: blueprints } = useSuspenseQuery(blueprintsQuery);
+  const { data: modules } = useSuspenseQuery(modulesQuery);
   const [name, setName] = useState("");
-  const [blueprint, setBlueprint] = useState<string | null>(null); // name@version
+  const [module, setModule] = useState<string | null>(null); // name@version
   const [port, setPort] = useState("");
   const [problems, setProblems] = useState<Problems>({});
   const create = useMutation({
-    mutationFn: (body: { name: string; blueprint: string; version: string; port?: number }) =>
+    mutationFn: (body: { name: string; module: string; version: string; port?: number }) =>
       request<Component>("POST", "/v1/components", body),
     onSuccess: (component) => {
       toast.add({ type: "success", title: `Component ${component.name} created` });
@@ -44,22 +44,22 @@ export function CreateComponent() {
   });
 
   const items = [
-    { label: "Pick a blueprint", value: null },
-    ...blueprints.map((bp) => ({ label: `${bp.name} ${bp.version}`, value: `${bp.name}@${bp.version}` })),
+    { label: "Pick a module", value: null },
+    ...modules.map((bp) => ({ label: `${bp.name} ${bp.version}`, value: `${bp.name}@${bp.version}` })),
   ];
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const found: Problems = {
       name: componentNameProblem(name.trim()),
-      blueprint: blueprint === null ? "Pick the blueprint it is made from." : undefined,
+      module: module === null ? "Pick the module it is made from." : undefined,
       port: portProblem(port),
     };
     setProblems(found);
-    focusFirst([found.name && "component-name", found.blueprint && "component-blueprint", found.port && "component-port"]);
-    if (Object.values(found).some(Boolean) || blueprint === null) return;
-    const [bpName, version] = blueprint.split("@");
-    create.mutate({ name: name.trim(), blueprint: bpName, version, ...(port.trim() && { port: Number(port) }) });
+    focusFirst([found.name && "component-name", found.module && "component-module", found.port && "component-port"]);
+    if (Object.values(found).some(Boolean) || module === null) return;
+    const [bpName, version] = module.split("@");
+    create.mutate({ name: name.trim(), module: bpName, version, ...(port.trim() && { port: Number(port) }) });
   }
 
   return (
@@ -93,17 +93,17 @@ export function CreateComponent() {
               />
               <FieldError>{problems.name}</FieldError>
             </Field>
-            <Field data-invalid={!!problems.blueprint || undefined}>
-              <FieldLabel htmlFor="component-blueprint">Blueprint</FieldLabel>
+            <Field data-invalid={!!problems.module || undefined}>
+              <FieldLabel htmlFor="component-module">Module</FieldLabel>
               <Select
                 items={items}
-                value={blueprint}
+                value={module}
                 onValueChange={(value) => {
-                  setBlueprint(value);
-                  setProblems({ ...problems, blueprint: undefined, form: undefined });
+                  setModule(value);
+                  setProblems({ ...problems, module: undefined, form: undefined });
                 }}
               >
-                <SelectTrigger id="component-blueprint" className="w-full" aria-invalid={!!problems.blueprint || undefined}>
+                <SelectTrigger id="component-module" className="w-full" aria-invalid={!!problems.module || undefined}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -116,10 +116,10 @@ export function CreateComponent() {
                   </SelectGroup>
                 </SelectContent>
               </Select>
-              <FieldError>{problems.blueprint}</FieldError>
-              {blueprints.length === 0 && (
+              <FieldError>{problems.module}</FieldError>
+              {modules.length === 0 && (
                 <FieldDescription>
-                  <Link to="/blueprints">Upload a blueprint</Link> first.
+                  <Link to="/modules">Upload a module</Link> first.
                 </FieldDescription>
               )}
             </Field>

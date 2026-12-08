@@ -61,11 +61,11 @@ func (s *Server) move(ctx context.Context, name, to string) (instanceView, error
 		if err != nil {
 			return err
 		}
-		bp, err := loadBlueprint(ctx, tx, c.Blueprint, c.Version)
+		mod, err := loadModule(ctx, tx, c.Module, c.Version)
 		if err != nil {
 			return err
 		}
-		if !bp.Kept {
+		if !mod.Kept {
 			return errorf(http.StatusBadRequest, "instance %s is a fresh copy at every start, so it never moves; its component starts others where there is room", v.Name)
 		}
 		if to == v.Machine {
@@ -86,7 +86,7 @@ func (s *Server) move(ctx context.Context, name, to string) (instanceView, error
 			return errorf(http.StatusConflict, "component %s may run only on the machines %s", c.Name, strings.Join(c.Machines, ", "))
 		}
 		if archive == "" {
-			if port := fixedPort(c, bp); port != 0 {
+			if port := fixedPort(c, mod); port != 0 {
 				if err := portFree(ctx, tx, to, port, v.Name); err != nil {
 					return err
 				}
@@ -97,7 +97,7 @@ func (s *Server) move(ctx context.Context, name, to string) (instanceView, error
 			return err
 		}
 		from := v.Machine
-		if err := relocate(ctx, tx, &v, c, bp, to, archive); err != nil {
+		if err := relocate(ctx, tx, &v, c, mod, to, archive); err != nil {
 			return err
 		}
 		touch(from)
@@ -115,8 +115,8 @@ func (s *Server) move(ctx context.Context, name, to string) (instanceView, error
 
 // relocate gives an instance its new machine, a port there and the archive
 // of its folder, which that machine's agent unpacks before the first start.
-func relocate(ctx context.Context, tx *sql.Tx, v *instanceView, c component, bp protocol.Blueprint, to, archive string) error {
-	port := fixedPort(c, bp)
+func relocate(ctx context.Context, tx *sql.Tx, v *instanceView, c component, mod protocol.Module, to, archive string) error {
+	port := fixedPort(c, mod)
 	var err error
 	if port == 0 {
 		port, err = freePort(ctx, tx, to)
@@ -167,12 +167,12 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, machine string) 
 		if err != nil {
 			return err
 		}
-		bp, err := loadBlueprint(ctx, tx, c.Blueprint, c.Version)
+		mod, err := loadModule(ctx, tx, c.Module, c.Version)
 		if err != nil {
 			return err
 		}
 		to = v.MoveTo
-		if err := relocate(ctx, tx, &v, c, bp, to, sum); err != nil {
+		if err := relocate(ctx, tx, &v, c, mod, to, sum); err != nil {
 			return err
 		}
 		touch(machine)

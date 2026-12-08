@@ -54,11 +54,11 @@ func TestOnDemand(t *testing.T) {
 	p.must(201, "POST", "/v1/machines", p.admin, map[string]any{"name": "main"}, &main)
 	p.must(201, "POST", "/v1/machines", p.admin, map[string]any{"name": "big"}, &big)
 	for _, def := range []string{testProxy, testArena} {
-		p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, def, nil), nil)
+		p.must(201, "POST", "/v1/modules", p.admin, packZip(t, def, nil), nil)
 	}
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "blueprint": "proxy", "version": "1.0.0", "machines": []string{"main"},
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "module": "proxy", "version": "1.0.0", "machines": []string{"main"},
 		"settings": map[string]string{backendNetwork: "10.0.0.0/8"}}, nil)
-	if status, out := p.call("POST", "/v1/components", p.admin, map[string]any{"name": "arena", "blueprint": "arena", "version": "1.0.0", "instances": 2, "ready": 3}); status != 400 {
+	if status, out := p.call("POST", "/v1/components", p.admin, map[string]any{"name": "arena", "module": "arena", "version": "1.0.0", "instances": 2, "ready": 3}); status != 400 {
 		t.Errorf("ready above instances: status %d: %s", status, out)
 	}
 	if status, out := p.call("PATCH", "/v1/components/velocity", p.admin, map[string]any{"ready": 1}); status != 400 {
@@ -103,7 +103,7 @@ func TestOnDemand(t *testing.T) {
 	// With none ready, nothing runs, yet the mode is open: a player who picks
 	// it waits, and Velocity's demand starts an instance on the machine with
 	// the most free memory.
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "arena", "blueprint": "arena", "version": "1.0.0", "instances": 2}, nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "arena", "module": "arena", "version": "1.0.0", "instances": 2}, nil)
 	time.Sleep(100 * time.Millisecond)
 	p.waitInstances("velocity-1@main")
 	state(protocol.MenuOpen)
@@ -161,11 +161,11 @@ func TestOnDemand(t *testing.T) {
 func TestOnDemandNowhere(t *testing.T) {
 	p := newTestPanel(t)
 	p.must(201, "POST", "/v1/machines", p.admin, map[string]any{"name": "tiny", "port_min": 30066, "port_max": 30066}, nil)
-	for _, def := range []string{testBlueprint, testArena} {
-		p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, def, nil), nil)
+	for _, def := range []string{testModule, testArena} {
+		p.must(201, "POST", "/v1/modules", p.admin, packZip(t, def, nil), nil)
 	}
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "game", "blueprint": "game", "version": "1.0.0"}, nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "arena", "blueprint": "arena", "version": "1.0.0", "ready": 1}, nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "game", "module": "game", "version": "1.0.0"}, nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "arena", "module": "arena", "version": "1.0.0", "ready": 1}, nil)
 	viewsChanged := func() chan struct{} {
 		p.s.mu.Lock()
 		defer p.s.mu.Unlock()

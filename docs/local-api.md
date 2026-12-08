@@ -4,7 +4,7 @@ The base inside each server talks only to the agent on its machine, through the 
 
 ## Address and token
 
-The API listens on `127.0.0.1:30065` over plain HTTP, the same address on every machine, just below the default range of instance ports; a second agent on the same machine takes another loopback address from its settings file's `local-api`. At every start of a server, the agent passes it two environment variables, after the blueprint's own `[env]`, so they win over a variable of the same name:
+The API listens on `127.0.0.1:30065` over plain HTTP, the same address on every machine, just below the default range of instance ports; a second agent on the same machine takes another loopback address from its settings file's `local-api`. At every start of a server, the agent passes it two environment variables, after the module's own `[env]`, so they win over a variable of the same name:
 
 | Variable | Value |
 |---|---|
@@ -44,7 +44,7 @@ A base keeps running with its last settings while the agent is away, as during a
 
 ## The views
 
-The agent passes the registry view only to the base of a server whose blueprint has the role `proxy`, and the menu view only to one with the role `lobby`. Every 200 answer carries the view complete, as the agent last got it from the panel, and the base takes it in place of the one it had. A change of the view raises `gen`, so it reaches the base within about a second. The agent saves the last views and reads them back before it starts any server, so a Velocity or lobby that starts while the panel is away still gets its view with its first watch, and a base that reads its view before it takes players, as Velocity can in its `ProxyInitializeEvent`, never starts with an empty one. Before the agent first heard from the panel there is no view, and a base keeps working without one.
+The agent passes the registry view only to the base of a server whose module has the role `proxy`, and the menu view only to one with the role `lobby`. Every 200 answer carries the view complete, as the agent last got it from the panel, and the base takes it in place of the one it had. A change of the view raises `gen`, so it reaches the base within about a second. The agent saves the last views and reads them back before it starts any server, so a Velocity or lobby that starts while the panel is away still gets its view with its first watch, and a base that reads its view before it takes players, as Velocity can in its `ProxyInitializeEvent`, never starts with an empty one. Before the agent first heard from the panel there is no view, and a base keeps working without one.
 
 ### The registry view
 
@@ -57,7 +57,7 @@ The agent passes the registry view only to the base of a server whose blueprint 
 
 | Field | What it holds |
 |---|---|
-| `components` | Every component whose blueprint has the role `lobby` or `mode`, also while none of its instances runs |
+| `components` | Every component whose module has the role `lobby` or `mode`, also while none of its instances runs |
 | `name` | The component's name, which is the server name players are sent to, such as `lobby`, `smp` or `bedwars` |
 | `role` | `lobby` or `mode` |
 | `state` | `open`, `starting`, `full` or `offline`, by the rule of the [menu view](#the-menu-view), so Velocity knows whether a player may wait for the component while it starts an instance |
@@ -80,7 +80,7 @@ The agent passes the registry view only to the base of a server whose blueprint 
 
 | Field | What it holds |
 |---|---|
-| `modes` | Every component whose blueprint has the role `mode`, by `order`, then by name |
+| `modes` | Every component whose module has the role `mode`, by `order`, then by name |
 | `name` | The component's name: the server name a click sends the player to, with BungeeCord's `Connect` message |
 | `label` | The component's setting `menu-label`, or else its name |
 | `icon` | The component's setting `menu-icon`, an item name such as `grass_block`; empty when it has none |

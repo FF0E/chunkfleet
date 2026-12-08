@@ -1,4 +1,4 @@
-package blueprint
+package module
 
 import (
 	"archive/zip"
@@ -23,29 +23,29 @@ import (
 // the same bytes. Zip cannot store times before 1980.
 var packTime = time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// maxTotal bounds the files of one zip together, far above any blueprint, so
+// maxTotal bounds the files of one zip together, far above any module, so
 // a zip that unpacks into far more than it weighs cannot fill the panel's disk.
 // Tests lower it.
 var maxTotal int64 = 1 << 30
 
-// Pack packs the component folder dir into a blueprint zip written to w, and
-// returns the blueprint's manifest. The zip holds blueprint.toml as it is,
-// every file in files/, and each build output at its path. Downloads stay as URL and SHA-256 in blueprint.toml.
-func Pack(dir string, w io.Writer) (protocol.Blueprint, error) {
+// Pack packs the module folder dir into a module zip written to w, and
+// returns the module's manifest. The zip holds module.toml as it is,
+// every file in files/, and each build output at its path. Downloads stay as URL and SHA-256 in module.toml.
+func Pack(dir string, w io.Writer) (protocol.Module, error) {
 	def, err := os.ReadFile(filepath.Join(dir, File))
 	if err != nil {
-		return protocol.Blueprint{}, err
+		return protocol.Module{}, err
 	}
 	d, err := parse(def)
 	if err != nil {
-		return protocol.Blueprint{}, err
+		return protocol.Module{}, err
 	}
 	contents := map[string][]byte{} // by path in the instance's folder
 	root := filepath.Join(dir, "files")
 	err = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			if p == root && errors.Is(err, fs.ErrNotExist) {
-				return fs.SkipAll // a blueprint may consist of downloads only
+				return fs.SkipAll // a module may consist of downloads only
 			}
 			return err
 		}
@@ -65,17 +65,17 @@ func Pack(dir string, w io.Writer) (protocol.Blueprint, error) {
 		return err
 	})
 	if err != nil {
-		return protocol.Blueprint{}, err
+		return protocol.Module{}, err
 	}
 	for _, b := range d.Builds {
 		if _, ok := contents[b.Path]; ok {
-			return protocol.Blueprint{}, fmt.Errorf("%s: build %s: files/ holds a file at that path too", File, b.Path)
+			return protocol.Module{}, fmt.Errorf("%s: build %s: files/ holds a file at that path too", File, b.Path)
 		}
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(b.From)))
 		if errors.Is(err, fs.ErrNotExist) {
-			return protocol.Blueprint{}, fmt.Errorf("%s: build %s: %s is missing; build it first", File, b.Path, b.From)
+			return protocol.Module{}, fmt.Errorf("%s: build %s: %s is missing; build it first", File, b.Path, b.From)
 		} else if err != nil {
-			return protocol.Blueprint{}, err
+			return protocol.Module{}, err
 		}
 		contents[b.Path] = data
 	}
@@ -90,9 +90,9 @@ func Pack(dir string, w io.Writer) (protocol.Blueprint, error) {
 			placeholders(used, contents[p])
 		}
 	}
-	bp := d.manifest(files, used)
-	if err := check(bp); err != nil {
-		return bp, fmt.Errorf("%s: %w", File, err)
+	mod := d.manifest(files, used)
+	if err := check(mod); err != nil {
+		return mod, fmt.Errorf("%s: %w", File, err)
 	}
 
 	zw := zip.NewWriter(w)
@@ -105,27 +105,27 @@ func Pack(dir string, w io.Writer) (protocol.Blueprint, error) {
 		return err
 	}
 	if err := add(File, def); err != nil {
-		return bp, err
+		return mod, err
 	}
 	for _, p := range paths {
 		if err := add("files/"+p, contents[p]); err != nil {
-			return bp, err
+			return mod, err
 		}
 	}
-	return bp, zw.Close()
+	return mod, zw.Close()
 }
 
-// Read reads a blueprint zip as Pack makes it and returns its checked
+// Read reads a module zip as Pack makes it and returns its checked
 // manifest. It calls put for each file in files/, to store it, and put
 // returns the SHA-256 of what it stored.
-func Read(zr *zip.Reader, put func(io.Reader) (string, error)) (protocol.Blueprint, error) {
+func Read(zr *zip.Reader, put func(io.Reader) (string, error)) (protocol.Module, error) {
 	var def *zip.File
 	entries := map[string]*zip.File{} // by path in the instance's folder
 	for _, f := range zr.File {
 		switch {
 		case f.Name == File:
 			if def != nil {
-				return protocol.Blueprint{}, fmt.Errorf("%s appears twice in the zip", File)
+				return protocol.Module{}, fmt.Errorf("%s appears twice in the zip", File)
 			}
 			def = f
 		case strings.HasSuffix(f.Name, "/"):
@@ -133,26 +133,26 @@ func Read(zr *zip.Reader, put func(io.Reader) (string, error)) (protocol.Bluepri
 		case strings.HasPrefix(f.Name, "files/"):
 			p := strings.TrimPrefix(f.Name, "files/")
 			if !fs.ValidPath(p) {
-				return protocol.Blueprint{}, fmt.Errorf("%s: a file path must be relative, with forward slashes and no . or .. parts", f.Name)
+				return protocol.Module{}, fmt.Errorf("%s: a file path must be relative, with forward slashes and no . or .. parts", f.Name)
 			}
 			if entries[p] != nil {
-				return protocol.Blueprint{}, fmt.Errorf("%s appears twice in the zip", f.Name)
+				return protocol.Module{}, fmt.Errorf("%s appears twice in the zip", f.Name)
 			}
 			entries[p] = f
 		default:
-			return protocol.Blueprint{}, fmt.Errorf("%s does not belong in a blueprint zip, which holds %s and files/", f.Name, File)
+			return protocol.Module{}, fmt.Errorf("%s does not belong in a module zip, which holds %s and files/", f.Name, File)
 		}
 	}
 	if def == nil {
-		return protocol.Blueprint{}, fmt.Errorf("the zip holds no %s; make it with chunkfleet pack", File)
+		return protocol.Module{}, fmt.Errorf("the zip holds no %s; make it with chunkfleet pack", File)
 	}
 	data, err := readAll(def, 1<<20)
 	if err != nil {
-		return protocol.Blueprint{}, err
+		return protocol.Module{}, err
 	}
 	d, err := parse(data)
 	if err != nil {
-		return protocol.Blueprint{}, err
+		return protocol.Module{}, err
 	}
 	budget := maxTotal
 	var files []protocol.File
@@ -160,17 +160,17 @@ func Read(zr *zip.Reader, put func(io.Reader) (string, error)) (protocol.Bluepri
 	for _, p := range slices.Sorted(maps.Keys(entries)) {
 		rc, err := entries[p].Open()
 		if err != nil {
-			return protocol.Blueprint{}, fmt.Errorf("files/%s: %w", p, err)
+			return protocol.Module{}, fmt.Errorf("files/%s: %w", p, err)
 		}
 		lr := &io.LimitedReader{R: rc, N: budget + 1}
 		var t textFile
 		sum, err := put(io.TeeReader(lr, &t))
 		rc.Close()
 		if err != nil {
-			return protocol.Blueprint{}, fmt.Errorf("files/%s: %w", p, err)
+			return protocol.Module{}, fmt.Errorf("files/%s: %w", p, err)
 		}
 		if lr.N == 0 {
-			return protocol.Blueprint{}, errors.New("the files in the zip come to more than 1 GiB")
+			return protocol.Module{}, errors.New("the files in the zip come to more than 1 GiB")
 		}
 		budget = lr.N - 1
 		files = append(files, protocol.File{Path: p, SHA256: sum})
@@ -178,11 +178,11 @@ func Read(zr *zip.Reader, put func(io.Reader) (string, error)) (protocol.Bluepri
 			placeholders(used, t.data.Bytes())
 		}
 	}
-	bp := d.manifest(files, used)
-	if err := check(bp); err != nil {
-		return bp, fmt.Errorf("%s: %w", File, err)
+	mod := d.manifest(files, used)
+	if err := check(mod); err != nil {
+		return mod, fmt.Errorf("%s: %w", File, err)
 	}
-	return bp, nil
+	return mod, nil
 }
 
 // textFile keeps what passes through it, so its placeholders can be found,

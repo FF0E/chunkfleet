@@ -8,7 +8,7 @@ export default [
     route("instances/:name/console", "routes/console.tsx"),
     route("components", "routes/components.tsx"),
     route("components/:name", "routes/component.tsx"),
-    route("blueprints", "routes/blueprints.tsx"),
+    route("modules", "routes/modules.tsx"),
     route("machines", "routes/machines.tsx"),
     route("settings", "routes/settings.tsx"),
     route("*", "routes/not-found.tsx"),

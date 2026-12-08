@@ -45,7 +45,7 @@ const (
 	menuOrder = "menu-order"
 )
 
-// takesPlayers reports whether the instances of a blueprint with this role
+// takesPlayers reports whether the instances of a module with this role
 // take players: the proxy routes players to them, and they listen where the
 // proxy dials them.
 func takesPlayers(role string) bool { return role == "lobby" || role == "mode" }
@@ -83,15 +83,15 @@ func loadAddressing(ctx context.Context, q querier) (addressing, error) {
 	if err != nil {
 		return a, err
 	}
-	bp, err := loadBlueprint(ctx, q, c.Blueprint, c.Version)
+	mod, err := loadModule(ctx, q, c.Module, c.Version)
 	if err != nil {
 		return a, err
 	}
 	// Both were checked when the proxy changed.
-	if p, err := netip.ParsePrefix(settingOf(c, bp, backendNetwork)); err == nil {
+	if p, err := netip.ParsePrefix(settingOf(c, mod, backendNetwork)); err == nil {
 		a.network = p.Masked()
 	}
-	a.fixed, _ = parseAddresses(settingOf(c, bp, backendAddresses))
+	a.fixed, _ = parseAddresses(settingOf(c, mod, backendAddresses))
 	err = q.QueryRowContext(ctx, `SELECT machine FROM instances WHERE component = ? AND desired <> ? ORDER BY LENGTH(name), name LIMIT 1`,
 		a.proxy, protocol.Deleted).Scan(&a.machine)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -152,25 +152,25 @@ func parseAddresses(v string) (map[string]string, error) {
 
 // checkAddressSettings refuses address settings of a proxy that the panel
 // could not read.
-func checkAddressSettings(c component, bp protocol.Blueprint) error {
-	if v := settingOf(c, bp, backendNetwork); v != "" {
+func checkAddressSettings(c component, mod protocol.Module) error {
+	if v := settingOf(c, mod, backendNetwork); v != "" {
 		if _, err := netip.ParsePrefix(v); err != nil {
 			return errorf(http.StatusBadRequest, "%s must be a network such as 10.0.0.0/16", backendNetwork)
 		}
 	}
-	if _, err := parseAddresses(settingOf(c, bp, backendAddresses)); err != nil {
+	if _, err := parseAddresses(settingOf(c, mod, backendAddresses)); err != nil {
 		return errorf(http.StatusBadRequest, "%s: %v", backendAddresses, err)
 	}
 	return nil
 }
 
 // settingOf returns a component's own value of a setting, or else its
-// blueprint's default.
-func settingOf(c component, bp protocol.Blueprint, name string) string {
+// module's default.
+func settingOf(c component, mod protocol.Module, name string) string {
 	if v, ok := c.Settings[name]; ok {
 		return v
 	}
-	return bp.Settings[name].Default
+	return mod.Settings[name].Default
 }
 
 // readdress raises the gens of the backends on every machine whose listen
@@ -191,7 +191,7 @@ func readdress(ctx context.Context, tx *sql.Tx, before addressing, touch func(st
 			continue
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE instances SET gen = gen + 1 WHERE machine = ? AND desired <> ? AND component IN
-			(SELECT c.name FROM components c JOIN blueprints b ON b.name = c.blueprint AND b.version = c.version WHERE b.role IN ('lobby', 'mode'))`,
+			(SELECT c.name FROM components c JOIN modules b ON b.name = c.module AND b.version = c.version WHERE b.role IN ('lobby', 'mode'))`,
 			m, protocol.Deleted)
 		if err != nil {
 			return err
@@ -205,7 +205,7 @@ func readdress(ctx context.Context, tx *sql.Tx, before addressing, touch func(st
 // that takes players, by name.
 func backendMachines(ctx context.Context, q querier) ([]string, error) {
 	return rowsOf(ctx, q, scanOne[string], `SELECT DISTINCT i.machine FROM instances i
-		JOIN components c ON c.name = i.component JOIN blueprints b ON b.name = c.blueprint AND b.version = c.version
+		JOIN components c ON c.name = i.component JOIN modules b ON b.name = c.module AND b.version = c.version
 		WHERE i.desired <> ? AND b.role IN ('lobby', 'mode') ORDER BY i.machine`, protocol.Deleted)
 }
 
@@ -270,9 +270,9 @@ func (s *Server) views(ctx context.Context, machine string) (protocol.Views, err
 	defer tx.Rollback()
 	type comp struct {
 		name, role string
-		onDemand   bool              // its blueprint is fresh
+		onDemand   bool              // its module is fresh
 		most       int               // its instance count: on demand, the most at once
-		settings   map[string]string // the menu entry's, from its own values or else its blueprint's defaults
+		settings   map[string]string // the menu entry's, from its own values or else its module's defaults
 	}
 	comps, err := rowsOf(ctx, tx, func(rows *sql.Rows, c *comp) error {
 		var settings, manifest string
@@ -285,20 +285,20 @@ func (s *Server) views(ctx context.Context, machine string) (protocol.Views, err
 			return nil
 		}
 		var own component
-		var bp protocol.Blueprint
+		var mod protocol.Module
 		if err := json.Unmarshal([]byte(settings), &own.Settings); err != nil {
 			return err
 		}
-		if err := json.Unmarshal([]byte(manifest), &bp); err != nil {
+		if err := json.Unmarshal([]byte(manifest), &mod); err != nil {
 			return err
 		}
 		c.settings = map[string]string{}
 		for _, name := range []string{menuLabel, menuIcon, menuOrder} {
-			c.settings[name] = settingOf(own, bp, name)
+			c.settings[name] = settingOf(own, mod, name)
 		}
 		return nil
 	}, `SELECT c.name, b.role, b.kept, c.instance_count, c.settings, b.manifest FROM components c
-		JOIN blueprints b ON b.name = c.blueprint AND b.version = c.version ORDER BY c.name`)
+		JOIN modules b ON b.name = c.module AND b.version = c.version ORDER BY c.name`)
 	if err != nil {
 		return v, err
 	}

@@ -2,13 +2,13 @@
 
 Chunkfleet runs a Minecraft network, a Velocity proxy, a lobby and game modes, on one machine or many, from a web panel. The panel (`chunkfleet`) holds what should run on each machine, with every setting, and serves the pages where you manage it. An agent (`chunkfleet-agent`) on each machine runs that machine's servers, each as a systemd unit with its own memory limit, and keeps them running while the panel is away.
 
-Each server comes from a blueprint: a server template, such as the proxy, the lobby or a game mode, which a developer writes and packs as a zip. You upload blueprints to the panel and make a component of each, which is the blueprint with your settings and memory. The servers a component runs are its instances, such as `smp-1`. Our network's blueprints are in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint).
+Each server comes from a module: one complete kind of server, such as the proxy, the lobby or a game mode, with its own files, plugin and settings, which a developer writes and packs as a zip. You upload modules to the panel and make a component of each, which is the module with your settings and memory. The servers a component runs are its instances, such as `smp-1`. Our network's modules are in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint).
 
 ## What a machine needs
 
 - Linux on x86-64, booted with systemd, with SSH access as root or as a user with sudo. These steps use Debian 13, and their commands use `sudo`; as root, leave it out.
 - `curl`, for the install script: `sudo apt install curl`.
-- Memory for its servers. Each component's memory is a setting, with its blueprint's default, and the panel and the agent take about 30 MB together.
+- Memory for its servers. Each component's memory is a setting, with its module's default, and the panel and the agent take about 30 MB together.
 
 Players need only the proxy's port. The panel listens on 127.0.0.1 unless you choose otherwise, and you reach its pages through an SSH tunnel, so it needs no firewall rule.
 
@@ -46,7 +46,7 @@ Then open http://127.0.0.1:8080 in your browser and log in with the admin token.
 For our network, continue with its [deploy guide](https://github.com/FF0E/chunkfleet-blueprint/blob/main/README.md#2-the-database) at its database step: it sets up MariaDB, then takes these steps for our servers. Any network takes the same steps on the panel's pages:
 
 1. **Settings:** the network's JDK, which every Java server runs, as the address of a `.tar.gz` from jdk.java.net with its SHA-256, and the game database's address.
-2. **Blueprints:** upload the blueprints' zips.
+2. **Modules:** upload the modules' zips.
 3. **Components:** create one for each server, the proxy's first, since it makes the secret the other servers need. A server whose setting has no value, such as a database password, waits with a notice that names the setting until you save it on the component's page.
 
 Within a few minutes the agent fetches the JDK and the servers' downloads, checks each against its SHA-256, and starts the servers. The Instances page shows them running, each with its console.
@@ -64,7 +64,7 @@ Velocity dials the servers on other machines at the address that the proxy compo
 | Path | What it holds |
 |---|---|
 | `/usr/local/bin/` | The programs `chunkfleet` and `chunkfleet-agent`, unless you chose another folder at the install |
-| `/var/lib/chunkfleet/` | The panel's folder, which only root may read: the bootstrap file `chunkfleet.toml`, the database `chunkfleet.db` with every setting and password, and the blueprint files in `files/` |
+| `/var/lib/chunkfleet/` | The panel's folder, which only root may read: the bootstrap file `chunkfleet.toml`, the database `chunkfleet.db` with every setting and password, and the module files in `files/` |
 | `/etc/chunkfleet-agent.toml` | The agent's settings: `panel`, the panel's address, and `token`, the machine's token |
 | `/var/lib/chunkfleet-agent/` | The agent's folder: its downloads, and each server's folder and log in `instances/` |
 | `/var/lib/chunkfleet-agent/instances/<instance>.log` | A server's output, such as `smp-1.log` |
@@ -76,7 +76,7 @@ To replace a lost admin token, run `sudo chunkfleet reset-admin-token -config /v
 ## Upgrade
 
 - **Chunkfleet:** run the install script again on each machine. On the panel's machine, 1 upgrades the panel and its agent together, and elsewhere 2 upgrades the agent. It asks only for the files, keeps the folder and the settings, restarts the programs and shows the versions before and after. The servers keep running, and the new agent takes them over.
-- **A blueprint:** upload its new version on the Blueprints page, choose it on the component's page, and restart the component's servers on the Instances page, which marks the servers that a restart would change.
+- **A module:** upload its new version on the Modules page, choose it on the component's page, and restart the component's servers on the Instances page, which marks the servers that a restart would change.
 - **The JDK:** set the new one on the Settings page, then restart the Java servers.
 
 ## Uninstall

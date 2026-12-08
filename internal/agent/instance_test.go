@@ -11,7 +11,7 @@ func TestDecide(t *testing.T) {
 	now := time.Now()
 	later, earlier := now.Add(time.Minute), now.Add(-time.Second)
 	wish := func(desired string, restart int64, kept bool) want {
-		return want{in: protocol.Instance{Desired: desired, Restart: restart}, bp: protocol.Blueprint{Kept: kept}, hasBP: true}
+		return want{in: protocol.Instance{Desired: desired, Restart: restart}, mod: protocol.Module{Kept: kept}, hasBP: true}
 	}
 	running := wish(protocol.Running, 2, true)
 	fresh := wish(protocol.Running, 2, false)
@@ -87,10 +87,10 @@ func TestBackoff(t *testing.T) {
 // replaces it; a new one starts as usual.
 func TestFreshAfterRestart(t *testing.T) {
 	a, ctx := newTestAgent(t, "")
-	fresh := testBlueprint
+	fresh := testModule
 	fresh.Kept = false
 	d := protocol.Desired{Gen: 1, Instances: []protocol.Instance{game(1, 1, protocol.Running, nil)},
-		Blueprints: map[string]protocol.Blueprint{"game@1.0.0": fresh}}
+		Modules: map[string]protocol.Module{"game@1.0.0": fresh}}
 	a.apply(ctx, &d, true)
 	waitFor(t, a, "game-1", protocol.Crashed, 5*time.Second)
 	d.Instances = append(d.Instances, game(2, 1, protocol.Running, nil))

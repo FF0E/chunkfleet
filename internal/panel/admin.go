@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/FF0E/chunkfleet/internal/blueprint"
+	"github.com/FF0E/chunkfleet/internal/module"
 	"github.com/FF0E/chunkfleet/internal/protocol"
 )
 
@@ -28,8 +28,8 @@ var (
 	numberRe = regexp.MustCompile(`-[0-9]+$`)
 	sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-	// Machines, components and settings follow the blueprints' rules for names.
-	validName, validSetting = blueprint.ValidName, blueprint.ValidSetting
+	// Machines, components and settings follow the modules' rules for names.
+	validName, validSetting = module.ValidName, module.ValidSetting
 )
 
 // validComponentName also refuses a name that ends in a number, such as
@@ -223,7 +223,7 @@ func (s *Server) removeMachine(ctx context.Context, name string) error {
 		insts, err := rowsOf(ctx, tx, func(rows *sql.Rows, i *lost) error {
 			return rows.Scan(&i.name, &i.component, &i.desired, &i.archive, &i.kept)
 		}, `SELECT i.name, i.component, i.desired, i.archive, b.kept FROM instances i JOIN components c ON c.name = i.component
-			JOIN blueprints b ON b.name = c.blueprint AND b.version = c.version WHERE i.machine = ?`, name)
+			JOIN modules b ON b.name = c.module AND b.version = c.version WHERE i.machine = ?`, name)
 		if err != nil {
 			return err
 		}
@@ -305,7 +305,7 @@ func (s *Server) machines(ctx context.Context) ([]machineView, error) {
 	return list, nil
 }
 
-type blueprintView struct {
+type moduleView struct {
 	Name     string `json:"name"`
 	Version  string `json:"version"`
 	Role     string `json:"role"`
@@ -313,8 +313,8 @@ type blueprintView struct {
 	Kept     bool   `json:"kept"`
 }
 
-func (s *Server) addBlueprint(w http.ResponseWriter, r *http.Request) {
-	bp, added, err := s.importBlueprint(r.Context(), http.MaxBytesReader(w, r.Body, maxFile))
+func (s *Server) addModule(w http.ResponseWriter, r *http.Request) {
+	mod, added, err := s.importModule(r.Context(), http.MaxBytesReader(w, r.Body, maxFile))
 	if err != nil {
 		s.answer(w, err)
 		return
@@ -323,15 +323,15 @@ func (s *Server) addBlueprint(w http.ResponseWriter, r *http.Request) {
 	if added {
 		status = http.StatusCreated
 	}
-	writeJSON(w, status, bp)
+	writeJSON(w, status, mod)
 }
 
-// importBlueprint imports a blueprint zip, as chunkfleet pack makes it: its
+// importModule imports a module zip, as chunkfleet pack makes it: its
 // files go into the file store and its manifest into the database, and added
 // tells whether the version is new. Importing the same version again changes
-// nothing; other content under a used version is refused, because a blueprint
+// nothing; other content under a used version is refused, because a module
 // never changes once imported.
-func (s *Server) importBlueprint(ctx context.Context, zipped io.Reader) (v blueprintView, added bool, err error) {
+func (s *Server) importModule(ctx context.Context, zipped io.Reader) (v moduleView, added bool, err error) {
 	// A zip is read from its end, so it goes into a file first, which also
 	// keeps a large one out of memory.
 	if err := os.MkdirAll(s.files.dir, 0o755); err != nil {
@@ -346,16 +346,16 @@ func (s *Server) importBlueprint(ctx context.Context, zipped io.Reader) (v bluep
 	size, err := io.Copy(tmp, zipped)
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
-		return v, false, errorf(http.StatusRequestEntityTooLarge, "a blueprint zip may have at most 1 GiB")
+		return v, false, errorf(http.StatusRequestEntityTooLarge, "a module zip may have at most 1 GiB")
 	} else if err != nil {
 		return v, false, errorf(http.StatusBadRequest, "reading the zip: %v", err)
 	}
 	zr, err := zip.NewReader(tmp, size)
 	if err != nil {
-		return v, false, errorf(http.StatusBadRequest, "not a blueprint zip, as chunkfleet pack makes it: %v", err)
+		return v, false, errorf(http.StatusBadRequest, "not a module zip, as chunkfleet pack makes it: %v", err)
 	}
 	var storeErr error // the panel's own failure, unlike a broken zip
-	bp, err := blueprint.Read(zr, func(rd io.Reader) (string, error) {
+	mod, err := module.Read(zr, func(rd io.Reader) (string, error) {
 		sum, _, _, err := s.files.put(rd)
 		storeErr = err
 		return sum, err
@@ -365,35 +365,35 @@ func (s *Server) importBlueprint(ctx context.Context, zipped io.Reader) (v bluep
 	} else if err != nil {
 		return v, false, errorf(http.StatusBadRequest, "%v", err)
 	}
-	manifest, err := json.Marshal(bp) // the same content always gives the same bytes
+	manifest, err := json.Marshal(mod) // the same content always gives the same bytes
 	if err != nil {
 		return v, false, err
 	}
 	added = true
 	err = s.change(ctx, func(tx *sql.Tx, _ func(string)) error {
 		var stored string
-		err := tx.QueryRowContext(ctx, `SELECT manifest FROM blueprints WHERE name = ? AND version = ?`, bp.Name, bp.Version).Scan(&stored)
+		err := tx.QueryRowContext(ctx, `SELECT manifest FROM modules WHERE name = ? AND version = ?`, mod.Name, mod.Version).Scan(&stored)
 		switch {
 		case err == nil && stored == string(manifest):
 			added = false
 			return nil
 		case err == nil:
-			return errorf(http.StatusConflict, "blueprint %s@%s exists with other content; a changed blueprint needs a new version", bp.Name, bp.Version)
+			return errorf(http.StatusConflict, "module %s@%s exists with other content; a changed module needs a new version", mod.Name, mod.Version)
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO blueprints (name, version, role, platform, kept, manifest) VALUES (?, ?, ?, ?, ?, ?)`,
-			bp.Name, bp.Version, bp.Role, bp.Platform, bp.Kept, string(manifest))
+		_, err = tx.ExecContext(ctx, `INSERT INTO modules (name, version, role, platform, kept, manifest) VALUES (?, ?, ?, ?, ?, ?)`,
+			mod.Name, mod.Version, mod.Role, mod.Platform, mod.Kept, string(manifest))
 		return err
 	})
 	if err != nil {
 		return v, false, err
 	}
-	return blueprintView{bp.Name, bp.Version, bp.Role, bp.Platform, bp.Kept}, added, nil
+	return moduleView{mod.Name, mod.Version, mod.Role, mod.Platform, mod.Kept}, added, nil
 }
 
-func (s *Server) listBlueprints(w http.ResponseWriter, r *http.Request) {
-	list, err := s.blueprints(r.Context())
+func (s *Server) listModules(w http.ResponseWriter, r *http.Request) {
+	list, err := s.modules(r.Context())
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -401,28 +401,28 @@ func (s *Server) listBlueprints(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-func (s *Server) blueprints(ctx context.Context) ([]blueprintView, error) {
-	return rowsOf(ctx, s.db, func(rows *sql.Rows, b *blueprintView) error {
+func (s *Server) modules(ctx context.Context) ([]moduleView, error) {
+	return rowsOf(ctx, s.db, func(rows *sql.Rows, b *moduleView) error {
 		return rows.Scan(&b.Name, &b.Version, &b.Role, &b.Platform, &b.Kept)
-	}, `SELECT name, version, role, platform, kept FROM blueprints ORDER BY name, version`)
+	}, `SELECT name, version, role, platform, kept FROM modules ORDER BY name, version`)
 }
 
 type component struct {
 	Name      string   `json:"name"`
-	Blueprint string   `json:"blueprint"`
+	Module    string   `json:"module"`
 	Version   string   `json:"version"`
 	Memory    int      `json:"memory"` // MB
 	CPUWeight int      `json:"cpu_weight"`
 	Machines  []string `json:"machines"`  // where its instances may go; empty for anywhere
 	Instances int      `json:"instances"` // how many instances it runs; on demand, the most at once
 	// Ready is how many instances of a component on demand, one whose
-	// blueprint is fresh, wait for players; always 0 for a kept one.
+	// module is fresh, wait for players; always 0 for a kept one.
 	Ready int `json:"ready"`
 	// Port pins the port of its instances; 0 takes the lowest free port of
 	// the machine's range. A proxy's port comes from its bind setting.
 	Port int `json:"port"`
 	// Settings are the component's own values, which win over the
-	// blueprint's defaults. Answers show secret ones masked.
+	// module's defaults. Answers show secret ones masked.
 	Settings map[string]string `json:"settings"`
 	next     int               // the number of its next instance
 }
@@ -430,7 +430,7 @@ type component struct {
 // componentChange holds what the admin may change on a component. A field
 // left out stays as it is, and so does every setting left out: only the
 // settings named change. An empty value or null clears one, so the network's
-// value or the blueprint's default applies again, and the mask keeps a secret.
+// value or the module's default applies again, and the mask keeps a secret.
 type componentChange struct {
 	Version   *string            `json:"version"`
 	Memory    *int               `json:"memory"`
@@ -442,10 +442,10 @@ type componentChange struct {
 	Settings  *map[string]string `json:"settings"`
 }
 
-// apply checks the change and makes it on c, and returns the blueprint
+// apply checks the change and makes it on c, and returns the module
 // version c then uses. c gets its own settings map, so the caller's copy of
 // the old settings stays as it was.
-func (ch componentChange) apply(ctx context.Context, tx *sql.Tx, c *component) (protocol.Blueprint, error) {
+func (ch componentChange) apply(ctx context.Context, tx *sql.Tx, c *component) (protocol.Module, error) {
 	if ch.Version != nil {
 		c.Version = *ch.Version
 	}
@@ -491,50 +491,50 @@ func (ch componentChange) apply(ctx context.Context, tx *sql.Tx, c *component) (
 	}
 	switch {
 	case c.Memory <= 0:
-		return protocol.Blueprint{}, errorf(http.StatusBadRequest, "memory must be above 0 MB")
+		return protocol.Module{}, errorf(http.StatusBadRequest, "memory must be above 0 MB")
 	case c.CPUWeight < 1 || c.CPUWeight > 10000:
-		return protocol.Blueprint{}, errorf(http.StatusBadRequest, "cpu_weight must be 1 to 10000, as in systemd")
+		return protocol.Module{}, errorf(http.StatusBadRequest, "cpu_weight must be 1 to 10000, as in systemd")
 	case c.Instances < 0:
-		return protocol.Blueprint{}, errorf(http.StatusBadRequest, "instances cannot be below 0")
+		return protocol.Module{}, errorf(http.StatusBadRequest, "instances cannot be below 0")
 	case c.Ready < 0 || c.Ready > c.Instances:
-		return protocol.Blueprint{}, errorf(http.StatusBadRequest, "ready must be 0 to instances, the most a component on demand runs at once")
+		return protocol.Module{}, errorf(http.StatusBadRequest, "ready must be 0 to instances, the most a component on demand runs at once")
 	case c.Port < 0 || c.Port > 65535:
-		return protocol.Blueprint{}, errorf(http.StatusBadRequest, "port must be 1 to 65535, or 0 for a free port of the machine's range")
+		return protocol.Module{}, errorf(http.StatusBadRequest, "port must be 1 to 65535, or 0 for a free port of the machine's range")
 	}
 	for _, m := range c.Machines {
 		n, err := count(ctx, tx, `SELECT COUNT(*) FROM machines WHERE name = ?`, m)
 		if err != nil {
-			return protocol.Blueprint{}, err
+			return protocol.Module{}, err
 		}
 		if n == 0 {
-			return protocol.Blueprint{}, errorf(http.StatusBadRequest, "no machine %q", m)
+			return protocol.Module{}, errorf(http.StatusBadRequest, "no machine %q", m)
 		}
 	}
 	for name := range c.Settings {
 		if !validSetting(name) {
-			return protocol.Blueprint{}, errorf(http.StatusBadRequest, "setting %q: names are lowercase words joined by hyphens", name)
+			return protocol.Module{}, errorf(http.StatusBadRequest, "setting %q: names are lowercase words joined by hyphens", name)
 		}
 	}
 	if v, ok := c.Settings[menuOrder]; ok {
 		if _, err := strconv.Atoi(v); err != nil {
-			return protocol.Blueprint{}, errorf(http.StatusBadRequest, "%s must be a whole number, which places the mode in the lobby's menu", menuOrder)
+			return protocol.Module{}, errorf(http.StatusBadRequest, "%s must be a whole number, which places the mode in the lobby's menu", menuOrder)
 		}
 	}
-	bp, err := loadBlueprint(ctx, tx, c.Blueprint, c.Version)
+	mod, err := loadModule(ctx, tx, c.Module, c.Version)
 	if err != nil {
-		return bp, err
+		return mod, err
 	}
-	if bp.Kept && c.Ready != 0 {
-		return bp, errorf(http.StatusBadRequest, "ready is for a component on demand, whose blueprint is fresh (kept = false); this one runs all its instances")
+	if mod.Kept && c.Ready != 0 {
+		return mod, errorf(http.StatusBadRequest, "ready is for a component on demand, whose module is fresh (kept = false); this one runs all its instances")
 	}
-	if bp.Role == "proxy" {
+	if mod.Role == "proxy" {
 		// One proxy, so the network has one forwarding secret.
 		other, err := proxyName(ctx, tx)
 		if err != nil {
-			return bp, err
+			return mod, err
 		}
 		if other != "" && other != c.Name {
-			return bp, errorf(http.StatusConflict, "the network has a proxy already, %s; a second proxy comes later", other)
+			return mod, errorf(http.StatusConflict, "the network has a proxy already, %s; a second proxy comes later", other)
 		}
 		// The panel makes the forwarding secret, and a new one when the
 		// admin clears it.
@@ -542,25 +542,25 @@ func (ch componentChange) apply(ctx context.Context, tx *sql.Tx, c *component) (
 			c.Settings[forwardingSecret] = newSecret()
 		}
 		if c.Port != 0 {
-			return bp, errorf(http.StatusBadRequest, "a proxy takes its port from its bind setting, so it cannot pin one")
+			return mod, errorf(http.StatusBadRequest, "a proxy takes its port from its bind setting, so it cannot pin one")
 		}
-		if _, _, err := bind(*c, bp); err != nil {
-			return bp, err
+		if _, _, err := bind(*c, mod); err != nil {
+			return mod, err
 		}
-		if err := checkAddressSettings(*c, bp); err != nil {
-			return bp, err
+		if err := checkAddressSettings(*c, mod); err != nil {
+			return mod, err
 		}
 	}
-	return bp, nil
+	return mod, nil
 }
 
 // bind returns the address and port a proxy listens on: its bind setting,
 // where players connect. The public port never comes from the range of
 // ports for backends.
-func bind(c component, bp protocol.Blueprint) (string, int, error) {
+func bind(c component, mod protocol.Module) (string, int, error) {
 	v, ok := c.Settings["bind"]
 	if !ok {
-		v = bp.Settings["bind"].Default
+		v = mod.Settings["bind"].Default
 	}
 	host, p, err := net.SplitHostPort(v)
 	port, perr := strconv.Atoi(p)
@@ -573,9 +573,9 @@ func bind(c component, bp protocol.Blueprint) (string, int, error) {
 // fixedPort returns the port every instance of the component listens on: a
 // proxy's from its bind setting, or the port the component pins. 0 means
 // each instance takes a free port of its machine's range.
-func fixedPort(c component, bp protocol.Blueprint) int {
-	if bp.Role == "proxy" {
-		_, port, _ := bind(c, bp) // checked by apply
+func fixedPort(c component, mod protocol.Module) int {
+	if mod.Role == "proxy" {
+		_, port, _ := bind(c, mod) // checked by apply
 		return port
 	}
 	return c.Port
@@ -605,29 +605,29 @@ func secretChanged(ctx context.Context, tx *sql.Tx, touch func(string), before s
 
 func (s *Server) addComponent(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name      string `json:"name"`
-		Blueprint string `json:"blueprint"`
+		Name   string `json:"name"`
+		Module string `json:"module"`
 		componentChange
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c, bp, err := s.newComponent(r.Context(), in.Name, in.Blueprint, in.componentChange)
+	c, mod, err := s.newComponent(r.Context(), in.Name, in.Module, in.componentChange)
 	if err != nil {
 		s.answer(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, masked(c, bp))
+	writeJSON(w, http.StatusCreated, masked(c, mod))
 }
 
 // newComponent creates a component with its instances. The change holds its
 // version, which it needs, and anything else that differs from the defaults.
-func (s *Server) newComponent(ctx context.Context, name, blueprintName string, ch componentChange) (c component, bp protocol.Blueprint, err error) {
+func (s *Server) newComponent(ctx context.Context, name, moduleName string, ch componentChange) (c component, mod protocol.Module, err error) {
 	if !validComponentName(name) {
-		return c, bp, errorf(http.StatusBadRequest, "name must be lowercase words joined by hyphens, at most 32 characters, not ending in a number")
+		return c, mod, errorf(http.StatusBadRequest, "name must be lowercase words joined by hyphens, at most 32 characters, not ending in a number")
 	}
 	if ch.Version == nil {
-		return c, bp, errorf(http.StatusBadRequest, "version is missing")
+		return c, mod, errorf(http.StatusBadRequest, "version is missing")
 	}
 	free := s.freeMemory()
 	err = s.change(ctx, func(tx *sql.Tx, touch func(string)) error {
@@ -638,31 +638,31 @@ func (s *Server) newComponent(ctx context.Context, name, blueprintName string, c
 		if n > 0 {
 			return errorf(http.StatusConflict, "component %s exists", name)
 		}
-		// The blueprint's memory is the default.
-		if bp, err = loadBlueprint(ctx, tx, blueprintName, *ch.Version); err != nil {
+		// The module's memory is the default.
+		if mod, err = loadModule(ctx, tx, moduleName, *ch.Version); err != nil {
 			return err
 		}
 		before, err := proxySecret(ctx, tx)
 		if err != nil {
 			return err
 		}
-		c = component{Name: name, Blueprint: blueprintName, Memory: bp.Memory, CPUWeight: 100, Instances: 1, next: 1}
-		if bp, err = ch.apply(ctx, tx, &c); err != nil {
+		c = component{Name: name, Module: moduleName, Memory: mod.Memory, CPUWeight: 100, Instances: 1, next: 1}
+		if mod, err = ch.apply(ctx, tx, &c); err != nil {
 			return err
 		}
 		machines, _ := json.Marshal(c.Machines)
 		settings, _ := json.Marshal(c.Settings)
-		_, err = tx.ExecContext(ctx, `INSERT INTO components (name, blueprint, version, memory, cpu_weight, allowed_machines, instance_count, ready, port, settings, next_number)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.Name, c.Blueprint, c.Version, c.Memory, c.CPUWeight, string(machines), c.Instances, c.Ready, c.Port, string(settings), c.next)
+		_, err = tx.ExecContext(ctx, `INSERT INTO components (name, module, version, memory, cpu_weight, allowed_machines, instance_count, ready, port, settings, next_number)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.Name, c.Module, c.Version, c.Memory, c.CPUWeight, string(machines), c.Instances, c.Ready, c.Port, string(settings), c.next)
 		if err != nil {
 			return err
 		}
-		if err := scale(ctx, tx, touch, &c, bp, fixedPort(c, bp), free); err != nil {
+		if err := scale(ctx, tx, touch, &c, mod, fixedPort(c, mod), free); err != nil {
 			return err
 		}
 		return secretChanged(ctx, tx, touch, before)
 	})
-	return c, bp, err
+	return c, mod, err
 }
 
 func (s *Server) changeComponent(w http.ResponseWriter, r *http.Request) {
@@ -670,17 +670,17 @@ func (s *Server) changeComponent(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	c, bp, err := s.updateComponent(r.Context(), r.PathValue("name"), in)
+	c, mod, err := s.updateComponent(r.Context(), r.PathValue("name"), in)
 	if err != nil {
 		s.answer(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, masked(c, bp))
+	writeJSON(w, http.StatusOK, masked(c, mod))
 }
 
 // updateComponent makes a change to a component, and returns the component
-// and its blueprint as they are afterwards.
-func (s *Server) updateComponent(ctx context.Context, name string, ch componentChange) (c component, bp protocol.Blueprint, err error) {
+// and its module as they are afterwards.
+func (s *Server) updateComponent(ctx context.Context, name string, ch componentChange) (c component, mod protocol.Module, err error) {
 	free := s.freeMemory()
 	err = s.change(ctx, func(tx *sql.Tx, touch func(string)) error {
 		var err error
@@ -692,7 +692,7 @@ func (s *Server) updateComponent(ctx context.Context, name string, ch componentC
 		if err != nil {
 			return err
 		}
-		if bp, err = ch.apply(ctx, tx, &c); err != nil {
+		if mod, err = ch.apply(ctx, tx, &c); err != nil {
 			return err
 		}
 		machines, _ := json.Marshal(c.Machines)
@@ -704,7 +704,7 @@ func (s *Server) updateComponent(ctx context.Context, name string, ch componentC
 		}
 		// A new fixed port moves the live instances there. Without one they
 		// keep the ports they have.
-		fixed := fixedPort(c, bp)
+		fixed := fixedPort(c, mod)
 		moved := false
 		if fixed != 0 {
 			live, err := liveInstances(ctx, tx, c.Name)
@@ -738,19 +738,19 @@ func (s *Server) updateComponent(ctx context.Context, name string, ch componentC
 				return err
 			}
 		}
-		if err := scale(ctx, tx, touch, &c, bp, fixed, free); err != nil {
+		if err := scale(ctx, tx, touch, &c, mod, fixed, free); err != nil {
 			return err
 		}
 		return secretChanged(ctx, tx, touch, before)
 	})
-	return c, bp, err
+	return c, mod, err
 }
 
 func loadComponent(ctx context.Context, q querier, name string) (component, error) {
 	var c component
 	var machines, settings string
-	err := q.QueryRowContext(ctx, `SELECT name, blueprint, version, memory, cpu_weight, allowed_machines, instance_count, ready, port, settings, next_number
-		FROM components WHERE name = ?`, name).Scan(&c.Name, &c.Blueprint, &c.Version, &c.Memory, &c.CPUWeight, &machines, &c.Instances, &c.Ready, &c.Port, &settings, &c.next)
+	err := q.QueryRowContext(ctx, `SELECT name, module, version, memory, cpu_weight, allowed_machines, instance_count, ready, port, settings, next_number
+		FROM components WHERE name = ?`, name).Scan(&c.Name, &c.Module, &c.Version, &c.Memory, &c.CPUWeight, &machines, &c.Instances, &c.Ready, &c.Port, &settings, &c.next)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, errorf(http.StatusNotFound, "no component %q", name)
 	} else if err != nil {
@@ -783,22 +783,22 @@ func (s *Server) components(ctx context.Context) ([]component, error) {
 		if err != nil {
 			return nil, err
 		}
-		bp, err := loadBlueprint(ctx, s.db, c.Blueprint, c.Version)
+		mod, err := loadModule(ctx, s.db, c.Module, c.Version)
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, masked(c, bp))
+		list = append(list, masked(c, mod))
 	}
 	return list, nil
 }
 
 // componentDetail is a component as its page in the web app shows it: with
-// whether it runs on demand, its blueprint's versions, and a field for each
+// whether it runs on demand, its module's versions, and a field for each
 // setting.
 type componentDetail struct {
 	component                // with secrets masked
-	OnDemand  bool           `json:"on_demand"` // its blueprint is fresh, so its page sets how many instances are ready and the most
-	Versions  []string       `json:"versions"`  // of its blueprint
+	OnDemand  bool           `json:"on_demand"` // its module is fresh, so its page sets how many instances are ready and the most
+	Versions  []string       `json:"versions"`  // of its module
 	Fields    []settingField `json:"fields"`
 }
 
@@ -809,10 +809,10 @@ type settingField struct {
 	Help     string `json:"help"`
 	Secret   bool   `json:"secret"`
 	Restart  bool   `json:"restart"`  // it applies at the next start; a declared setting without it reaches a running server's base at once
-	Declared bool   `json:"declared"` // the blueprint declares it; any other is a value the component holds
+	Declared bool   `json:"declared"` // the module declares it; any other is a value the component holds
 	Value    string `json:"value"`    // the component's own value, a secret's masked
 	// Inherited is what applies while Value is empty: the network's value or
-	// the blueprint's default, a secret's masked.
+	// the module's default, a secret's masked.
 	Inherited string `json:"inherited"`
 }
 
@@ -826,13 +826,13 @@ func (s *Server) getComponent(w http.ResponseWriter, r *http.Request) {
 }
 
 // componentDetail returns a component with a field for every setting its
-// blueprint declares, then for any other the component holds.
+// module declares, then for any other the component holds.
 func (s *Server) componentDetail(ctx context.Context, name string) (componentDetail, error) {
 	c, err := loadComponent(ctx, s.db, name)
 	if err != nil {
 		return componentDetail{}, err
 	}
-	bp, err := loadBlueprint(ctx, s.db, c.Blueprint, c.Version)
+	mod, err := loadModule(ctx, s.db, c.Module, c.Version)
 	if err != nil {
 		return componentDetail{}, err
 	}
@@ -840,22 +840,22 @@ func (s *Server) componentDetail(ctx context.Context, name string) (componentDet
 	if err != nil {
 		return componentDetail{}, err
 	}
-	versions, err := rowsOf(ctx, s.db, scanOne[string], `SELECT version FROM blueprints WHERE name = ? ORDER BY version`, c.Blueprint)
+	versions, err := rowsOf(ctx, s.db, scanOne[string], `SELECT version FROM modules WHERE name = ? ORDER BY version`, c.Module)
 	if err != nil {
 		return componentDetail{}, err
 	}
-	c = masked(c, bp)
+	c = masked(c, mod)
 	var others []string
 	for n := range c.Settings {
-		if _, ok := bp.Settings[n]; !ok {
+		if _, ok := mod.Settings[n]; !ok {
 			others = append(others, n)
 		}
 	}
 	slices.Sort(others)
 	fields := []settingField{}
-	for _, n := range append(slices.Sorted(maps.Keys(bp.Settings)), others...) {
-		decl, declared := bp.Settings[n]
-		f := settingField{Name: n, Label: cmp.Or(decl.Label, n), Help: decl.Help, Secret: secret(bp, n), Restart: decl.Restart,
+	for _, n := range append(slices.Sorted(maps.Keys(mod.Settings)), others...) {
+		decl, declared := mod.Settings[n]
+		f := settingField{Name: n, Label: cmp.Or(decl.Label, n), Help: decl.Help, Secret: secret(mod, n), Restart: decl.Restart,
 			Declared: declared, Value: c.Settings[n], Inherited: decl.Default}
 		if v, ok := network[n]; ok {
 			f.Inherited = v
@@ -865,7 +865,7 @@ func (s *Server) componentDetail(ctx context.Context, name string) (componentDet
 		}
 		fields = append(fields, f)
 	}
-	return componentDetail{c, !bp.Kept, versions, fields}, nil
+	return componentDetail{c, !mod.Kept, versions, fields}, nil
 }
 
 type instanceRef struct {
@@ -886,7 +886,7 @@ func liveInstances(ctx context.Context, tx *sql.Tx, component string) ([]instanc
 // as it should; surplus instances go from the highest number down. A
 // component on demand only loses those above its most here, since its
 // instances come and go with the players (onDemand).
-func scale(ctx context.Context, tx *sql.Tx, touch func(string), c *component, bp protocol.Blueprint, fixed int, free map[string]int) error {
+func scale(ctx context.Context, tx *sql.Tx, touch func(string), c *component, mod protocol.Module, fixed int, free map[string]int) error {
 	live, err := liveInstances(ctx, tx, c.Name)
 	if err != nil {
 		return err
@@ -898,7 +898,7 @@ func scale(ctx context.Context, tx *sql.Tx, touch func(string), c *component, bp
 		}
 		touch(last.machine)
 	}
-	for n := len(live); bp.Kept && n < c.Instances; n++ {
+	for n := len(live); mod.Kept && n < c.Instances; n++ {
 		if err := addInstance(ctx, tx, touch, c, fixed, free); err != nil {
 			return err
 		}
@@ -1025,7 +1025,7 @@ type instanceView struct {
 	// MoveTo is the machine the instance moves to once its agent has sent
 	// its folder to the panel (move.go); empty while no move waits.
 	MoveTo string `json:"move_to,omitempty"`
-	Kept   bool   `json:"kept"` // its blueprint is kept, so it can move with its folder
+	Kept   bool   `json:"kept"` // its module is kept, so it can move with its folder
 }
 
 const instanceColumns = `name, component, machine, port, desired, restart, gen, move_to`
@@ -1067,7 +1067,7 @@ func (s *Server) instances(ctx context.Context) ([]instanceView, error) {
 		return nil, err
 	}
 	kept, err := rowsOf(ctx, s.db, scanOne[string], `SELECT c.name FROM components c
-		JOIN blueprints b ON b.name = c.blueprint AND b.version = c.version WHERE b.kept = 1`)
+		JOIN modules b ON b.name = c.module AND b.version = c.version WHERE b.kept = 1`)
 	if err != nil {
 		return nil, err
 	}

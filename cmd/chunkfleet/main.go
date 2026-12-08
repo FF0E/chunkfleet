@@ -1,6 +1,6 @@
 // Command chunkfleet is the Chunkfleet panel: it keeps the desired state of every
 // machine and instance, and answers the admin and the agents over HTTP. It also
-// packs blueprint folders into the zips the panel imports.
+// packs module folders into the zips the panel imports.
 package main
 
 import (
@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/FF0E/chunkfleet/internal/blueprint"
+	"github.com/FF0E/chunkfleet/internal/module"
 	"github.com/FF0E/chunkfleet/internal/panel"
 )
 
@@ -32,8 +32,8 @@ const usage = `Usage:
   chunkfleet reset-admin-token [-config chunkfleet.toml]  replace the admin token and show the new one
   chunkfleet add-machine [-config chunkfleet.toml] <name> add a machine and show its agent's token line
   chunkfleet version                                      show the panel's version
-  chunkfleet pack [-o folder] [-push] [-panel address] <blueprint folder>...
-      make <name>-<version>.zip from each blueprint folder; with -push, also send
+  chunkfleet pack [-o folder] [-push] [-panel address] <module folder>...
+      make <name>-<version>.zip from each module folder; with -push, also send
       it to the panel, with the admin token in the CHUNKFLEET_TOKEN environment variable
 `
 
@@ -163,7 +163,7 @@ func pack(args []string) error {
 	out := flags.String("o", ".", "the folder the zips go into")
 	push := flags.Bool("push", false, "also send each zip to the panel")
 	address := flags.String("panel", "http://127.0.0.1:8080", "the panel's address, for -push")
-	// Flags may also follow the folders, as in "chunkfleet pack blueprints/smp -push".
+	// Flags may also follow the folders, as in "chunkfleet pack modules/smp -push".
 	var dirs []string
 	for {
 		flags.Parse(args)
@@ -174,7 +174,7 @@ func pack(args []string) error {
 		args = flags.Args()[1:]
 	}
 	if len(dirs) == 0 {
-		return errors.New("pack needs a blueprint folder, such as blueprints/smp")
+		return errors.New("pack needs a module folder, such as modules/smp")
 	}
 	// The token comes from the environment, because other users of the
 	// machine can see a program's arguments.
@@ -197,7 +197,7 @@ func pack(args []string) error {
 	return nil
 }
 
-// packZip packs one component folder into <name>-<version>.zip in the folder
+// packZip packs one module folder into <name>-<version>.zip in the folder
 // out, and returns the zip's path.
 func packZip(dir, out string) (string, error) {
 	if err := os.MkdirAll(out, 0o755); err != nil {
@@ -210,7 +210,7 @@ func packZip(dir, out string) (string, error) {
 		return "", err
 	}
 	defer os.Remove(tmp.Name()) // fails harmlessly once the file has its name
-	bp, err := blueprint.Pack(dir, tmp)
+	mod, err := module.Pack(dir, tmp)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
@@ -221,17 +221,17 @@ func packZip(dir, out string) (string, error) {
 	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
 		return "", err
 	}
-	path := filepath.Join(out, bp.Name+"-"+bp.Version+".zip")
+	path := filepath.Join(out, mod.Name+"-"+mod.Version+".zip")
 	return path, os.Rename(tmp.Name(), path)
 }
 
-// pushZip sends a blueprint zip to the panel's import.
+// pushZip sends a module zip to the panel's import.
 func pushZip(path, address, token string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequest(http.MethodPost, address+"/v1/blueprints", bytes.NewReader(data))
+	req, err := http.NewRequest(http.MethodPost, address+"/v1/modules", bytes.NewReader(data))
 	if err != nil {
 		return err
 	}

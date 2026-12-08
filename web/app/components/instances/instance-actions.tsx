@@ -57,7 +57,7 @@ export function InstanceActions({ instance }: { instance: Instance }) {
       )}
       <Confirm
         title={`Restart ${instance.name}?`}
-        description={`Its server stops and starts again, which applies a changed setting, memory or blueprint. ${drain}`}
+        description={`Its server stops and starts again, which applies a changed setting, memory or module. ${drain}`}
         action="Restart"
         onConfirm={() => act.mutate("restart")}
       >

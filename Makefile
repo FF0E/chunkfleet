@@ -30,7 +30,7 @@ base:
 
 # A release carries the panel and the agent for x86-64 Linux, which scripts/install.sh installs. -trimpath leaves this
 # machine's paths out of the programs, -s -w their debug data, and -X gives them the release's version, such as
-# make release VERSION=v1.2.0. Base.jar stays out, since the blueprints' build makes its own from this repository's
+# make release VERSION=v1.2.0. Base.jar stays out, since the modules' build makes its own from this repository's
 # source.
 VERSION ?= dev
 release_build = GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)"

@@ -47,13 +47,13 @@ dist/chunkfleet-agent -config /tmp/chunkfleet-dev/chunkfleet-agent.toml
 
 As an ordinary user, or on a machine without systemd such as a container, the agent runs in plain mode: its servers are its child processes, and each one's output is in `agent-data/instances/<instance>.log`. Ctrl+C stops the agent after its servers, and a second Ctrl+C ends it at once. As root on a machine booted with systemd, it runs each server as a unit of its own instead ([isolation](architecture.md#7-isolation-and-resources)).
 
-`chunkfleet pack` makes a blueprint's zip, and `-push` also sends it to the panel, with the admin token in `CHUNKFLEET_TOKEN`, since other users of a machine can see a program's arguments:
+`chunkfleet pack` makes a module's zip, and `-push` also sends it to the panel, with the admin token in `CHUNKFLEET_TOKEN`, since other users of a machine can see a program's arguments:
 
 ```
-CHUNKFLEET_TOKEN=$ADMIN_TOKEN dist/chunkfleet pack -o /tmp/chunkfleet-dev -push path/to/blueprint
+CHUNKFLEET_TOKEN=$ADMIN_TOKEN dist/chunkfleet pack -o /tmp/chunkfleet-dev -push path/to/module
 ```
 
-The blueprint format is described where blueprints are written, in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint/blob/main/blueprints/README.md#the-format).
+The module format is described where modules are written, in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint/blob/main/modules/README.md#the-format).
 
 - **A second agent** on the same machine, standing for a second machine in a test, needs its own `data` folder and another `local-api`, such as 127.0.0.2:30065. Give its machine the fixed address 127.0.0.2 in the proxy's `backend-addresses` before its servers start, or they listen on 127.0.0.1 at the first machine's ports.
 - **An agent that is gone** while its servers run, as a stopped agent in systemd mode, is played in plain mode by freezing it with `kill -STOP` and waking it with `kill -CONT`.
@@ -63,10 +63,10 @@ The blueprint format is described where blueprints are written, in [FF0E/chunkfl
 
 | Path | What it holds |
 |---|---|
-| `cmd/chunkfleet/` | The panel program, which also packs blueprints |
+| `cmd/chunkfleet/` | The panel program, which also packs modules |
 | `cmd/chunkfleet-agent/` | The agent program |
-| `internal/protocol/` | The messages between the panel and the agents, those of the agent's local API, and the blueprint manifest |
-| `internal/blueprint/` | `blueprint.toml`, and the zips that `chunkfleet pack` makes and the panel imports |
+| `internal/protocol/` | The messages between the panel and the agents, those of the agent's local API, and the module manifest |
+| `internal/module/` | `module.toml`, and the zips that `chunkfleet pack` makes and the panel imports |
 | `internal/panel/` | The panel: bootstrap file, database and migrations, tokens, admin API, agent API, file store, views, and the web app's files |
 | `internal/agent/` | The agent: settings file, talk with the panel, download cache, instance folders and processes, and the local API |
 | [web/](../web/) | The web app: the panel's pages as a React single page app, embedded in the panel |

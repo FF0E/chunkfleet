@@ -122,7 +122,7 @@ func (s *Server) desired(ctx context.Context, machine string) (*protocol.Desired
 		return nil, err
 	}
 	defer tx.Rollback()
-	d := &protocol.Desired{Instances: []protocol.Instance{}, Blueprints: map[string]protocol.Blueprint{}}
+	d := &protocol.Desired{Instances: []protocol.Instance{}, Modules: map[string]protocol.Module{}}
 	if err := tx.QueryRowContext(ctx, `SELECT gen FROM machines WHERE name = ?`, machine).Scan(&d.Gen); err != nil {
 		return nil, err
 	}
@@ -135,10 +135,10 @@ func (s *Server) desired(ctx context.Context, machine string) (*protocol.Desired
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT i.name, i.component, i.port, i.desired, i.restart, i.gen, i.move_to, i.archive,
-			c.blueprint, c.version, c.memory, c.cpu_weight, c.settings, b.manifest
+			c.module, c.version, c.memory, c.cpu_weight, c.settings, b.manifest
 		FROM instances i
 		JOIN components c ON c.name = i.component
-		JOIN blueprints b ON b.name = c.blueprint AND b.version = c.version
+		JOIN modules b ON b.name = c.module AND b.version = c.version
 		WHERE i.machine = ? ORDER BY i.component, LENGTH(i.name), i.name`, machine)
 	if err != nil {
 		return nil, err
@@ -152,25 +152,25 @@ func (s *Server) desired(ctx context.Context, machine string) (*protocol.Desired
 			return nil, err
 		}
 		in.Upload = moveTo != "" // a deleted instance never moves: scale clears its move_to
-		in.Blueprint = name + "@" + version
-		bp, ok := d.Blueprints[in.Blueprint]
+		in.Module = name + "@" + version
+		mod, ok := d.Modules[in.Module]
 		if !ok {
-			if err := json.Unmarshal([]byte(manifest), &bp); err != nil {
+			if err := json.Unmarshal([]byte(manifest), &mod); err != nil {
 				return nil, err
 			}
-			d.Blueprints[in.Blueprint] = bp
+			d.Modules[in.Module] = mod
 		}
 		var values map[string]string
 		if err := json.Unmarshal([]byte(settings), &values); err != nil {
 			return nil, err
 		}
-		// The network's values win over the blueprint's defaults, and the
+		// The network's values win over the module's defaults, and the
 		// component's own values over both, as the admin set them there. A
 		// setting without a default has no value until it is set, so a
 		// server that needs it, such as one with a database password, does
 		// not start without it: its placeholder stops the start.
 		in.Settings = map[string]string{}
-		for key, setting := range bp.Settings {
+		for key, setting := range mod.Settings {
 			if setting.Default != "" {
 				in.Settings[key] = setting.Default
 			}
@@ -180,10 +180,10 @@ func (s *Server) desired(ctx context.Context, machine string) (*protocol.Desired
 		// Backends listen only where Velocity dials them; the proxy where
 		// players connect.
 		switch {
-		case takesPlayers(bp.Role):
+		case takesPlayers(mod.Role):
 			in.Address = addr.listen(machine)
-		case bp.Role == "proxy":
-			in.Address, _, _ = bind(component{Settings: values}, bp) // checked when the component changed
+		case mod.Role == "proxy":
+			in.Address, _, _ = bind(component{Settings: values}, mod) // checked when the component changed
 		default:
 			in.Address = localAddress
 		}

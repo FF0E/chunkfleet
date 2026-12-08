@@ -67,11 +67,11 @@ func TestCache(t *testing.T) {
 		t.Errorf("after the mismatch the cache holds %d files, want only the good one", len(entries))
 	}
 
-	// Blueprint files come from the panel with the machine token, which a vendor never sees.
-	if path, err := c.blueprintFile(ctx, hash("motd")); err != nil {
+	// Module files come from the panel with the machine token, which a vendor never sees.
+	if path, err := c.moduleFile(ctx, hash("motd")); err != nil {
 		t.Error(err)
 	} else if data, _ := os.ReadFile(path); string(data) != "motd" {
-		t.Errorf("blueprint file holds %q", data)
+		t.Errorf("module file holds %q", data)
 	}
 	mu.Lock()
 	if tokens["/paper.jar"] != "" || tokens["/v1/agent/files/"+hash("motd")] != "Bearer machine-token" {

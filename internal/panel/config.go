@@ -28,7 +28,7 @@ listen = ":8080"
 # The panel's own database: "sqlite:" and a file name, relative to this file.
 database = "sqlite:chunkfleet.db"
 
-# The folder where the panel keeps blueprint files, relative to this file.
+# The folder where the panel keeps module files, relative to this file.
 files = "files"
 `
 

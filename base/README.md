@@ -11,7 +11,7 @@ The code inside each server that links it to the agent on its machine ([architec
 
 ## On Paper and Purpur
 
-A Paper or Purpur blueprint packs `Base.jar` with a `[[build]]` entry whose `path` is `plugins/Base.jar` and whose `from` names the built jar. It uses only the Paper API, so the same jar runs on Purpur.
+A Paper or Purpur module packs `Base.jar` with a `[[build]]` entry whose `path` is `plugins/Base.jar` and whose `from` names the built jar. It uses only the Paper API, so the same jar runs on Purpur.
 
 - **Status:** ready once the server has loaded; joinable while it is ready, below its player limit, not draining, and joinable by the rules of the server's own plugin; the players online; and the phase that plugin sets. It is gathered on the main thread, so a main thread that hangs shows as not responding.
 - **Player limit:** when the component has a setting `max-players`, the base sets the server's player limit from it, at the start and live, and the line in `server.properties` no longer counts.
@@ -41,7 +41,7 @@ It hands the plugin each [registry view](../docs/local-api.md#the-registry-view)
 
 ## On Pumpkin
 
-A Pumpkin plugin compiles the crate in through a path dependency in its `Cargo.toml`, such as `base = { package = "chunkfleet-base", path = "../../chunkfleet/base/rust" }` in a blueprint's folder of FF0E/chunkfleet-blueprint, which keeps the name `base` in its code, and lists `base::PERMISSIONS` in its metadata. Its blueprint's `pumpkin.toml` approves those permissions in advance, since Pumpkin started without a terminal, as under the agent, skips a plugin whose permissions nobody approved:
+A Pumpkin plugin compiles the crate in through a path dependency in its `Cargo.toml`, such as `base = { package = "chunkfleet-base", path = "../../chunkfleet/base/rust" }` in a module's folder of FF0E/chunkfleet-blueprint, which keeps the name `base` in its code, and lists `base::PERMISSIONS` in its metadata. Its module's `pumpkin.toml` approves those permissions in advance, since Pumpkin started without a terminal, as under the agent, skips a plugin whose permissions nobody approved:
 
 ```toml
 [plugins.overrides.lobby]
@@ -70,6 +70,6 @@ base::done();                                   // the round is over
 
 ## Build and test
 
-`java/` is a Gradle build of its own, with its own wrapper, and its versions in `java/gradle/libs.versions.toml` pin the Paper and Velocity APIs to the builds that the network's servers run. `./gradlew build` there builds `Base.jar` in `java/paper/build/libs/` and runs the core's tests, which put a real HTTP server in place of the agent. Another Gradle build can include this one, as the network's in FF0E/chunkfleet-blueprint does, and its plugins then name the base by module, `io.github.ff0e.chunkfleet:base-paper` or `io.github.ff0e.chunkfleet:base-velocity`, never by a path. The base keeps its own version, in `java/paper/build.gradle.kts`; a blueprint that packs a newer one takes a new version itself. Plugins that run the base carry the core's classes in their own jar, since neither Paper nor Velocity gives a plugin a class path of its own.
+`java/` is a Gradle build of its own, with its own wrapper, and its versions in `java/gradle/libs.versions.toml` pin the Paper and Velocity APIs to the builds that the network's servers run. `./gradlew build` there builds `Base.jar` in `java/paper/build/libs/` and runs the core's tests, which put a real HTTP server in place of the agent. Another Gradle build can include this one, as the network's in FF0E/chunkfleet-blueprint does, and its plugins then name the base by module, `io.github.ff0e.chunkfleet:base-paper` or `io.github.ff0e.chunkfleet:base-velocity`, never by a path. The base keeps its own version, in `java/paper/build.gradle.kts`; a module that packs a newer one takes a new version itself. Plugins that run the base carry the core's classes in their own jar, since neither Paper nor Velocity gives a plugin a class path of its own.
 
 In `rust/`, `cargo build --release --locked` builds the crate on its own, and a plugin's build compiles it in. Its tests run on the machine's own target, since a WebAssembly test needs a runtime: `cargo test --target x86_64-unknown-linux-gnu`. The crate keeps its own version, in `rust/Cargo.toml`, and its `Cargo.lock` holds the same versions as the lockfiles of the plugins that compile it in.

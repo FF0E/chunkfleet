@@ -31,8 +31,8 @@ const (
 // want is what the panel wants of one instance.
 type want struct {
 	in     protocol.Instance
-	bp     protocol.Blueprint
-	hasBP  bool // the desired state held the instance's blueprint
+	mod    protocol.Module
+	hasBP  bool // the desired state held the instance's module
 	absent bool // the panel no longer lists the instance
 }
 
@@ -100,7 +100,7 @@ func decide(w want, h have, now time.Time) action {
 		if h.crashed && w.in.Restart <= h.restart {
 			// The panel replaces a fresh instance that crashed, so only a
 			// restart starts it here again.
-			if !w.bp.Kept && !h.failed {
+			if !w.mod.Kept && !h.failed {
 				return wait
 			}
 			// A change from the panel since the last start, such as a
@@ -333,33 +333,33 @@ func (i *instance) start(ctx context.Context) {
 func (i *instance) launch(ctx context.Context) (*process, error) {
 	w := i.want
 	if !w.hasBP {
-		return nil, fmt.Errorf("the panel sent no blueprint %s", w.in.Blueprint)
+		return nil, fmt.Errorf("the panel sent no module %s", w.in.Module)
 	}
-	vals, err := values(w.in, w.bp)
+	vals, err := values(w.in, w.mod)
 	if err != nil {
 		return nil, err
 	}
-	if usesJava(w.bp) {
+	if usesJava(w.mod) {
 		if vals["java"], err = i.a.cache.jdk(ctx, w.in.Settings["jdk-url"], w.in.Settings["jdk-sha256"]); err != nil {
 			return nil, err
 		}
 	}
-	args, err := commandLine(w.bp.Start, vals)
+	args, err := commandLine(w.mod.Start, vals)
 	if err != nil {
 		return nil, err
 	}
-	env, err := environment(w.bp.Env, vals)
+	env, err := environment(w.mod.Env, vals)
 	if err != nil {
 		return nil, err
 	}
 	// The local API's address and the server's own token, after the
-	// blueprint's variables, so they win over any of the same name.
+	// module's variables, so they win over any of the same name.
 	token := uuid.NewV4().String()
 	env = append(env, "AGENT_URL="+i.a.localURL, "AGENT_TOKEN="+token)
 	if err := i.unpack(ctx, w.in.Archive); err != nil {
 		return nil, err
 	}
-	if err := install(ctx, i.a.cache, i.dir, i.base+".files", w.bp, vals); err != nil {
+	if err := install(ctx, i.a.cache, i.dir, i.base+".files", w.mod, vals); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -369,10 +369,10 @@ func (i *instance) launch(ctx context.Context) (*process, error) {
 	if err := rotateLog(logPath); err != nil {
 		return nil, err
 	}
-	// The blueprint's start line rather than the filled one, which may hold secrets.
-	note(logPath, "starting gen %d: %s", w.in.Gen, w.bp.Start)
+	// The module's start line rather than the filled one, which may hold secrets.
+	note(logPath, "starting gen %d: %s", w.in.Gen, w.mod.Start)
 	p := &process{gen: w.in.Gen, want: w, started: time.Now(), exited: make(chan string, 1)}
-	i.attach(token, w.bp.Role, w.in.Settings) // before the start, so the base's first request finds its token
+	i.attach(token, w.mod.Role, w.in.Settings) // before the start, so the base's first request finds its token
 	if i.a.systemd {
 		p.srv, err = i.startUnit(ctx, args, env, p.exited)
 	} else {
@@ -441,7 +441,7 @@ func (i *instance) ended(exit string) {
 	i.crashed = true
 	i.retryAt = time.Now().Add(crashDelay(i.crashes))
 	i.crash = &protocol.Crash{Time: time.Now().UTC(), Exit: exit, Count: i.crashes, Log: tail}
-	if i.want.bp.Kept {
+	if i.want.mod.Kept {
 		i.log.Warn("instance crashed; it starts again after a wait", "exit", exit, "wait", crashDelay(i.crashes))
 	} else {
 		i.log.Warn("instance crashed", "exit", exit)
@@ -541,7 +541,7 @@ func (i *instance) upload(ctx context.Context) {
 // throwaway copy and goes with its log; a kept instance's folder stays, since
 // it may hold a world that exists nowhere else.
 func (i *instance) remove() {
-	if i.want.bp.Kept {
+	if i.want.mod.Kept {
 		if _, err := os.Stat(i.dir); err == nil {
 			i.log.Info("instance deleted; its folder stays", "folder", i.dir)
 		}

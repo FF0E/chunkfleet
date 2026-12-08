@@ -81,8 +81,8 @@ func TestViews(t *testing.T) {
 	p := newTestPanel(t)
 	p.s.hold = 600 * time.Millisecond
 	main := p.setup() // the machine main with game-1 and game-2 of the mode game
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, testProxy, nil), nil)
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, testLobby, nil), nil)
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, testProxy, nil), nil)
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, testLobby, nil), nil)
 	var other machineView
 	p.must(201, "POST", "/v1/machines", p.admin, map[string]any{"name": "other"}, &other)
 
@@ -90,9 +90,9 @@ func TestViews(t *testing.T) {
 	if v := p.views(main); v.Version != "" || v.Registry != nil || v.Menu != nil {
 		t.Errorf("views without a proxy or a lobby: %+v", v)
 	}
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "blueprint": "proxy", "version": "1.0.0", "machines": []string{"main"}}, nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "lobby", "blueprint": "lobby", "version": "1.0.0", "machines": []string{"main"}, "port": 30070}, nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "arena", "blueprint": "game", "version": "1.0.0", "instances": 0,
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "module": "proxy", "version": "1.0.0", "machines": []string{"main"}}, nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "lobby", "module": "lobby", "version": "1.0.0", "machines": []string{"main"}, "port": 30070}, nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "arena", "module": "game", "version": "1.0.0", "instances": 0,
 		"settings": map[string]string{"menu-label": "Arena", "menu-icon": "iron_sword", "menu-order": "-1"}}, nil)
 	if v := p.views(other.Token); v.Version != "" {
 		t.Errorf("views for a machine without the proxy or a lobby: %+v", v)
@@ -166,7 +166,7 @@ func TestViews(t *testing.T) {
 	// its menu entry follows its settings. Its instance starts until its
 	// agent reports it.
 	c = held()
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "bedwars", "blueprint": "game", "version": "1.0.0", "machines": []string{"main"},
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "bedwars", "module": "game", "version": "1.0.0", "machines": []string{"main"},
 		"settings": map[string]string{"menu-order": "-1"}}, nil)
 	w = <-c
 	if w.Views == nil || len(w.Views.Menu.Modes) != 3 || w.Views.Menu.Modes[1].Name != "bedwars" || w.Views.Menu.Modes[1].State != protocol.MenuStarting {
@@ -200,12 +200,12 @@ func TestViews(t *testing.T) {
 func TestAddresses(t *testing.T) {
 	p := newTestPanel(t)
 	main := p.setup()
-	p.must(201, "POST", "/v1/blueprints", p.admin, packZip(t, testProxy, nil), nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "blueprint": "proxy", "version": "1.0.0", "machines": []string{"main"}}, nil)
+	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, testProxy, nil), nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "velocity", "module": "proxy", "version": "1.0.0", "machines": []string{"main"}}, nil)
 	var games machineView
 	p.must(201, "POST", "/v1/machines", p.admin, map[string]any{"name": "games"}, &games)
 	p.must(204, "POST", "/v1/agent/report", games.Token, protocol.Report{Facts: protocol.Facts{Addresses: []string{"10.0.0.7", "192.168.1.5"}}}, nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "smp", "blueprint": "game", "version": "1.0.0", "machines": []string{"games"}}, nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "smp", "module": "game", "version": "1.0.0", "machines": []string{"games"}}, nil)
 	listens := func() protocol.Instance {
 		t.Helper()
 		return instance(t, p.desired(games.Token), "smp-1")

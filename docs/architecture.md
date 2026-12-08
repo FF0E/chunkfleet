@@ -1,6 +1,6 @@
 # Architecture
 
-How Chunkfleet works: the panel, its agents and the servers they run. The [panel's API](api.md) and the [local API](local-api.md) give the details of its two protocols, and the blueprint format is described where blueprints are written, in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint/blob/main/blueprints/README.md#the-format).
+How Chunkfleet works: the panel, its agents and the servers they run. The [panel's API](api.md) and the [local API](local-api.md) give the details of its two protocols, and the module format is described where modules are written, in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint/blob/main/modules/README.md#the-format).
 
 ```
                  admin's browser
@@ -33,10 +33,10 @@ How Chunkfleet works: the panel, its agents and the servers they run. The [panel
 
 | Word | Meaning |
 |---|---|
-| Blueprint | A versioned package that describes one kind of server, such as `smp@1.0.0`: downloads, config files, start line and settings. It never changes once imported |
-| Component | The admin's use of a blueprint: its version, settings, allowed machines, memory and number of instances. Its name, such as `smp`, is also where players are sent |
+| Module | A versioned package that describes one kind of server, such as `smp@1.0.0`: downloads, config files, start line and settings. It never changes once imported |
+| Component | The admin's use of a module: its version, settings, allowed machines, memory and number of instances. Its name, such as `smp`, is also where players are sent |
 | Instance | One server of a component on one machine, named `<component>-<n>`, such as `bedwars-3`. Numbers are never reused |
-| Role | What a blueprint is for: `proxy`, `lobby`, `mode` (a game mode) or `service` (takes no players) |
+| Role | What a module is for: `proxy`, `lobby`, `mode` (a game mode) or `service` (takes no players) |
 | Kept or fresh | A kept instance keeps its files and restarts in place. A fresh one starts from a new copy each time and is thrown away when it stops, so its component can run on demand |
 | Registry | The panel's live list of components and their running instances, sent as the registry view to Velocity and the menu view to the lobby |
 | Desired state | What the panel wants running on a machine. The agent compares it with what runs and fixes the difference |
@@ -45,15 +45,15 @@ How Chunkfleet works: the panel, its agents and the servers they run. The [panel
 
 | Part | Runs as | Owns |
 |---|---|---|
-| Panel | one unit | desired state, settings, tokens, blueprint files, the registry |
+| Panel | one unit | desired state, settings, tokens, module files, the registry |
 | Agent | one unit per machine, as root | the machine's instances, its download cache, its last desired state and views |
 | Base | code inside each server | the server's link to its agent |
 | Velocity plugin | part of the proxy instance | registering instances, routing players |
 | Game database | MariaDB, its own unit, outside the panel | game data and the public plugins' data |
 
-**Panel.** A JSON API for the agents, scripts and the web pages, a React app carried in the panel's program ([web/](../web/README.md)). Its data is in SQLite, with blueprint files stored by SHA-256. It builds the registry in memory and never starts a process or carries a player.
+**Panel.** A JSON API for the agents, scripts and the web pages, a React app carried in the panel's program ([web/](../web/README.md)). Its data is in SQLite, with module files stored by SHA-256. It builds the registry in memory and never starts a process or carries a player.
 
-**Agent.** It runs as root, because it creates units, and creates only sandboxed ones. It keeps a cache of downloads, shared read only by every instance, a folder and a log per instance, and the last desired state and views, from which it starts its instances after a restart before the panel answers. For each start it fetches what is missing, third party files straight from their vendor, checks each against its SHA-256, writes the blueprint's files with the settings filled in, and starts the server. A stop first drains the server's players, then sends SIGTERM, and SIGKILL after 5 minutes, since a server killed while it saves can lose its world. A kept instance that crashes starts again after 1 s, doubling up to 5 minutes; a fresh one stays crashed, and the panel replaces it. Changes apply at the next start, except live settings, which reach a running server's base at once.
+**Agent.** It runs as root, because it creates units, and creates only sandboxed ones. It keeps a cache of downloads, shared read only by every instance, a folder and a log per instance, and the last desired state and views, from which it starts its instances after a restart before the panel answers. For each start it fetches what is missing, third party files straight from their vendor, checks each against its SHA-256, writes the module's files with the settings filled in, and starts the server. A stop first drains the server's players, then sends SIGTERM, and SIGKILL after 5 minutes, since a server killed while it saves can lose its world. A kept instance that crashes starts again after 1 s, doubling up to 5 minutes; a fresh one stays crashed, and the panel replaces it. Changes apply at the next start, except live settings, which reach a running server's base at once.
 
 **Base.** It hands the server's plugins their settings live, reports status, drains players to the lobby before a stop, says when a round is done, and runs console lines from the panel, all through the [local API](local-api.md). Paper and Purpur get `Base.jar`, Velocity has it in its plugin, and Pumpkin plugins compile in a Rust crate ([base/](../base/README.md)).
 
@@ -64,8 +64,8 @@ How Chunkfleet works: the panel, its agents and the servers they run. The [panel
 | Table | One row is | Main fields |
 |---|---|---|
 | machines | a machine and its agent | name, token hash, port range, "takes new instances", the facts its agent last reported |
-| blueprints | one imported blueprint version | name, version, role, platform, kept or fresh, downloads, start line, settings with defaults, files by SHA-256 |
-| components | the admin's use of a blueprint | name, blueprint version, memory, CPU weight, allowed machines, instance count, how many stay ready, setting values |
+| modules | one imported module version | name, version, role, platform, kept or fresh, downloads, start line, settings with defaults, files by SHA-256 |
+| components | the admin's use of a module | name, module version, memory, CPU weight, allowed machines, instance count, how many stay ready, setting values |
 | instances | one instance | name, component, machine, port, desired state (running, stopped or deleted), restart counter, `gen` |
 | global settings | a value the whole network shares | the network's JDK, the game database's address, the admin token's hash |
 
@@ -112,7 +112,7 @@ Control data goes from each instance through its agent to the panel. Game data g
 
 - **Units.** The agent starts each instance as the transient unit `chunkfleet-<instance>.service` with `systemd-run`. After a reboot, which ends such units, it starts the kept instances again from its saved desired state.
 - **Separation.** Each instance runs as a user of its own (`DynamicUser=`) with its folder as its only writable one. It cannot see other processes, has no privileges to gain, and may listen only on its own port. Its environment, with its token, is in a file only root can read. [internal/agent/unit.go](../internal/agent/unit.go) holds every unit setting.
-- **Memory.** One number per component, the unit's hard limit, without swap. A Java server's heap is that number minus its blueprint's Java overhead, which holds the JVM's own memory and the cache of the files it runs from, since the limit counts both.
+- **Memory.** One number per component, the unit's hard limit, without swap. A Java server's heap is that number minus its module's Java overhead, which holds the JVM's own memory and the cache of the files it runs from, since the limit counts both.
 - **CPU.** Weights rather than caps, because a cap below a server's bursts freezes its ticks: Velocity and the lobby get ten times a game's weight. When the machine runs out of memory, the kernel kills games before Velocity, the lobby or MariaDB.
 - **The panel and the agent** run as root from the units that [scripts/install.sh](../scripts/install.sh) writes.
 
@@ -133,7 +133,7 @@ Control data goes from each instance through its agent to the panel. Game data g
 
 ## 9. Modes on demand
 
-A component whose blueprint is fresh runs on demand: the panel starts and deletes its instances as players come and go, up to its `instances`, 1 by default, with `ready` of them waiting for players, 0 by default.
+A component whose module is fresh runs on demand: the panel starts and deletes its instances as players come and go, up to its `instances`, 1 by default, with `ready` of them waiting for players, 0 by default.
 
 - Once a ready instance takes a player, the panel starts another, within the most.
 - While the mode may start another instance and none takes players, its state in the views is `open`. A player who picks it waits in Velocity, which posts a `demand` event every 5 s while players wait, and the panel starts an instance for them. A demand counts for 15 s, and only when it came after the mode last had a spare, so a late report never starts a second instance.

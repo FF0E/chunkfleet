@@ -25,11 +25,11 @@ export type Machine = {
   token?: string; // only in the answer that adds the machine
 };
 
-export type Blueprint = { name: string; version: string; role: string; platform: string; kept: boolean };
+export type Module = { name: string; version: string; role: string; platform: string; kept: boolean };
 
 export type Component = {
   name: string;
-  blueprint: string;
+  module: string;
   version: string;
   memory: number;
   instances: number;

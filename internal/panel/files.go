@@ -16,7 +16,7 @@ import (
 // plugin jar, so only a mistaken upload hits it.
 const maxFile = 1 << 30
 
-// fileStore keeps blueprint files in one folder, each named by the SHA-256 of
+// fileStore keeps module files in one folder, each named by the SHA-256 of
 // its content, so a stored file never changes.
 type fileStore struct{ dir string }
 
@@ -54,7 +54,7 @@ func (st fileStore) put(r io.Reader) (sum string, size int64, added bool, err er
 	return sum, size, true, os.Rename(tmp.Name(), st.path(sum))
 }
 
-// addFile stores the request's body under its SHA-256. A blueprint zip's
+// addFile stores the request's body under its SHA-256. A module zip's
 // files go into the store the same way.
 func (s *Server) addFile(w http.ResponseWriter, r *http.Request) {
 	sum, size, added, err := s.files.put(http.MaxBytesReader(w, r.Body, maxFile))
@@ -73,9 +73,9 @@ func (s *Server) addFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, map[string]any{"sha256": sum, "size": size})
 }
 
-// getFile sends an agent a stored file. Any machine may fetch a blueprint
+// getFile sends an agent a stored file. Any machine may fetch a module
 // file, since secrets reach instances through settings, never through
-// blueprint files. The folder of a moved instance holds its files, secrets
+// module files. The folder of a moved instance holds its files, secrets
 // among them, so only the machine it moved to may fetch that.
 func (s *Server) getFile(w http.ResponseWriter, r *http.Request, machine string) {
 	sum := r.PathValue("sha256")

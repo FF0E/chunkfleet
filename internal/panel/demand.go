@@ -13,7 +13,7 @@ import (
 )
 
 // Modes on demand (architecture, section 9). A component whose
-// blueprint is fresh runs on demand: its instances come and go with the
+// module is fresh runs on demand: its instances come and go with the
 // players. The panel keeps its ready count of instances waiting for players,
 // starts one more while players wait in Velocity for the mode, never runs
 // more than its instance count at once, deletes an instance once its round
@@ -104,7 +104,7 @@ func (s *Server) onDemand(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			bp, err := loadBlueprint(ctx, tx, c.Blueprint, c.Version)
+			mod, err := loadModule(ctx, tx, c.Module, c.Version)
 			if err != nil {
 				return err
 			}
@@ -112,7 +112,7 @@ func (s *Server) onDemand(ctx context.Context) error {
 				// A component that has no machine or port to go to is left
 				// out, and tried again at the next look.
 				var he *httpError
-				if err := addInstance(ctx, tx, touch, &c, fixedPort(c, bp), free); errors.As(err, &he) {
+				if err := addInstance(ctx, tx, touch, &c, fixedPort(c, mod), free); errors.As(err, &he) {
 					s.log.Warn("cannot start an instance on demand", "component", name, "err", err)
 					break
 				} else if err != nil {
@@ -142,7 +142,7 @@ func (s *Server) planOnDemand(ctx context.Context, q querier) (plan, error) {
 		ready, most int
 	}
 	comps, err := rowsOf(ctx, q, func(rows *sql.Rows, c *comp) error { return rows.Scan(&c.name, &c.ready, &c.most) },
-		`SELECT c.name, c.ready, c.instance_count FROM components c JOIN blueprints b ON b.name = c.blueprint AND b.version = c.version
+		`SELECT c.name, c.ready, c.instance_count FROM components c JOIN modules b ON b.name = c.module AND b.version = c.version
 		WHERE b.kept = 0 ORDER BY c.name`)
 	if err != nil || len(comps) == 0 {
 		return plan{}, err
@@ -150,7 +150,7 @@ func (s *Server) planOnDemand(ctx context.Context, q querier) (plan, error) {
 	insts, err := rowsOf(ctx, q, func(rows *sql.Rows, b *backend) error {
 		return rows.Scan(&b.name, &b.component, &b.machine, &b.desired)
 	}, `SELECT i.name, i.component, i.machine, i.desired FROM instances i JOIN components c ON c.name = i.component
-		JOIN blueprints b ON b.name = c.blueprint AND b.version = c.version
+		JOIN modules b ON b.name = c.module AND b.version = c.version
 		WHERE b.kept = 0 AND i.desired <> ? ORDER BY LENGTH(i.name), i.name`, protocol.Deleted)
 	if err != nil {
 		return plan{}, err

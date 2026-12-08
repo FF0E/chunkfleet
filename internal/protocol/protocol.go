@@ -1,6 +1,6 @@
 // Package protocol holds the JSON messages between the panel and its agents,
 // sent under /v1/agent/, the messages between an agent and the base inside
-// each of its servers, on the agent's local API, and the blueprint manifest
+// each of its servers, on the agent's local API, and the module manifest
 // that the panel and the agents read. Within v1 there are only additions, so
 // a receiver ignores fields it does not know, and an older agent keeps
 // working with a newer panel.
@@ -63,7 +63,7 @@ type Registry struct {
 	Components []RegistryComponent `json:"components"` // by name
 }
 
-// RegistryComponent is a component whose blueprint has the role lobby or
+// RegistryComponent is a component whose module has the role lobby or
 // mode. It is listed while it exists, also while none of its instances runs.
 type RegistryComponent struct {
 	Name string `json:"name"`
@@ -87,7 +87,7 @@ type Menu struct {
 	Modes []MenuMode `json:"modes"` // by order, then name
 }
 
-// MenuMode is a component whose blueprint has the role mode.
+// MenuMode is a component whose module has the role mode.
 type MenuMode struct {
 	Name    string `json:"name"`    // the component, which the proxy knows as a server name
 	Label   string `json:"label"`   // its setting menu-label, or else its name
@@ -115,16 +115,16 @@ type Desired struct {
 	// as ?gen= on its next watch. Gen 0 asks for the full state at once.
 	Gen       int64      `json:"gen"`
 	Instances []Instance `json:"instances"`
-	// Blueprints holds the manifest of each blueprint the instances use,
+	// Modules holds the manifest of each module the instances use,
 	// keyed by "name@version".
-	Blueprints map[string]Blueprint `json:"blueprints"`
+	Modules map[string]Module `json:"modules"`
 }
 
 // Instance is one instance as the panel wants it.
 type Instance struct {
 	Name      string `json:"name"`
 	Component string `json:"component"`
-	Blueprint string `json:"blueprint"` // name@version, a key of Desired.Blueprints
+	Module    string `json:"module"` // name@version, a key of Desired.Modules
 	Port      int    `json:"port"`
 	// Address is where the instance listens: 127.0.0.1, or for the proxy
 	// the address of its bind setting. An older panel leaves it empty,
@@ -132,7 +132,7 @@ type Instance struct {
 	Address   string `json:"address,omitempty"`
 	Memory    int    `json:"memory"` // MB
 	CPUWeight int    `json:"cpu_weight"`
-	// Settings are the blueprint's defaults, overlaid with the network's
+	// Settings are the module's defaults, overlaid with the network's
 	// values (the global settings and the proxy's forwarding secret), then
 	// with the component's own values, so the agent needs nothing else to
 	// fill placeholders.
@@ -223,7 +223,7 @@ type InstanceStatus struct {
 	Name string `json:"name"`
 	// Gen is the instance gen that the state reflects. For a running process
 	// it is the gen the process started with, because changes to settings,
-	// memory or the blueprint apply at the next start; a gen below the
+	// memory or the module apply at the next start; a gen below the
 	// panel's then means a restart would apply a change. Otherwise it is the
 	// newest gen the agent has.
 	Gen int64 `json:"gen"`
@@ -268,7 +268,7 @@ type LocalWatch struct {
 	// everything at once.
 	Gen int64 `json:"gen"`
 	// Settings are all of the instance's settings, always complete. A
-	// setting its blueprint declares and no placeholder uses (Setting.Restart
+	// setting its module declares and no placeholder uses (Setting.Restart
 	// false) changes here while the server runs; every other keeps the value
 	// the server started with.
 	Settings map[string]string `json:"settings"`
@@ -279,7 +279,7 @@ type LocalWatch struct {
 	// Console holds lines the admin typed, to run as console commands, each
 	// sent once, in order. A line no watch takes within 10 s is dropped.
 	Console []string `json:"console,omitempty"`
-	// Registry goes to the base of a server whose blueprint has the role
+	// Registry goes to the base of a server whose module has the role
 	// proxy, and Menu to one with the role lobby: each complete in every
 	// answer, as the agent last got it from the panel, and left out for
 	// other servers and while the agent has none yet.
@@ -329,9 +329,9 @@ type Crash struct {
 	Log   []string  `json:"log"`   // the last lines of the instance's log
 }
 
-// Blueprint is one blueprint version: the manifest made from blueprint.toml.
+// Module is one module version: the manifest made from module.toml.
 // The panel never changes it once imported.
-type Blueprint struct {
+type Module struct {
 	Name     string `json:"name"`
 	Version  string `json:"version"`  // MAJOR.MINOR.PATCH
 	Platform string `json:"platform"` // velocity, paper, purpur or pumpkin
@@ -345,7 +345,7 @@ type Blueprint struct {
 	Env          map[string]string `json:"env,omitempty"`
 	// Downloads come from their vendor's URL, checked against their SHA-256.
 	Downloads []File `json:"downloads,omitempty"`
-	// Files are packed into the blueprint (files/ and our own builds), and
+	// Files are packed into the module (files/ and our own builds), and
 	// the panel stores them by SHA-256. The agent fills the placeholders of
 	// text files and places other files, such as jars, as they are.
 	Files    []File             `json:"files,omitempty"`
@@ -362,26 +362,26 @@ type File struct {
 	Executable bool `json:"executable,omitempty"`
 }
 
-// Setting is one setting a blueprint declares.
+// Setting is one setting a module declares.
 type Setting struct {
 	Default string `json:"default"`
 	Label   string `json:"label,omitempty"`
 	Help    string `json:"help,omitempty"`
 	Secret  bool   `json:"secret,omitempty"` // shown masked
 	// Restart marks a setting that applies only at the next start, because a
-	// placeholder in the blueprint's text files, start line or environment
-	// uses it, and the agent fills those only at a start. The blueprint's
-	// parser works it out; blueprint.toml has no key for it. Without it, a
+	// placeholder in the module's text files, start line or environment
+	// uses it, and the agent fills those only at a start. The module's
+	// parser works it out; module.toml has no key for it. Without it, a
 	// change reaches a running server's base live.
 	Restart bool `json:"restart,omitempty"`
 }
 
-// Placeholder matches {{name}} in a blueprint's text files, start line and
+// Placeholder matches {{name}} in a module's text files, start line and
 // environment, with a name like a setting's. Anything else in double braces
 // stays as it is.
 var Placeholder = regexp.MustCompile(`\{\{([a-z][a-z0-9-]*)\}\}`)
 
-// Text tells a blueprint file whose placeholders get filled from one placed as
+// Text tells a module file whose placeholders get filled from one placed as
 // it is, by the file's first bytes, the way git does: a zero byte in the first
 // 8,000 bytes means binary, as in every jar, image or program.
 func Text(head []byte) bool {

@@ -16,14 +16,14 @@ The panel answers the web app, scripts and the agents over HTTP under `/v1/`, wi
 | `GET /v1/settings` | Lists the global settings, with an empty value for each one not set |
 | `PATCH /v1/settings` | Sets the global settings given, such as `{"db-address":"127.0.0.1"}`; an empty value removes one |
 | `POST /v1/files` | Stores the request body, as it is, in the file store, and answers with its `sha256` and `size` |
-| `POST /v1/blueprints` | Imports a blueprint zip, as `chunkfleet pack` makes it: 201 when new, 200 when the panel has the same version with the same content, 409 when that version holds other content |
-| `GET /v1/blueprints` | Lists the blueprint versions |
-| `POST /v1/components` | Creates a component (`name`, `blueprint`, `version`, and optionally `memory`, `cpu_weight`, `machines`, `instances`, `ready`, `port` and `settings`) with its instances |
+| `POST /v1/modules` | Imports a module zip, as `chunkfleet pack` makes it: 201 when new, 200 when the panel has the same version with the same content, 409 when that version holds other content |
+| `GET /v1/modules` | Lists the module versions |
+| `POST /v1/components` | Creates a component (`name`, `module`, `version`, and optionally `memory`, `cpu_weight`, `machines`, `instances`, `ready`, `port` and `settings`) with its instances |
 | `GET /v1/components` | Lists the components, with secret settings masked |
-| `GET /v1/components/<name>` | One component, with what its page shows: `on_demand` when its blueprint is fresh, its blueprint's `versions`, and `fields`, one per setting, with its `label` and `help`, whether it is `secret`, whether it is `declared` by the blueprint and applied only at the next start (`restart`), its own `value`, and the value it has without one (`inherited`), secrets masked |
+| `GET /v1/components/<name>` | One component, with what its page shows: `on_demand` when its module is fresh, its module's `versions`, and `fields`, one per setting, with its `label` and `help`, whether it is `secret`, whether it is `declared` by the module and applied only at the next start (`restart`), its own `value`, and the value it has without one (`inherited`), secrets masked |
 | `PATCH /v1/components/<name>` | Changes the fields given. In `settings`, only the settings named change: an empty value or `null` clears one, and `********` keeps a secret as it is |
 | `GET /v1/notices` | Lists the notices of the moment, each with its `text` and the `link` of the web app's page with the details |
-| `GET /v1/instances` | Lists the instances, with their desired state and what their agent reported: state, gen, start error, last crash, CPU, memory, and as `base` its base's last status; `kept` says its blueprint keeps its files, so it can move |
+| `GET /v1/instances` | Lists the instances, with their desired state and what their agent reported: state, gen, start error, last crash, CPU, memory, and as `base` its base's last status; `kept` says its module keeps its files, so it can move |
 | `POST /v1/instances/<name>/start`, `/stop` or `/restart` | Sets the instance's desired state |
 | `GET /v1/instances/<name>/log?after=<n>` | The instance's log lines after line n, with `next`, the number to send as `after` next time, and `reset` when they replace the lines shown; without `after`, every line the panel keeps. Asking keeps the agent sending lines ([log lines](architecture.md#51-agent-and-panel)) |
 | `POST /v1/instances/<name>/commands` | Queues a one time command: `{"op":"console","line":"..."}`, one line for the server's base, or `{"op":"kill"}` |

@@ -103,7 +103,7 @@ public final class Base {
     }
 
     /**
-     * Sets the player limit from the setting max-players, when the component has one, so a blueprint that declares it
+     * Sets the player limit from the setting max-players, when the component has one, so a module that declares it
      * changes the limit live; server.properties holds the limit only until then.
      */
     void applyLimit() {

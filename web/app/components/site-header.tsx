@@ -20,7 +20,7 @@ import { request, sentence } from "~/lib/api";
 const pages = [
   { to: "/instances", label: "Instances" },
   { to: "/components", label: "Components" },
-  { to: "/blueprints", label: "Blueprints" },
+  { to: "/modules", label: "Modules" },
   { to: "/machines", label: "Machines" },
   { to: "/settings", label: "Settings" },
 ];

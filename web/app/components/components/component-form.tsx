@@ -72,7 +72,7 @@ function fieldId(key: string) {
 }
 
 function note(field: SettingField) {
-  if (!field.declared) return ", not declared by the blueprint, applies at the next start";
+  if (!field.declared) return ", not declared by the module, applies at the next start";
   return field.restart ? ", applies at the next start" : ", reaches a running server's base at once";
 }
 
@@ -139,12 +139,12 @@ export function ComponentForm({ component, onSaved }: { component: ComponentDeta
       <UnsavedChanges when={changed(shown, values) !== null && !save.isSuccess} />
       <Card>
         <CardHeader>
-          <CardTitle>Blueprint and resources</CardTitle>
+          <CardTitle>Module and resources</CardTitle>
         </CardHeader>
         <CardContent>
           <FieldGroup className="grid gap-4 sm:grid-cols-2">
             <Field>
-              <FieldLabel htmlFor={fieldId("version")}>Blueprint version</FieldLabel>
+              <FieldLabel htmlFor={fieldId("version")}>Module version</FieldLabel>
               <Select items={versions} value={values.version} onValueChange={(version) => version && edit({ version }, "version")}>
                 <SelectTrigger id={fieldId("version")} className="w-full">
                   <SelectValue />
@@ -177,14 +177,14 @@ export function ComponentForm({ component, onSaved }: { component: ComponentDeta
         <CardHeader>
           <CardTitle>Settings</CardTitle>
           <CardDescription>
-            An empty field takes the network's value or the blueprint's default, shown in grey; one with neither must be
+            An empty field takes the network's value or the module's default, shown in grey; one with neither must be
             filled in before its servers can start. A secret shows as ******** and keeps its value until you type a new
             one. Saving changes only the fields you edited, so a change made elsewhere in the meantime stays.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {component.fields.length === 0 ? (
-            <p className="text-muted-foreground">Its blueprint declares no settings.</p>
+            <p className="text-muted-foreground">Its module declares no settings.</p>
           ) : (
             <FieldGroup className="max-w-2xl">
               {component.fields.map((field) => (

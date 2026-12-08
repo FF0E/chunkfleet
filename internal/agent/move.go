@@ -57,7 +57,7 @@ func (i *instance) unpack(ctx context.Context, sum string) error {
 	if done, _ := os.ReadFile(marker); string(done) == sum {
 		return nil
 	}
-	src, err := i.a.cache.blueprintFile(ctx, sum) // from the panel's store, checked against its SHA-256
+	src, err := i.a.cache.moduleFile(ctx, sum) // from the panel's store, checked against its SHA-256
 	if err != nil {
 		return fmt.Errorf("the folder from the old machine: %w", err)
 	}

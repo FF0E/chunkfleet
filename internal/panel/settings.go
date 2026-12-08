@@ -170,7 +170,7 @@ func (s *Server) updateGlobals(ctx context.Context, in map[string]string) (map[s
 }
 
 // proxySecret returns the forwarding secret of the network's proxy: the
-// component whose blueprint has the role proxy. It is empty while there is no
+// component whose module has the role proxy. It is empty while there is no
 // proxy.
 func proxySecret(ctx context.Context, q querier) (string, error) {
 	name, err := proxyName(ctx, q)
@@ -184,7 +184,7 @@ func proxySecret(ctx context.Context, q querier) (string, error) {
 // proxyName returns the name of the network's proxy component, or "".
 func proxyName(ctx context.Context, q querier) (string, error) {
 	var name string
-	err := q.QueryRowContext(ctx, `SELECT c.name FROM components c JOIN blueprints b ON b.name = c.blueprint AND b.version = c.version
+	err := q.QueryRowContext(ctx, `SELECT c.name FROM components c JOIN modules b ON b.name = c.module AND b.version = c.version
 		WHERE b.role = ? ORDER BY c.name LIMIT 1`, "proxy").Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
@@ -226,18 +226,18 @@ func touchAll(ctx context.Context, tx *sql.Tx, touch func(string)) error {
 }
 
 // secret reports whether a component's setting is shown masked: the
-// blueprint marks it secret, or it is the forwarding secret.
-func secret(bp protocol.Blueprint, name string) bool {
-	return name == forwardingSecret || bp.Settings[name].Secret
+// module marks it secret, or it is the forwarding secret.
+func secret(mod protocol.Module, name string) bool {
+	return name == forwardingSecret || mod.Settings[name].Secret
 }
 
 // masked returns the component with the value of each secret setting
 // replaced by the mask, so API answers never show a secret. An empty value
 // stays empty, so a missing password shows.
-func masked(c component, bp protocol.Blueprint) component {
+func masked(c component, mod protocol.Module) component {
 	settings := map[string]string{}
 	for name, v := range c.Settings {
-		if v != "" && secret(bp, name) {
+		if v != "" && secret(mod, name) {
 			v = mask
 		}
 		settings[name] = v
@@ -246,15 +246,15 @@ func masked(c component, bp protocol.Blueprint) component {
 	return c
 }
 
-// loadBlueprint reads a stored blueprint version's manifest.
-func loadBlueprint(ctx context.Context, q querier, name, version string) (protocol.Blueprint, error) {
-	var bp protocol.Blueprint
+// loadModule reads a stored module version's manifest.
+func loadModule(ctx context.Context, q querier, name, version string) (protocol.Module, error) {
+	var mod protocol.Module
 	var manifest string
-	err := q.QueryRowContext(ctx, `SELECT manifest FROM blueprints WHERE name = ? AND version = ?`, name, version).Scan(&manifest)
+	err := q.QueryRowContext(ctx, `SELECT manifest FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&manifest)
 	if errors.Is(err, sql.ErrNoRows) {
-		return bp, errorf(http.StatusBadRequest, "no blueprint %s@%s; import it first", name, version)
+		return mod, errorf(http.StatusBadRequest, "no module %s@%s; import it first", name, version)
 	} else if err != nil {
-		return bp, err
+		return mod, err
 	}
-	return bp, json.Unmarshal([]byte(manifest), &bp)
+	return mod, json.Unmarshal([]byte(manifest), &mod)
 }

@@ -3,7 +3,7 @@ import { redirect } from "react-router";
 
 import { isUnauthorized, request } from "~/lib/api";
 import { plain } from "~/lib/format";
-import type { Blueprint, Component, ComponentDetail, Instance, LogAnswer, Machine, Notice } from "~/lib/types";
+import type { Module, Component, ComponentDetail, Instance, LogAnswer, Machine, Notice } from "~/lib/types";
 
 // Data a page already holds comes from the cache for 5 s, so going back and
 // forth between pages asks the panel again only for data that may be old.
@@ -24,9 +24,9 @@ export const machinesQuery = queryOptions({
   queryFn: () => request<Machine[]>("GET", "/v1/machines"),
 });
 
-export const blueprintsQuery = queryOptions({
-  queryKey: ["blueprints"],
-  queryFn: () => request<Blueprint[]>("GET", "/v1/blueprints"),
+export const modulesQuery = queryOptions({
+  queryKey: ["modules"],
+  queryFn: () => request<Module[]>("GET", "/v1/modules"),
 });
 
 export const componentsQuery = queryOptions({
