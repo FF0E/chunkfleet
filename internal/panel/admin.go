@@ -105,15 +105,18 @@ func (s *Server) addMachine(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, m)
 }
 
+// The ports a new machine gives its instances unless the admin picks others,
+// 30066 and up as before the panel.
+const defaultPortMin, defaultPortMax = 30066, 30999
+
 // newMachine adds a machine and returns it with its token, which the panel
 // can show only this once. Ports left at 0 take the default range.
 func (s *Server) newMachine(ctx context.Context, name string, portMin, portMax int) (machineView, error) {
-	// Ports for instances, 30066 and up as before the panel.
 	if portMin == 0 {
-		portMin = 30066
+		portMin = defaultPortMin
 	}
 	if portMax == 0 {
-		portMax = 30999
+		portMax = defaultPortMax
 	}
 	if !validName(name) {
 		return machineView{}, errorf(http.StatusBadRequest, "name must be lowercase words joined by hyphens, at most 32 characters")
@@ -139,6 +142,28 @@ func (s *Server) newMachine(ctx context.Context, name string, portMin, portMax i
 		return machineView{}, err
 	}
 	return machineView{Name: name, PortMin: portMin, PortMax: portMax, TakesNew: true, Gen: 1, Facts: json.RawMessage("{}"), Token: token}, nil
+}
+
+// AddMachine adds a machine with the default ports straight to the database
+// and returns its token, for chunkfleet add-machine, with which the install
+// script sets up the agent on the panel's own machine. A running panel finds
+// the machine there when its agent first asks.
+func AddMachine(db *sql.DB, name string) (string, error) {
+	if !validName(name) {
+		return "", errors.New("a machine's name must be lowercase words joined by hyphens, at most 32 characters")
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM machines WHERE name = ?`, name).Scan(&n); err != nil {
+		return "", err
+	}
+	if n > 0 {
+		return "", fmt.Errorf("the panel already has a machine named %s", name)
+	}
+	token := newToken()
+	hash, _ := tokenHash(token)
+	_, err := db.Exec(`INSERT INTO machines (name, token_hash, port_min, port_max, facts) VALUES (?, ?, ?, ?, '{}')`,
+		name, hash, defaultPortMin, defaultPortMax)
+	return token, err
 }
 
 func (s *Server) deleteMachine(w http.ResponseWriter, r *http.Request) {

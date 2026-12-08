@@ -24,9 +24,14 @@ import (
 	"github.com/FF0E/chunkfleet/internal/panel"
 )
 
+// version is the release that make release names; a build of your own says dev.
+var version = "dev"
+
 const usage = `Usage:
   chunkfleet serve [-config chunkfleet.toml]              run the panel
   chunkfleet reset-admin-token [-config chunkfleet.toml]  replace the admin token and show the new one
+  chunkfleet add-machine [-config chunkfleet.toml] <name> add a machine and show its agent's token line
+  chunkfleet version                                      show the panel's version
   chunkfleet pack [-o folder] [-push] [-panel address] <blueprint folder>...
       make <name>-<version>.zip from each blueprint folder; with -push, also send
       it to the panel, with the admin token in the CHUNKFLEET_TOKEN environment variable
@@ -43,6 +48,10 @@ func main() {
 		err = serve(os.Args[2:])
 	case "reset-admin-token":
 		err = resetAdminToken(os.Args[2:])
+	case "add-machine":
+		err = addMachine(os.Args[2:])
+	case "version":
+		fmt.Println("chunkfleet", version)
 	case "pack":
 		err = pack(os.Args[2:])
 	default:
@@ -121,6 +130,31 @@ func resetAdminToken(args []string) error {
 		return err
 	}
 	fmt.Printf("New admin token, shown only this once: %s\nAny earlier token no longer works.\n", token)
+	return nil
+}
+
+func addMachine(args []string) error {
+	flags, config := configFlag("add-machine")
+	flags.Parse(args)
+	if flags.NArg() != 1 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	cfg, err := panel.LoadConfig(*config, false)
+	if err != nil {
+		return err
+	}
+	db, err := panel.OpenDB(cfg.Database)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	name := flags.Arg(0)
+	token, err := panel.AddMachine(db, name)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Added the machine %s. The line for its agent's settings file, shown only this once:\ntoken = %q\n", name, token)
 	return nil
 }
 

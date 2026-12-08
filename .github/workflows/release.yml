@@ -27,6 +27,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: make release
+        env:
+          VERSION: ${{ inputs.version }}
       - run: |
           gh release create "$VERSION" --target "$GITHUB_SHA" --generate-notes \
             dist/chunkfleet-linux-amd64 dist/chunkfleet-agent-linux-amd64

@@ -16,9 +16,17 @@ import (
 	"github.com/FF0E/chunkfleet/internal/agent"
 )
 
+// version is the release that make release names; a build of your own says dev.
+var version = "dev"
+
 func main() {
 	config := flag.String("config", "chunkfleet-agent.toml", "the agent's settings file")
+	showVersion := flag.Bool("version", false, "show the agent's version")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("chunkfleet-agent", version)
+		return
+	}
 	cfg, err := agent.LoadConfig(*config)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "chunkfleet-agent:", err)

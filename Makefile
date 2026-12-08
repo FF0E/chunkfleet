@@ -29,9 +29,11 @@ base:
 	cp base/java/paper/build/libs/Base.jar dist/
 
 # A release carries the panel and the agent for x86-64 Linux, which scripts/install.sh installs. -trimpath leaves this
-# machine's paths out of the programs, and -s -w their debug data. Base.jar stays out, since the blueprints' build
-# makes its own from this repository's source.
-release_build = GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"
+# machine's paths out of the programs, -s -w their debug data, and -X gives them the release's version, such as
+# make release VERSION=v1.2.0. Base.jar stays out, since the blueprints' build makes its own from this repository's
+# source.
+VERSION ?= dev
+release_build = GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)"
 release: web
 	$(release_build) -o dist/chunkfleet-linux-amd64 ./cmd/chunkfleet
 	$(release_build) -o dist/chunkfleet-agent-linux-amd64 ./cmd/chunkfleet-agent
