@@ -72,7 +72,7 @@ The blueprint format is described where blueprints are written, in [FF0E/chunkfl
 | [web/](../web/) | The web app: the panel's pages as a React single page app, embedded in the panel |
 | [base/](../base/) | The base inside each server: `Base.jar` for Paper and Purpur, the Velocity layer, and the crate for Pumpkin plugins |
 | `docs/` | This guide, the [architecture](architecture.md), the [panel's API](api.md) and the [local API](local-api.md) |
-| `scripts/` | `install.sh`, which installs the panel or the agent on a machine, with its systemd unit and first settings, and starts it |
+| `scripts/` | `install.sh`, which installs, upgrades and uninstalls the panel and the agent on a machine, with their systemd units and first settings |
 | `.github/workflows/` | The workflow that builds and publishes releases |
 
 The [web app](../web/README.md) and the [base](../base/README.md) each have a README of their own.
@@ -89,6 +89,6 @@ The [web app](../web/README.md) and the [base](../base/README.md) each have a RE
 
 ## Releases
 
-Each [release](https://github.com/FF0E/chunkfleet/releases) carries the panel and the agent for x86-64 Linux as two programs, `chunkfleet-linux-amd64` and `chunkfleet-agent-linux-amd64`, without debug data or the build machine's paths, and `make release` builds them into `dist/`. [scripts/install.sh](../scripts/install.sh) installs one of them, from the direct link to its file or from a file on the machine, writes its systemd unit and, at the first install, its settings, and starts it. Only the script holds the units. To install a build of your own, run `make release`, then on the machine `sudo sh scripts/install.sh panel dist/chunkfleet-linux-amd64` and `sudo sh scripts/install.sh agent dist/chunkfleet-agent-linux-amd64`, with the files and the script copied there if you built elsewhere.
+Each [release](https://github.com/FF0E/chunkfleet/releases) carries the panel and the agent for x86-64 Linux as two programs, `chunkfleet-linux-amd64` and `chunkfleet-agent-linux-amd64`, without debug data or the build machine's paths, and `make release VERSION=v1.2.0` builds them into `dist/`, with the version that `chunkfleet version` and `chunkfleet-agent -version` show. [scripts/install.sh](../scripts/install.sh) installs them, from the direct link to each file or from a file on the machine, writes their systemd units and, at the first install, their settings, and starts them. Only the script holds the units. To install a build of your own, copy the two files and the script to the machine, run `sudo sh install.sh` there, and give each file's path when it asks.
 
 To make a release, press Run workflow on the [release workflow](../.github/workflows/release.yml)'s page under Actions and give the version, such as `v1.2.0`. The workflow builds the two programs with `make release` from the newest commit of `main`, tags that commit and publishes the release with them and with notes that GitHub generates. It runs only when started this way, and its Go and npm caches carry over from one run to the next.
