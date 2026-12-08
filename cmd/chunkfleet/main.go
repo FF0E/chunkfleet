@@ -120,7 +120,7 @@ func resetAdminToken(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("New admin token, shown only this once: %s\nThe old token no longer works.\n", token)
+	fmt.Printf("New admin token, shown only this once: %s\nAny earlier token no longer works.\n", token)
 	return nil
 }
 

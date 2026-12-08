@@ -79,7 +79,7 @@ export default function Login() {
                 />
                 <FieldError>{error}</FieldError>
                 <FieldDescription>
-                  The panel printed the admin token at its first start. <code>chunkfleet reset-admin-token</code> on the
+                  The admin token was shown once, by the install script or at the panel's first start. <code>chunkfleet reset-admin-token</code> on the
                   panel's machine makes a new one.
                 </FieldDescription>
               </Field>

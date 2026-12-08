@@ -37,7 +37,7 @@ const DefaultData = "/var/lib/chunkfleet-agent"
 func LoadConfig(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Config{}, fmt.Errorf("%s is missing: write it with the panel's address and this machine's token, as Chunkfleet's README shows", path)
+		return Config{}, fmt.Errorf("%s is missing: run Chunkfleet's install script for the agent, which writes it with the panel's address and this machine's token", path)
 	} else if err != nil {
 		return Config{}, err
 	}
