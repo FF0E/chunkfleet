@@ -20,12 +20,11 @@ The [install script](scripts/install.sh) installs, upgrades and uninstalls the p
 curl -fsSL https://raw.githubusercontent.com/FF0E/chunkfleet/main/scripts/install.sh | sudo sh
 ```
 
-It shows what the machine has and asks by number what to do. On the first machine, choose 1, **Install the panel**, and keep the agent it offers, so the machine runs servers too. Then it asks for:
+It shows what the machine has and asks by number what to do. On the first machine, choose 1, **Install the panel**, and keep the agent it offers, so the machine runs servers too. The script downloads both programs from the latest [release](https://github.com/FF0E/chunkfleet/releases), then asks for:
 
-1. **The programs' files:** for each, its direct link, where Enter takes the file from the latest [release](https://github.com/FF0E/chunkfleet/releases), or the path of a file on the machine. Each release carries the panel as `chunkfleet-linux-amd64` and the agent as `chunkfleet-agent-linux-amd64`, so a given version's agent has a link such as `https://github.com/FF0E/chunkfleet/releases/download/v1.2.0/chunkfleet-agent-linux-amd64`.
-2. **The folder to install them in,** where Enter takes `/usr/local/bin`. Whatever the files are called, the programs are `chunkfleet` and `chunkfleet-agent` there, and their systemd units run them from there.
-3. **Where the panel listens,** by number: on `127.0.0.1:8080`, the default, which only the machine itself reaches; on port 8080 of every address; or on an address and port you give, such as the machine's address on a private network.
-4. **The machine's name** on the panel, where Enter takes `main`.
+1. **The folder to install them in,** where Enter takes `/usr/local/bin`. The programs are `chunkfleet` and `chunkfleet-agent` there, and their systemd units run them from there.
+2. **Where the panel listens,** by number: on `127.0.0.1:8080`, the default, which only the machine itself reaches; on port 8080 of every address; or on an address and port you give, such as the machine's address on a private network.
+3. **The machine's name** on the panel, where Enter takes `main`.
 
 The script writes the panel's bootstrap file, makes the admin token, adds the machine to the panel and writes the agent's settings with its token, which only root may read. Then it starts both programs and shows the admin token, only this once. Copy it and keep it safe, since it opens the panel.
 
@@ -53,7 +52,7 @@ Within a few minutes the agent fetches the JDK and the servers' downloads, check
 
 ## More machines
 
-On the Machines page, add the machine, such as `game-1`. The panel shows its token once. Then run the install script on the machine and choose 2, **Install an agent**. It asks for the agent's file and the folder, as above, for the panel's address on the private network between the machines, such as `http://10.0.0.1:8080`, and for the token, which it does not show as you paste it; the token alone or the whole line works. The script writes the agent's settings file, which only root may read, starts the agent and shows the panel it connects to.
+On the Machines page, add the machine, such as `game-1`. The panel shows its token once. Then run the install script on the machine and choose 2, **Install an agent**. It downloads the agent and asks for the folder, as above, for the panel's address on the private network between the machines, such as `http://10.0.0.1:8080`, and for the token, which it does not show as you paste it; the token alone or the whole line works. The script writes the agent's settings file, which only root may read, starts the agent and shows the panel it connects to.
 
 The panel must listen on that network too. Choose its address there when you install the panel, or set `listen` in its bootstrap file to it, such as `10.0.0.1:8080`, and restart it with `sudo systemctl restart chunkfleet`. Then use that address in place of 127.0.0.1 for your tunnel, and as `panel` in the settings file of the agent on the panel's machine, and restart that agent with `sudo systemctl restart chunkfleet-agent`. The agents' requests carry the network's secrets over plain HTTP, so the panel warns about an agent that reaches it from a public address, unless TLS covers the way, such as nginx in front of the panel with `proxy_set_header X-Forwarded-Proto $scheme;`.
 
@@ -75,7 +74,7 @@ To replace a lost admin token, run `sudo chunkfleet reset-admin-token -config /v
 
 ## Upgrade
 
-- **Chunkfleet:** run the install script again on each machine. On the panel's machine, 1 upgrades the panel and its agent together, and elsewhere 2 upgrades the agent. It asks only for the files, keeps the folder and the settings, restarts the programs and shows the versions before and after. The servers keep running, and the new agent takes them over.
+- **Chunkfleet:** run the install script again on each machine. On the panel's machine, 1 upgrades the panel and its agent together, and elsewhere 2 upgrades the agent. It downloads the latest release, keeps the folder and the settings, restarts the programs and shows the versions before and after. The servers keep running, and the new agent takes them over.
 - **A module:** upload its new version on the Modules page, choose it on the component's page, and restart the component's servers on the Instances page, which marks the servers that a restart would change.
 - **The JDK:** set the new one on the Settings page, then restart the Java servers.
 

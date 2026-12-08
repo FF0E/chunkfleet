@@ -8,9 +8,8 @@
 # servers too; an agent, for a machine that runs servers for a panel elsewhere; or uninstall. The first argument panel,
 # agent or uninstall answers that question, such as sudo sh install.sh agent.
 #
-# For each program it asks for the file: a direct link, where Enter takes the latest release's, or a path on the
-# machine, such as a build of your own. A first install also asks for the folder and the settings, writes the systemd
-# unit and the settings file, starts the program and shows where it listens. An agent on the panel's machine joins that
+# It downloads each program from Chunkfleet's latest release on GitHub. A first install also asks for the folder and
+# the settings, writes the systemd unit and the settings file, starts the program and shows where it listens. An agent on the panel's machine joins that
 # panel by itself. An upgrade keeps the folder and the settings and restarts the program. Uninstalling stops the
 # program, an agent's servers included, removes its unit and the program, and deletes its data only when told to.
 set -eu
@@ -97,26 +96,16 @@ version() {
 	esac
 }
 
-# fetch PROGRAM NAME asks for the program's file and prints its path, once it is sure the file is a Linux program.
+# fetch PROGRAM downloads the program from the latest release into the temporary folder, and checks that it is a
+# Linux program, since a proxy or a captive portal may answer with a web page instead.
 fetch() {
-	src=$(ask "The $2's file, as a direct link or a path on this machine" "$release/$1-linux-amd64" 'latest release')
-	case $src in
-	http://* | https://*)
-		curl -fL --progress-bar -o "$tmp/$1" "$src" >&2
-		file=$tmp/$1
-		;;
-	*) file=$src ;;
-	esac
-	if [ ! -f "$file" ]; then
-		echo "There is no file at $src." >&2
+	echo "Downloading $1-linux-amd64 from the latest release."
+	curl -fL --progress-bar -o "$tmp/$1" "$release/$1-linux-amd64"
+	# A Linux program starts with the four bytes 0x7f E L F.
+	if [ "$(head -c 4 "$tmp/$1")" != "$(printf '\177ELF')" ]; then
+		echo "The download of $1-linux-amd64 is not a Linux program." >&2
 		exit 1
 	fi
-	# A Linux program starts with the four bytes 0x7f E L F, so a link to a web page or a wrong file stops here.
-	if [ "$(head -c 4 "$file")" != "$(printf '\177ELF')" ]; then
-		echo "$src is not a Linux program. Give the direct link to $1-linux-amd64, or a path to it." >&2
-		exit 1
-	fi
-	printf '%s\n' "$file"
 }
 
 # put PROGRAM FILE FOLDER ARGUMENTS DESCRIPTION installs the program and writes its systemd unit.
@@ -206,7 +195,11 @@ join_panel() {
 		if out=$("$panel_dir/chunkfleet" add-machine -config "$panel_conf" "$name" 2>&1); then
 			break
 		fi
-		echo "$out" >/dev/tty
+		# A name the panel refuses gets asked again; any other error ends the script.
+		case $out in
+		*"already has a machine named"* | *"machine's name must be"*) echo "$out" >/dev/tty ;;
+		*) echo "$out" >&2 && exit 1 ;;
+		esac
 	done
 	(umask 077 && printf 'panel = "%s"\n%s\n' "$(panel_url)" "$(printf '%s\n' "$out" | grep '^token = ')" >"$agent_conf")
 }
@@ -261,14 +254,14 @@ case $what in
 panel)
 	if [ -n "$panel_dir" ]; then
 		dir=$panel_dir
-		panel_file=$(fetch chunkfleet panel)
-		if [ -n "$agent_dir" ]; then agent_file=$(fetch chunkfleet-agent agent); fi
+		fetch chunkfleet
+		if [ -n "$agent_dir" ]; then fetch chunkfleet-agent; fi
 		echo
 		old=$(version chunkfleet "$dir/chunkfleet")
-		put_panel "$panel_file" "$dir"
+		put_panel "$tmp/chunkfleet" "$dir"
 		if [ -n "$agent_dir" ]; then
 			old_agent=$(version chunkfleet-agent "$agent_dir/chunkfleet-agent")
-			put_agent "$agent_file" "$agent_dir"
+			put_agent "$tmp/chunkfleet-agent" "$agent_dir"
 		fi
 		systemctl daemon-reload
 		systemctl restart chunkfleet
@@ -284,8 +277,8 @@ panel)
 		if [ -z "$agent_dir" ] && confirm 'Install an agent here too, so this machine also runs servers?' y; then
 			with_agent=1
 		fi
-		panel_file=$(fetch chunkfleet panel)
-		if [ -n "$with_agent" ]; then agent_file=$(fetch chunkfleet-agent agent); fi
+		fetch chunkfleet
+		if [ -n "$with_agent" ]; then fetch chunkfleet-agent; fi
 		dir=$(ask_folder)
 		# Settings from an earlier install, which an uninstall keeps, stay as they are.
 		admin=
@@ -293,11 +286,11 @@ panel)
 			listen=$(ask_listen)
 			install -d -m 700 /var/lib/chunkfleet
 			(umask 077 && printf 'listen = "%s"\ndatabase = "sqlite:chunkfleet.db"\nfiles = "files"\n' "$listen" >"$panel_conf")
-			put_panel "$panel_file" "$dir"
+			put_panel "$tmp/chunkfleet" "$dir"
 			# The token comes before the first start, which would otherwise make one and only log it.
 			admin=$("$dir/chunkfleet" reset-admin-token -config "$panel_conf" | sed -n 's/^New admin token, shown only this once: //p')
 		else
-			put_panel "$panel_file" "$dir"
+			put_panel "$tmp/chunkfleet" "$dir"
 			echo "Kept the panel's settings from an earlier install in $panel_conf."
 		fi
 		panel_dir=$dir
@@ -307,7 +300,7 @@ panel)
 			else
 				echo "Kept the agent's settings from an earlier install in $agent_conf."
 			fi
-			put_agent "$agent_file" "$dir"
+			put_agent "$tmp/chunkfleet-agent" "$dir"
 		fi
 		echo
 		systemctl daemon-reload
@@ -329,16 +322,16 @@ panel)
 agent)
 	if [ -n "$agent_dir" ]; then
 		dir=$agent_dir
-		agent_file=$(fetch chunkfleet-agent agent)
+		fetch chunkfleet-agent
 		echo
 		old=$(version chunkfleet-agent "$dir/chunkfleet-agent")
-		put_agent "$agent_file" "$dir"
+		put_agent "$tmp/chunkfleet-agent" "$dir"
 		systemctl daemon-reload
 		systemctl restart chunkfleet-agent
 		upgraded chunkfleet-agent agent "$old"
 		echo 'Its servers keep running, and the new agent takes them over.'
 	else
-		agent_file=$(fetch chunkfleet-agent agent)
+		fetch chunkfleet-agent
 		# On the panel's machine the agent goes beside the panel and joins it by itself.
 		dir=${panel_dir:-$(ask_folder)}
 		if [ ! -e "$agent_conf" ]; then
@@ -356,7 +349,7 @@ agent)
 		else
 			echo "Kept the agent's settings from an earlier install in $agent_conf."
 		fi
-		put_agent "$agent_file" "$dir"
+		put_agent "$tmp/chunkfleet-agent" "$dir"
 		echo
 		systemctl daemon-reload
 		systemctl enable --now chunkfleet-agent
