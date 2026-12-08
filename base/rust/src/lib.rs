@@ -49,7 +49,7 @@ thread_local! {
     static BASE: RefCell<Base> = RefCell::new(Base::default());
 }
 
-/// Starts the base for a game mode, from its plugin's `on_load`: a drain sends the players to the lobby, as Base.jar
+/// Starts the base for a game mode, from its plugin's `on_load`: a drain sends the players to the lobby, as the base
 /// does on Paper. A server started without AGENT_URL and AGENT_TOKEN, as outside the panel, runs as if the base were
 /// not there.
 pub fn start(context: &Context) -> Result<()> {
@@ -199,7 +199,7 @@ struct Work {
     drain: bool, // a game mode drains, so its players go to the lobby
 }
 
-/// The server has loaded and could take players, as Paper's ServerLoadEvent tells Base.jar.
+/// The server has loaded and could take players, as Paper's ServerLoadEvent tells the Paper base.
 struct Loaded;
 impl EventHandler<ServerLoadEvent> for Loaded {
     fn handle(&self, _: Server, event: EventData<ServerLoadEvent>) -> EventData<ServerLoadEvent> {

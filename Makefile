@@ -1,4 +1,4 @@
-# make builds the panel with its web app, the agent and Base.jar into dist/, and make check runs the tests and
+# make builds the panel with its web app and the agent into dist/, and builds the base, and make check runs the tests and
 # checks. make web, panel, agent or base builds one part. make release builds the two programs that a GitHub
 # release carries.
 
@@ -25,12 +25,10 @@ agent:
 # The base's Gradle build also runs its tests. Without a daemon, a build leaves no Gradle process behind.
 base:
 	cd base/java && ./gradlew --no-daemon build
-	mkdir -p dist
-	cp base/java/paper/build/libs/Base.jar dist/
 
 # A release carries the panel and the agent for x86-64 Linux, which scripts/install.sh installs. -trimpath leaves this
 # machine's paths out of the programs, -s -w their debug data, and -X gives them the release's version, such as
-# make release VERSION=v1.2.0. Base.jar stays out, since the modules' build makes its own from this repository's
+# make release VERSION=v1.2.0. The base stays out, since each module's plugin compiles it in from this repository's
 # source.
 VERSION ?= dev
 release_build = GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)"

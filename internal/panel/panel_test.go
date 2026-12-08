@@ -419,7 +419,7 @@ func TestModuleImport(t *testing.T) {
 
 	// The files of a zip go into the store, where agents fetch them.
 	def := strings.Replace(testModule, `version = "1.0.0"`, `version = "1.1.0"`, 1)
-	files := map[string]string{"server.properties": "motd={{motd}}\n", "plugins/Base.jar": "PK\x03\x04\x00jar"}
+	files := map[string]string{"server.properties": "motd={{motd}}\n", "plugins/Mode.jar": "PK\x03\x04\x00jar"}
 	var v moduleView
 	p.must(201, "POST", "/v1/modules", p.admin, packZip(t, def, files), &v)
 	if v != (moduleView{"game", "1.1.0", "mode", "paper", true}) {

@@ -6,7 +6,7 @@ How to build Chunkfleet, run it on your own computer, and find your way in the c
 
 - **Go** 1.21 or newer, which fetches the release that `go.mod` pins by itself.
 - **Node.js** 22.22 or newer, for the web app.
-- **A JDK** 25 or newer, for `Base.jar`, in `JAVA_HOME` or on the `PATH`.
+- **A JDK** 25 or newer, for the base's Java part, in `JAVA_HOME` or on the `PATH`.
 - **Rust** through [rustup](https://rustup.rs), with a C linker (`build-essential` on Debian or Ubuntu), for the base's Pumpkin crate. rustup installs the compiler and target that `base/rust/rust-toolchain.toml` pins.
 - **GNU Make.**
 
@@ -17,7 +17,7 @@ make
 make check
 ```
 
-`make` builds the web app, then the panel, which carries it, the agent and `Base.jar`, and puts them into `dist/`. `make web`, `make panel`, `make agent` or `make base` builds one part. Without the web app the Go build and the tests still work, and the panel's pages say that the app is missing. `make check` runs `go vet`, the Go tests, the web app's type check and ESLint, the base's Java tests, and the Rust crate's build and tests.
+`make` builds the web app, then the panel, which carries it, and the agent, and puts them into `dist/`; it also builds and tests the base. `make web`, `make panel`, `make agent` or `make base` builds one part. Without the web app the Go build and the tests still work, and the panel's pages say that the app is missing. `make check` runs `go vet`, the Go tests, the web app's type check and ESLint, the base's Java tests, and the Rust crate's build and tests.
 
 ## Run it on your computer
 
@@ -70,7 +70,7 @@ The module format is described where modules are written, in [FF0E/chunkfleet-mo
 | `internal/panel/` | The panel: bootstrap file, database and migrations, tokens, admin API, agent API, file store, views, and the web app's files |
 | `internal/agent/` | The agent: settings file, talk with the panel, download cache, instance folders and processes, and the local API |
 | [web/](../web/) | The web app: the panel's pages as a React single page app, embedded in the panel |
-| [base/](../base/) | The base inside each server: `Base.jar` for Paper and Purpur, the Velocity layer, and the crate for Pumpkin plugins |
+| [base/](../base/) | The base that each module's own plugin compiles in: a Java library for Paper, Purpur and Velocity, and a crate for Pumpkin |
 | `docs/` | This guide, the [architecture](architecture.md), the [panel's API](api.md) and the [local API](local-api.md) |
 | `scripts/` | `install.sh`, which installs, upgrades and uninstalls the panel and the agent on a machine, with their systemd units and first settings |
 | `.github/workflows/` | The workflow that builds and publishes releases |

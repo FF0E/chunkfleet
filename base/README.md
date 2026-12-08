@@ -5,30 +5,42 @@ The code inside each server that links it to the agent on its machine ([architec
 | Folder | What it holds |
 |---|---|
 | `java/core/` | Plain Java for Paper and Velocity: the agent client, with its watch and retries, statuses, events and Velocity's registry view |
-| `java/paper/` | `Base.jar`, the plugin for Paper and Purpur, version 0.1.2 |
+| `java/paper/` | The base for Paper and Purpur, which a module's own plugin compiles in, version 0.2.0 |
 | `java/velocity/` | The Velocity layer, which a Velocity plugin compiles in |
 | `rust/` | The crate `chunkfleet-base` for Pumpkin plugins, version 0.3.0 |
 
 ## On Paper and Purpur
 
-A Paper or Purpur module packs `Base.jar` with a `[[build]]` entry whose `path` is `plugins/Base.jar` and whose `from` names the built jar. It uses only the Paper API, so the same jar runs on Purpur.
+A module's own plugin compiles the base in, with `implementation("io.github.ff0e.chunkfleet:base-paper")` in its build, and its jar carries the base and the core, since Paper gives a plugin no class path of its own. The plugin starts the base in its `onEnable` and stops it in its `onDisable`. Only the module's own plugin starts it, so a server keeps one link to its agent. The base uses only the Paper API, so the same plugin runs on Purpur.
 
-- **Status:** ready once the server has loaded; joinable while it is ready, below its player limit, not draining, and joinable by the rules of the server's own plugin; the players online; and the phase that plugin sets. It is gathered on the main thread, so a main thread that hangs shows as not responding.
+- **Status:** ready once the server has loaded; joinable while it is ready, below its player limit, not draining, and joinable by the rules of the module's plugin; the players online; and the phase that plugin sets. It is gathered on the main thread, so a main thread that hangs shows as not responding.
 - **Player limit:** when the component has a setting `max-players`, the base sets the server's player limit from it, at the start and live, and the line in `server.properties` no longer counts.
-- **Settings:** at its start the base waits up to 5 s for the agent's first answer, which comes at once, so a plugin that depends on Base finds the settings in its own `onEnable`.
+- **Settings:** at its start the base waits up to 5 s for the agent's first answer, which comes at once, so the plugin finds the settings as soon as `Base.start` returns.
 - **Console lines** run on the main thread as console commands.
 - **Drain:** the server takes no one new and sends every player to the lobby through Velocity, with BungeeCord's `Connect` message, also a player who joins meanwhile.
 
-A plugin that uses the base declares `depend: [Base]` in its `plugin.yml`, builds against it with `compileOnly("io.github.ff0e.chunkfleet:base-paper")`, and calls it on the main thread:
+The plugin calls the base on the main thread:
 
 ```java
-Base base = Base.get();
-String welcome = base.settings().getOrDefault("welcome", "Hello"); // known when the plugin starts
-base.onSettings(settings -> reload(settings));                     // after every change, on the main thread
-base.phase("in game");                                              // shown on the instances page
-base.joinable(false);                                               // takes no one new
-base.send(player, "lobby");                                         // or a mode's component name
-base.done();                                                        // the round is over
+private Base base;
+
+@Override
+public void onEnable() {
+    base = Base.start(this);                                            // links the server to its agent
+    String welcome = base.settings().getOrDefault("welcome", "Hello"); // known once start returns
+    base.onSettings(settings -> reload(settings));                     // after every change, on the main thread
+}
+
+@Override
+public void onDisable() {
+    base.stop();
+}
+
+// Then, from its own handlers and tasks:
+base.phase("in game");      // shown on the instances page
+base.joinable(false);       // takes no one new
+base.send(player, "lobby"); // or a mode's component name
+base.done();                // the round is over
 ```
 
 `done()` sets the phase to `done` and stops taking players; the panel then deletes an instance of a [mode on demand](../docs/architecture.md#9-modes-on-demand), once the drain has moved its players to the lobby.

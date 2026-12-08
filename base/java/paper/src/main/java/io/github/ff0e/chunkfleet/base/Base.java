@@ -4,28 +4,34 @@ import com.google.common.io.ByteArrayDataOutput;
 import com.google.common.io.ByteStreams;
 import io.github.ff0e.chunkfleet.base.core.Agent;
 import io.github.ff0e.chunkfleet.base.core.Status;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.server.ServerLoadEvent;
+import org.bukkit.plugin.java.JavaPlugin;
 
 /**
- * The base's API for our own plugins on Paper and Purpur: the server's settings, live from the panel; what the server
- * reports as its status; and sending players to other servers through Velocity. A plugin that uses it declares
- * {@code depend: [Base]} in its plugin.yml, and calls it on the main thread.
+ * The base on Paper and Purpur, compiled into a module's own plugin: it links the server to its agent for its status,
+ * live settings, console lines from the panel and moving players out before a stop, and gives the plugin the server's
+ * settings, what the server reports, and sending players to other servers through Velocity. The plugin starts it in
+ * its onEnable and stops it in its onDisable, and calls it on the main thread. Only the module's own plugin starts
+ * it, so a server keeps one link to its agent.
  */
-public final class Base {
+public final class Base implements Agent.Handler, Listener {
     /** Velocity's channel for BungeeCord's plugin messages, on which Connect moves a player. */
     static final String CHANNEL = "BungeeCord";
     /** Where a drain sends the players: the lobby's server name in Velocity. */
     static final String LOBBY = "lobby";
 
-    private static Base instance;
-
-    private final Plugin plugin;
+    private final JavaPlugin plugin;
     private final List<Consumer<Map<String, String>>> listeners = new CopyOnWriteArrayList<>();
     private volatile Map<String, String> settings = Map.of();
     private Agent agent; // null for a server started without the panel
@@ -36,14 +42,42 @@ public final class Base {
     private String phase;
     private Status last;
 
-    Base(Plugin plugin) {
+    private Base(JavaPlugin plugin) {
         this.plugin = plugin;
-        instance = this;
     }
 
-    /** The base, for a plugin that depends on Base. */
-    public static Base get() {
-        return instance;
+    /**
+     * Starts the base for the plugin, from its onEnable. It waits up to 5 s for the agent's first answer, which comes
+     * at once, so the plugin finds the settings right after. A server started without an agent, as outside the panel,
+     * runs without it, with no settings.
+     */
+    public static Base start(JavaPlugin plugin) {
+        Base base = new Base(plugin);
+        plugin.getServer().getMessenger().registerOutgoingPluginChannel(plugin, CHANNEL);
+        base.agent = Agent.fromEnvironment(base, plugin.getLogger());
+        if (base.agent == null) {
+            plugin.getLogger().info("No agent in the environment (AGENT_URL and AGENT_TOKEN), so the server runs without the panel.");
+            return base;
+        }
+        plugin.getServer().getPluginManager().registerEvents(base, plugin);
+        base.agent.start();
+        try {
+            if (!base.agent.awaitFirstAnswer(Duration.ofSeconds(5))) {
+                plugin.getLogger().warning("The agent has not answered within 5 s; the settings follow once it does.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        base.applyLimit();
+        plugin.getServer().getScheduler().runTaskTimer(plugin, () -> base.report(true), 200, 200);
+        return base;
+    }
+
+    /** Stops the base, from the plugin's onDisable. */
+    public void stop() {
+        if (agent != null) {
+            agent.stop();
+        }
     }
 
     /**
@@ -88,12 +122,9 @@ public final class Base {
         player.sendPluginMessage(plugin, CHANNEL, out.toByteArray());
     }
 
-    void link(Agent agent) {
-        this.agent = agent;
-    }
-
     /** New settings from the watch's thread, for the main thread. */
-    void settingsChanged(Map<String, String> settings) {
+    @Override
+    public void settings(Map<String, String> settings) {
         this.settings = settings;
         Bukkit.getScheduler().runTask(plugin, () -> {
             applyLimit();
@@ -118,22 +149,44 @@ public final class Base {
         }
     }
 
-    /** The agent stops the server soon: no one new, and everyone to the lobby. */
-    void drain() {
-        draining = true;
-        Bukkit.getOnlinePlayers().forEach(player -> send(player, LOBBY));
-        report(false);
+    /** A console line from the panel, run on the main thread as a console command. */
+    @Override
+    public void console(String line) {
+        Bukkit.getScheduler().runTask(plugin, () -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), line));
     }
 
-    void ready() {
+    /** The agent stops the server soon: no one new, and everyone to the lobby. */
+    @Override
+    public void drain() {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            draining = true;
+            Bukkit.getOnlinePlayers().forEach(player -> send(player, LOBBY));
+            report(false);
+        });
+    }
+
+    @EventHandler
+    public void onLoad(ServerLoadEvent event) {
         ready = true;
         report(true);
     }
 
-    void joined(Player player) {
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
         if (draining) {
-            send(player, LOBBY);
+            send(event.getPlayer(), LOBBY);
         }
+        reportNextTick();
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        reportNextTick();
+    }
+
+    // A player who leaves still counts during the event, so the status waits a tick.
+    private void reportNextTick() {
+        Bukkit.getScheduler().runTask(plugin, () -> report(false));
     }
 
     /**
