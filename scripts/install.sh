@@ -1,13 +1,13 @@
 #!/bin/sh
-# Installs or upgrades the panel or the agent. It puts the program into /usr/local/bin as chunkfleet or
-# chunkfleet-agent, where its systemd unit expects it, whatever the file is called, and writes that unit, one of the
-# two below, into /etc/systemd/system. It reloads systemd but starts and restarts nothing. Run it as root. It asks
-# whether to install the panel or the agent, then for the direct link to that program's file, where Enter takes the
-# latest release's, or for the path of a file on the machine, such as a build of your own in dist/. Its arguments
-# answer the questions, panel or agent first, then the link or path:
+# Installs or upgrades the panel or the agent. Run it as root. It asks whether to install the panel or the agent, then
+# for the direct link to that program's file, where Enter takes the latest release's, or for the path of a file on the
+# machine, such as a build of your own in dist/. Then it asks for the folder to install the program in, where Enter
+# takes /usr/local/bin. Whatever the file is called, the program is chunkfleet or chunkfleet-agent there, and the
+# systemd unit that the script writes into /etc/systemd/system runs it from there. It reloads systemd but starts and
+# restarts nothing. Its arguments answer the questions in the same order:
 #
 #   curl -fsSL https://raw.githubusercontent.com/FF0E/chunkfleet/main/scripts/install.sh | sudo sh
-#   sudo sh scripts/install.sh agent dist/chunkfleet-agent-linux-amd64
+#   sudo sh scripts/install.sh agent dist/chunkfleet-agent-linux-amd64 /usr/local/bin
 set -eu
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -23,8 +23,14 @@ if [ -z "$what" ]; then
 	read -r what </dev/tty
 fi
 case $what in
-panel) prog=chunkfleet ;;
-agent) prog=chunkfleet-agent ;;
+panel)
+	prog=chunkfleet
+	args="serve -config /var/lib/chunkfleet/chunkfleet.toml"
+	;;
+agent)
+	prog=chunkfleet-agent
+	args="-config /etc/chunkfleet-agent.toml"
+	;;
 *)
 	echo "Choose panel or agent." >&2
 	exit 1
@@ -59,14 +65,29 @@ if [ "$(head -c 4 "$file")" != "$(printf '\177ELF')" ]; then
 	exit 1
 fi
 
-cat >"$tmp/chunkfleet.service" <<'EOF'
+dir=${3:-}
+if [ -z "$dir" ]; then
+	printf 'Folder to install the %s in, or Enter for /usr/local/bin:\n> ' "$what" >/dev/tty
+	read -r dir </dev/tty
+	dir=${dir:-/usr/local/bin}
+fi
+# The unit runs the program by this path, and systemd takes only a full one.
+case $dir in
+/*) dir=${dir%/} ;;
+*)
+	echo "Give the folder as a full path, such as /usr/local/bin." >&2
+	exit 1
+	;;
+esac
+
+cat >"$tmp/$prog.service" <<EOF
 # Written by Chunkfleet's scripts/install.sh, which replaces it at each upgrade.
 [Unit]
-Description=Chunkfleet panel
+Description=Chunkfleet $what
 After=network.target
 
 [Service]
-ExecStart=/usr/local/bin/chunkfleet serve -config /var/lib/chunkfleet/chunkfleet.toml
+ExecStart=$dir/$prog $args
 Restart=on-failure
 RestartSec=5s
 
@@ -74,22 +95,8 @@ RestartSec=5s
 WantedBy=multi-user.target
 EOF
 
-cat >"$tmp/chunkfleet-agent.service" <<'EOF'
-# Written by Chunkfleet's scripts/install.sh, which replaces it at each upgrade.
-[Unit]
-Description=Chunkfleet agent
-After=network.target
-
-[Service]
-ExecStart=/usr/local/bin/chunkfleet-agent -config /etc/chunkfleet-agent.toml
-Restart=on-failure
-RestartSec=5s
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-install -m 755 "$file" "/usr/local/bin/$prog"
+install -d "$dir"
+install -m 755 "$file" "$dir/$prog"
 install -m 644 "$tmp/$prog.service" /etc/systemd/system/
 systemctl daemon-reload
-echo "Installed the $what as /usr/local/bin/$prog, with the unit $prog.service. Nothing was started or restarted."
+echo "Installed the $what as $dir/$prog, with the unit $prog.service. Nothing was started or restarted."
