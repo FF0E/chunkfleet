@@ -1,6 +1,6 @@
 # Architecture
 
-How Chunkfleet works: the panel, its agents and the servers they run. The [panel's API](api.md) and the [local API](local-api.md) give the details of its two protocols, and the module format is described where modules are written, in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint/blob/main/modules/README.md#the-format).
+How Chunkfleet works: the panel, its agents and the servers they run. The [panel's API](api.md) and the [local API](local-api.md) give the details of its two protocols, and the module format is described where modules are written, in [FF0E/chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules/blob/main/modules/README.md#the-format).
 
 ```
                  admin's browser

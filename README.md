@@ -2,7 +2,7 @@
 
 Chunkfleet runs a Minecraft network, a Velocity proxy, a lobby and game modes, on one machine or many, from a web panel. The panel (`chunkfleet`) holds what should run on each machine, with every setting, and serves the pages where you manage it. An agent (`chunkfleet-agent`) on each machine runs that machine's servers, each as a systemd unit with its own memory limit, and keeps them running while the panel is away.
 
-Each server comes from a module: one complete kind of server, such as the proxy, the lobby or a game mode, with its own files, plugin and settings, which a developer writes and packs as a zip. You upload modules to the panel and make a component of each, which is the module with your settings and memory. The servers a component runs are its instances, such as `smp-1`. Our network's modules are in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint).
+Each server comes from a module: one complete kind of server, such as the proxy, the lobby or a game mode, with its own files, plugin and settings, which a developer writes and packs as a zip. You upload modules to the panel and make a component of each, which is the module with your settings and memory. The servers a component runs are its instances, such as `smp-1`. Our network's modules are in [FF0E/chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules).
 
 ## What a machine needs
 
@@ -43,7 +43,7 @@ Then open http://127.0.0.1:8080 in your browser and log in with the admin token.
 
 ## Run the servers
 
-For our network, continue with its [deploy guide](https://github.com/FF0E/chunkfleet-blueprint/blob/main/README.md#2-the-database) at its database step: it sets up MariaDB, then takes these steps for our servers. Any network takes the same steps on the panel's pages:
+For our network, continue with its [deploy guide](https://github.com/FF0E/chunkfleet-modules/blob/main/README.md#2-the-database) at its database step: it sets up MariaDB, then takes these steps for our servers. Any network takes the same steps on the panel's pages:
 
 1. **Settings:** the network's JDK, which every Java server runs, as the address of a `.tar.gz` from jdk.java.net with its SHA-256, and the game database's address.
 2. **Modules:** upload the modules' zips.

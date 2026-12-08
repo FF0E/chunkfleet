@@ -53,7 +53,7 @@ As an ordinary user, or on a machine without systemd such as a container, the ag
 CHUNKFLEET_TOKEN=$ADMIN_TOKEN dist/chunkfleet pack -o /tmp/chunkfleet-dev -push path/to/module
 ```
 
-The module format is described where modules are written, in [FF0E/chunkfleet-blueprint](https://github.com/FF0E/chunkfleet-blueprint/blob/main/modules/README.md#the-format).
+The module format is described where modules are written, in [FF0E/chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules/blob/main/modules/README.md#the-format).
 
 - **A second agent** on the same machine, standing for a second machine in a test, needs its own `data` folder and another `local-api`, such as 127.0.0.2:30065. Give its machine the fixed address 127.0.0.2 in the proxy's `backend-addresses` before its servers start, or they listen on 127.0.0.1 at the first machine's ports.
 - **An agent that is gone** while its servers run, as a stopped agent in systemd mode, is played in plain mode by freezing it with `kill -STOP` and waking it with `kill -CONT`.
