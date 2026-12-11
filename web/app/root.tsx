@@ -8,7 +8,6 @@ import "./app.css";
 import { RouteError } from "~/components/route-error";
 import { Spinner } from "~/components/ui/spinner";
 import { Toaster } from "~/components/ui/toast";
-import { TooltipProvider } from "~/components/ui/tooltip";
 import { queryClient } from "~/lib/queries";
 import { themeScript, useFollowTheme } from "~/lib/theme";
 
@@ -46,11 +45,9 @@ export default function App() {
   useFollowTheme();
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster>
-          <Outlet />
-        </Toaster>
-      </TooltipProvider>
+      <Toaster>
+        <Outlet />
+      </Toaster>
     </QueryClientProvider>
   );
 }
