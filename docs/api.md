@@ -15,6 +15,7 @@ The panel answers the web app, scripts and the agents over HTTP under `/v1/`, wi
 | `DELETE /v1/machines/<name>` | Removes a machine with its instances, which revokes its token: its agent stops its servers and keeps their folders. A kept component's instance count drops by the instances it had there. Refused while a component's `machines` name the machine |
 | `GET /v1/settings` | Lists the global settings, with an empty value for each one not set |
 | `PATCH /v1/settings` | Sets the global settings given, such as `{"db-address":"127.0.0.1"}`; an empty value removes one |
+| `GET /v1/settings/newest-jdk` | The newest OpenJDK release on jdk.java.net for x86-64 Linux, as the `jdk-url` and `jdk-sha256` to set, with its `version`. The panel asks the [Foojay Disco API](https://github.com/foojayio/discoapi) for it and reads the SHA-256 from the file beside it; 502 when either does not answer |
 | `POST /v1/files` | Stores the request body, as it is, in the file store, and answers with its `sha256` and `size` |
 | `POST /v1/modules` | Imports a module zip, as `chunkfleet pack` makes it: 201 when new, 200 when the panel has the same version with the same content, 409 when that version holds other content. A JSON body `{"url":"..."}` in place of the zip has the panel download it from that link, following redirects, as a GitHub release's links take |
 | `GET /v1/modules` | Lists the module versions |

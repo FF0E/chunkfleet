@@ -6,7 +6,10 @@
 #
 # It shows what the machine has, then asks by number what to do: the panel, with an agent when the machine runs
 # servers too; an agent, for a machine that runs servers for a panel elsewhere; or uninstall. The first argument panel,
-# agent or uninstall answers that question, such as sudo sh install.sh agent.
+# agent or uninstall answers that question, such as sudo sh install.sh agent. After agent, the panel's address and the
+# machine's token, as the panel's Machines page shows them in a command, install an agent without any question:
+#
+#   curl -fsSL https://raw.githubusercontent.com/FF0E/chunkfleet/main/scripts/install.sh | sudo sh -s agent http://10.0.0.1:8080 TOKEN
 #
 # It downloads each program from Chunkfleet's latest release on GitHub. A first install also asks for the folder and
 # the settings, writes the systemd unit and the settings file, starts the program and shows where it listens. An agent on the panel's machine joins that
@@ -134,7 +137,7 @@ put_agent() { put chunkfleet-agent "$1" "$2" "-config $agent_conf" 'Chunkfleet a
 # upgraded PROGRAM NAME OLD prints what an upgrade did, with the versions it can tell.
 upgraded() {
 	new=$(version "$1" "$dir/$1")
-	echo "Upgraded the $2${3:+ from $3}${new:+ to $new} and restarted it. Its settings stay as they were."
+	echo "Upgraded the $2${3:+ from $3}${new:+ to $new} and restarted it. ${4:-Its settings stay as they were.}"
 }
 
 ask_folder() {
@@ -177,6 +180,17 @@ read_token() {
 	done
 	stty echo </dev/tty
 	trap 'rm -rf "$tmp"' EXIT
+}
+
+# args_conf writes the agent's settings from the panel's address and the machine's token that came as arguments.
+args_conf() {
+	token=$arg_token
+	panel=$arg_panel
+	case $panel in
+	http://* | https://*) ;;
+	*) panel=http://$panel ;;
+	esac
+	(umask 077 && printf 'panel = "%s"\ntoken = "%s"\n' "$panel" "$token" >"$agent_conf")
 }
 
 # panel_url prints the address where an agent on the panel's own machine reaches it.
@@ -223,6 +237,17 @@ fi
 echo
 
 what=${1:-}
+# The panel's address and the machine's token for a new agent, from the command the Machines page shows.
+arg_panel=${2:-}
+arg_token=${3:-}
+# A token pasted only in part stops the script before it changes anything.
+if [ "$what" = agent ] && [ -n "$arg_panel" ]; then
+	arg_token=$(printf '%s\n' "$arg_token" | grep -o '[0-9a-fA-F]\{8\}-[0-9a-fA-F]\{4\}-[0-9a-fA-F]\{4\}-[0-9a-fA-F]\{4\}-[0-9a-fA-F]\{12\}' | head -n 1) || true
+	if [ -z "$arg_token" ]; then
+		echo "After the panel's address comes the machine's token, as the Machines page shows it." >&2
+		exit 1
+	fi
+fi
 if [ -z "$what" ]; then
 	if [ -z "$panel_dir" ]; then
 		one='Install the panel'
@@ -326,28 +351,40 @@ agent)
 		echo
 		old=$(version chunkfleet-agent "$dir/chunkfleet-agent")
 		put_agent "$tmp/chunkfleet-agent" "$dir"
+		# New settings from the arguments, as when the machine was added to the panel again with a new token.
+		now=
+		if [ -n "$arg_panel" ] && [ -z "$panel_dir" ]; then
+			args_conf
+			now="It now connects to $panel, with the token you gave."
+		fi
 		systemctl daemon-reload
 		systemctl restart chunkfleet-agent
-		upgraded chunkfleet-agent agent "$old"
+		upgraded chunkfleet-agent agent "$old" "$now"
 		echo 'Its servers keep running, and the new agent takes them over.'
 	else
 		fetch chunkfleet-agent
-		# On the panel's machine the agent goes beside the panel and joins it by itself.
-		dir=${panel_dir:-$(ask_folder)}
-		if [ ! -e "$agent_conf" ]; then
-			if [ -n "$panel_dir" ]; then
-				join_panel
+		# On the panel's machine the agent goes beside the panel and joins it by itself. With the panel's address and
+		# the token as arguments, it goes in the usual folder, and those settings replace any kept from before.
+		dir=${panel_dir:-${arg_panel:+/usr/local/bin}}
+		[ -n "$dir" ] || dir=$(ask_folder)
+		if [ -n "$panel_dir" ]; then
+			if [ -e "$agent_conf" ]; then
+				echo "Kept the agent's settings from an earlier install in $agent_conf."
 			else
-				panel=$(need "The panel's address, such as http://10.0.0.1:8080")
-				case $panel in
-				http://* | https://*) ;;
-				*) panel=http://$panel ;;
-				esac
-				read_token
-				(umask 077 && printf 'panel = "%s"\ntoken = "%s"\n' "$panel" "$token" >"$agent_conf")
+				join_panel
 			fi
-		else
+		elif [ -n "$arg_panel" ]; then
+			args_conf
+		elif [ -e "$agent_conf" ]; then
 			echo "Kept the agent's settings from an earlier install in $agent_conf."
+		else
+			panel=$(need "The panel's address, such as http://10.0.0.1:8080")
+			case $panel in
+			http://* | https://*) ;;
+			*) panel=http://$panel ;;
+			esac
+			read_token
+			(umask 077 && printf 'panel = "%s"\ntoken = "%s"\n' "$panel" "$token" >"$agent_conf")
 		fi
 		put_agent "$tmp/chunkfleet-agent" "$dir"
 		echo

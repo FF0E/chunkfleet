@@ -112,6 +112,7 @@ func New(db *sql.DB, files string, log *slog.Logger) *Server {
 	m.HandleFunc("POST /v1/files", s.admin(s.addFile))
 	m.HandleFunc("GET /v1/settings", s.admin(s.getSettings))
 	m.HandleFunc("PATCH /v1/settings", s.admin(s.changeSettings))
+	m.HandleFunc("GET /v1/settings/newest-jdk", s.admin(s.newestJDK))
 	m.HandleFunc("GET /v1/components", s.admin(s.listComponents))
 	m.HandleFunc("POST /v1/components", s.admin(s.addComponent))
 	m.HandleFunc("GET /v1/components/{name}", s.admin(s.getComponent))

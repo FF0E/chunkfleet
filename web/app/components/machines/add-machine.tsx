@@ -16,6 +16,8 @@ import type { Machine } from "~/lib/types";
 
 type Problems = { name?: string; portMin?: string; portMax?: string; form?: string };
 
+const installScript = "https://raw.githubusercontent.com/FF0E/chunkfleet/main/scripts/install.sh";
+
 // AddMachine adds a machine, and shows its token, which the panel shows only
 // this once, while the machine is there.
 export function AddMachine() {
@@ -26,6 +28,9 @@ export function AddMachine() {
   const [portMax, setPortMax] = useState("");
   const [problems, setProblems] = useState<Problems>({});
   const [added, setAdded] = useState<Machine | null>(null);
+  // Where the new machine reaches the panel: the browser's address unless the admin gives another, such as the
+  // panel's address on a private network, since a browser may come through a tunnel.
+  const [panel, setPanel] = useState(window.location.origin);
   const add = useMutation({
     mutationFn: (machine: { name: string; port_min: number; port_max: number }) => request<Machine>("POST", "/v1/machines", machine),
     onSuccess: (machine) => {
@@ -68,8 +73,26 @@ export function AddMachine() {
         <Alert>
           <KeyIcon />
           <AlertTitle>The token of machine {added.name}, shown only this once</AlertTitle>
-          <AlertDescription>
-            <p>Put it in the agent's settings file, which only the agent's user may read:</p>
+          <AlertDescription className="flex min-w-0 flex-col gap-3">
+            <p>
+              Run this on the machine as root. It installs the agent, which connects to the panel at the address below.
+              It holds the token, so paste it only there.
+            </p>
+            <pre className="bg-muted p-2 font-mono break-all whitespace-pre-wrap text-foreground select-all">
+              {`curl -fsSL ${installScript} | sudo sh -s agent ${panel.trim() || "PANEL"} ${added.token}`}
+            </pre>
+            <Field>
+              <FieldLabel htmlFor="panel-address">The panel's address for that machine</FieldLabel>
+              <Input
+                id="panel-address"
+                autoComplete="off"
+                spellCheck={false}
+                value={panel}
+                onChange={(event) => setPanel(event.target.value)}
+              />
+              <FieldDescription>Such as http://10.0.0.1:8080 on a private network, where the panel listens.</FieldDescription>
+            </Field>
+            <p>Or put the token in the agent's settings file, which only the agent's user may read:</p>
             <pre className="overflow-x-auto bg-muted p-2 font-mono text-foreground select-all">token = "{added.token}"</pre>
           </AlertDescription>
         </Alert>

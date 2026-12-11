@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { UnsavedChanges } from "~/components/unsaved-changes";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
@@ -62,6 +62,21 @@ export function SettingsForm({ settings, onSaved }: { settings: Record<string, s
     onSettled: () =>
       Promise.all(["components", "instances", "notices"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   });
+  // The panel finds the newest JDK on jdk.java.net, and the form takes its address and SHA-256, for the admin to save.
+  const newest = useMutation({
+    mutationFn: () => request<{ version: string; "jdk-url": string; "jdk-sha256": string }>("GET", "/v1/settings/newest-jdk"),
+    onSuccess: (jdk) => {
+      setValues({ ...values, "jdk-url": jdk["jdk-url"], "jdk-sha256": jdk["jdk-sha256"] });
+      setProblems({ ...problems, "jdk-url": "", "jdk-sha256": "", form: "" });
+      const same = jdk["jdk-url"] === (settings["jdk-url"] ?? "");
+      toast.add({
+        type: "success",
+        title: same ? `OpenJDK ${jdk.version} is the newest` : `Filled in OpenJDK ${jdk.version}`,
+        description: same ? "The network has it already." : "Save the settings, then restart the Java servers.",
+      });
+    },
+    onError: (error) => toast.add({ type: "error", title: "Could not find the newest JDK", description: sentence(error) }),
+  });
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -114,6 +129,12 @@ export function SettingsForm({ settings, onSaved }: { settings: Record<string, s
             ))}
           </FieldGroup>
         </CardContent>
+        <CardFooter>
+          <Button type="button" variant="outline" disabled={newest.isPending} onClick={() => newest.mutate()}>
+            {newest.isPending && <Spinner data-icon="inline-start" />}
+            Fill in the newest JDK
+          </Button>
+        </CardFooter>
       </Card>
       {problems.form && <FieldError>{problems.form}</FieldError>}
       <div>

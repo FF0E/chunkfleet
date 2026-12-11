@@ -44,8 +44,8 @@ Then open http://127.0.0.1:8080 in your browser and log in with the admin token.
 
 For our network, continue with its [deploy guide](https://github.com/FF0E/chunkfleet-modules/blob/main/README.md#2-the-database) at its database step: it sets up MariaDB, then takes these steps for our servers. Any network takes the same steps on the panel's pages:
 
-1. **Settings:** the network's JDK, which every Java server runs, as the address of a `.tar.gz` from jdk.java.net with its SHA-256, and the game database's address.
-2. **Modules:** upload the modules' zips.
+1. **Settings:** the network's JDK, which every Java server runs, as the address of a `.tar.gz` from jdk.java.net with its SHA-256, which **Fill in the newest JDK** finds for you, and the game database's address.
+2. **Modules:** upload the modules' zips, or import each from its link, such as a zip on a GitHub release's page.
 3. **Components:** create one for each server, the proxy's first, since it makes the secret the other servers need. A server whose setting has no value, such as a database password, waits with a notice that names the setting until you save it on the component's page.
 
 Within a few minutes the agent fetches the JDK and the servers' downloads, checks each against its SHA-256, and starts the servers. The Instances page shows them running, each with its console.
@@ -54,7 +54,9 @@ To take a mode out of the network, close it on its component's page: it leaves t
 
 ## More machines
 
-On the Machines page, add the machine, such as `game-1`. The panel shows its token once. Then run the install script on the machine and choose 2, **Install an agent**. It downloads the agent and asks for the folder, as above, for the panel's address on the private network between the machines, such as `http://10.0.0.1:8080`, and for the token, which it does not show as you paste it; the token alone or the whole line works. The script writes the agent's settings file, which only root may read, starts the agent and shows the panel it connects to.
+On the Machines page, add the machine, such as `game-1`. The panel shows its token once, in a command that installs the agent. Check the panel's address in it, where the new machine reaches the panel, such as `http://10.0.0.1:8080` on the private network between the machines, then copy the command and run it on the machine. It asks nothing: it downloads the agent, writes its settings file, which only root may read, starts the agent and shows the panel it connects to. Run on a machine whose agent is installed already, as after the machine was added again, it upgrades the agent and gives it the new settings.
+
+The install script works without the command too: run it on the machine and choose 2, **Install an agent**. It asks for the folder, as above, for the panel's address, and for the token, which it does not show as you paste it; the token alone or the whole line works.
 
 The panel must listen on that network too. Choose its address there when you install the panel, or set `listen` in its bootstrap file to it, such as `10.0.0.1:8080`, and restart it with `sudo systemctl restart chunkfleet`. Then use that address in place of 127.0.0.1 for your tunnel, and as `panel` in the settings file of the agent on the panel's machine, and restart that agent with `sudo systemctl restart chunkfleet-agent`. The agents' requests carry the network's secrets over plain HTTP, so the panel warns about an agent that reaches it from a public address, unless TLS covers the way, such as nginx in front of the panel with `proxy_set_header X-Forwarded-Proto $scheme;`.
 
@@ -78,7 +80,7 @@ To replace a lost admin token, run `sudo chunkfleet reset-admin-token -config /v
 
 - **Chunkfleet:** run the install script again on each machine. On the panel's machine, 1 upgrades the panel and its agent together, and elsewhere 2 upgrades the agent. It downloads the latest release, keeps the folder and the settings, restarts the programs and shows the versions before and after. The servers keep running, and the new agent takes them over.
 - **A module:** upload its new version on the Modules page, choose it on the component's page, and restart the component's servers on the Instances page, which marks the servers that a restart would change.
-- **The JDK:** set the new one on the Settings page, then restart the Java servers.
+- **The JDK:** on the Settings page, **Fill in the newest JDK** and save, then restart the Java servers.
 
 ## Uninstall
 
