@@ -133,7 +133,7 @@ Control data goes from each instance through its agent to the panel. Game data g
 
 ## 9. Modes on demand
 
-A component whose module is fresh runs on demand: the panel starts and deletes its instances as players come and go, up to its `instances`, 1 by default, with `ready` of them waiting for players, 0 by default.
+A component whose module is fresh runs on demand: the panel starts and deletes its instances as players come and go, up to its `instances`, 1 by default, with `ready` of them waiting for players, 1 by default, so its players need not wait while one starts. A `ready` of 0 holds no idle instance, and a player who picks the mode then waits for one.
 
 - Once a ready instance takes a player, the panel starts another, within the most.
 - While the mode may start another instance and none takes players, its state in the views is `open`. A player who picks it waits in Velocity, which posts a `demand` event every 5 s while players wait, and the panel starts an instance for them. A demand counts for 15 s, and only when it came after the mode last had a spare, so a late report never starts a second instance.

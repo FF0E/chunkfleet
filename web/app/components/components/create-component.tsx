@@ -67,7 +67,7 @@ export function CreateComponent() {
       <CardHeader>
         <CardTitle>Create a component</CardTitle>
         <CardDescription>
-          Its instance starts at once, unless it runs on demand and starts its instances as players need them.
+          Its instance starts at once. One on demand starts one instance to wait for players, and more as players need them.
           Settings such as database passwords are on the component's own page. A proxy takes its port from its bind
           setting.
         </CardDescription>

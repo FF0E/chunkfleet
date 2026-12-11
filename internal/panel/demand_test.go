@@ -103,7 +103,7 @@ func TestOnDemand(t *testing.T) {
 	// With none ready, nothing runs, yet the mode is open: a player who picks
 	// it waits, and Velocity's demand starts an instance on the machine with
 	// the most free memory.
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "arena", "module": "arena", "version": "1.0.0", "instances": 2}, nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "arena", "module": "arena", "version": "1.0.0", "instances": 2, "ready": 0}, nil)
 	time.Sleep(100 * time.Millisecond)
 	p.waitInstances("velocity-1@main")
 	state(protocol.MenuOpen)

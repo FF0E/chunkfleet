@@ -716,6 +716,11 @@ func (s *Server) newComponent(ctx context.Context, name, moduleName string, ch c
 		if mod, err = ch.apply(ctx, tx, &c); err != nil {
 			return err
 		}
+		// A component on demand keeps one instance ready unless it says
+		// otherwise, so its players need not wait while one starts.
+		if ch.Ready == nil && !mod.Kept && c.Instances > 0 {
+			c.Ready = 1
+		}
 		machines, _ := json.Marshal(c.Machines)
 		settings, _ := json.Marshal(c.Settings)
 		_, err = tx.ExecContext(ctx, `INSERT INTO components (name, module, version, memory, cpu_weight, allowed_machines, instance_count, ready, port, settings, closed, next_number)

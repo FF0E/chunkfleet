@@ -109,12 +109,15 @@ func TestCloseAndRemove(t *testing.T) {
 		t.Errorf("removed: menu %v, registry %v", menu, reg)
 	}
 
-	// Made again, its instances number on from where they were, and with
-	// none it goes at once.
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "arena", "module": "arena", "version": "1.0.0", "ready": 1}, nil)
+	// Made again, with one instance ready by default, its instances number
+	// on from where they were; and with none it goes at once.
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "arena", "module": "arena", "version": "1.0.0"}, &c)
+	if c.Ready != 1 {
+		t.Errorf("a mode on demand is made with %d ready, want 1", c.Ready)
+	}
 	p.waitInstances("arena-5@main lobby-1@main velocity-1@main")
 	p.must(200, "PATCH", "/v1/components/arena", p.admin, map[string]any{"ready": 0}, nil)
-	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "spare", "module": "arena", "version": "1.0.0"}, nil)
+	p.must(201, "POST", "/v1/components", p.admin, map[string]any{"name": "spare", "module": "arena", "version": "1.0.0", "ready": 0}, nil)
 	p.must(204, "DELETE", "/v1/components/spare", p.admin, nil, nil)
 	p.must(404, "GET", "/v1/components/spare", p.admin, nil, nil)
 	p.must(404, "DELETE", "/v1/components/spare", p.admin, nil, nil)
