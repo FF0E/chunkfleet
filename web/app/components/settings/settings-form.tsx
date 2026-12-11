@@ -54,7 +54,7 @@ export function SettingsForm({ settings, onSaved }: { settings: Record<string, s
     mutationFn: (change: Record<string, string>) => request("PATCH", "/v1/settings", change),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
-      toast.add({ type: "success", title: "Saved", description: "A restart of each server applies the change." });
+      toast.add({ type: "success", title: "Saved", description: "Running servers take it at their next restart, and any that waited for it start now." });
       onSaved();
     },
     onError: (error) => setProblems({ form: sentence(error) }),

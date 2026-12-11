@@ -27,6 +27,9 @@ func main() {
 		fmt.Println("chunkfleet-agent", version)
 		return
 	}
+	if version != "dev" {
+		agent.Version = version
+	}
 	cfg, err := agent.LoadConfig(*config)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "chunkfleet-agent:", err)

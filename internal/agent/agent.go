@@ -44,10 +44,12 @@ const (
 // name, so the agent checks it too.
 var nameRe = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
-// version is the agent's build: the git commit Go stamps into it, with
-// "+dirty" for changes not yet committed. Go leaves the module version at
-// "(devel)", since the module sits in a folder of the repository.
-var version = func() string {
+// Version is the agent's build, as its reports show it on the Machines
+// page: the release, which the program sets for a release build, or else the
+// git commit Go stamps into it, with "+dirty" for changes not yet committed.
+// Go leaves the module version at "(devel)", since the module sits in a
+// folder of the repository.
+var Version = func() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "unknown"
@@ -514,7 +516,7 @@ func (a *Agent) snapshot(usage map[string]sample) protocol.Report {
 	}
 	host, _ := os.Hostname()
 	facts := protocol.Facts{Hostname: host, OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(),
-		Memory: totalMemory(), Addresses: addresses(), Version: version, Mode: a.mode()}
+		Memory: totalMemory(), Addresses: addresses(), Version: Version, Mode: a.mode()}
 	return protocol.Report{Facts: facts, Instances: list, Metrics: machineMetrics(a.cfg.Data)}
 }
 

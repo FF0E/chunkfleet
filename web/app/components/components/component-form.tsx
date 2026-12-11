@@ -55,7 +55,7 @@ function check(values: Values, onDemand: boolean) {
 
 // applies says when a saved change reaches the instances.
 function applies(change: Change, fields: SettingField[]) {
-  const restart = "A restart of its instances applies the change.";
+  const restart = "Its running instances take it at their next restart, and any that waited for it start now.";
   if (change.version !== undefined || change.memory !== undefined) return restart;
   if (!change.settings) return undefined;
   const live = Object.keys(change.settings).every((name) => {
