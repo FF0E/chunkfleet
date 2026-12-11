@@ -1,11 +1,14 @@
+import { ProhibitIcon, TrashIcon } from "@phosphor-icons/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
 import type { Route } from "./+types/component";
+import { CloseOrRemove } from "~/components/components/close-or-remove";
 import { ComponentForm } from "~/components/components/component-form";
 import { PageDescription, PageHeader, PageTitle } from "~/components/page";
 import { RouteError } from "~/components/route-error";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { componentQuery, load, queryClient } from "~/lib/queries";
 
 export function clientLoader({ params }: Route.ClientLoaderArgs) {
@@ -30,7 +33,29 @@ export default function ComponentPage({ params }: Route.ComponentProps) {
           those a restart would change. The module's other settings reach a running server's base at once.
         </PageDescription>
       </PageHeader>
-      <ComponentForm key={saves} component={component} onSaved={() => setSaves((n) => n + 1)} />
+      {component.removed ? (
+        <Alert>
+          <TrashIcon />
+          <AlertTitle>On its way out</AlertTitle>
+          <AlertDescription>
+            Its servers stop, their players going to the lobby first, and the component goes once they are gone.
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <>
+          {component.closed && (
+            <Alert>
+              <ProhibitIcon />
+              <AlertTitle>Closed</AlertTitle>
+              <AlertDescription>
+                The mode is out of the lobby's menu and takes no new players. Its servers stop as their rounds end.
+              </AlertDescription>
+            </Alert>
+          )}
+          <ComponentForm key={saves} component={component} onSaved={() => setSaves((n) => n + 1)} />
+          <CloseOrRemove component={component} />
+        </>
+      )}
     </>
   );
 }

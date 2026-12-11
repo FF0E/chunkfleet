@@ -273,11 +273,12 @@ func (s *Server) views(ctx context.Context, machine string) (protocol.Views, err
 		onDemand   bool              // its module is fresh
 		most       int               // its instance count: on demand, the most at once
 		settings   map[string]string // the menu entry's, from its own values or else its module's defaults
+		hidden     bool              // closed or removed, so out of both views: no player is sent to it
 	}
 	comps, err := rowsOf(ctx, tx, func(rows *sql.Rows, c *comp) error {
 		var settings, manifest string
 		var kept bool
-		if err := rows.Scan(&c.name, &c.role, &kept, &c.most, &settings, &manifest); err != nil {
+		if err := rows.Scan(&c.name, &c.role, &kept, &c.most, &settings, &manifest, &c.hidden); err != nil {
 			return err
 		}
 		c.onDemand = !kept
@@ -297,7 +298,7 @@ func (s *Server) views(ctx context.Context, machine string) (protocol.Views, err
 			c.settings[name] = settingOf(own, mod, name)
 		}
 		return nil
-	}, `SELECT c.name, b.role, b.kept, c.instance_count, c.settings, b.manifest FROM components c
+	}, `SELECT c.name, b.role, b.kept, c.instance_count, c.settings, b.manifest, c.closed = 1 OR c.removed = 1 FROM components c
 		JOIN modules b ON b.name = c.module AND b.version = c.version ORDER BY c.name`)
 	if err != nil {
 		return v, err
@@ -366,7 +367,9 @@ func (s *Server) views(ctx context.Context, machine string) (protocol.Views, err
 	if registry {
 		v.Registry = &protocol.Registry{Components: []protocol.RegistryComponent{}}
 		for _, c := range comps {
-			if !takesPlayers(c.role) {
+			// Velocity drops a server that leaves the view, but its players
+			// stay there until they leave or it ends.
+			if !takesPlayers(c.role) || c.hidden {
 				continue
 			}
 			rc := protocol.RegistryComponent{Name: c.name, Role: c.role, State: shownOf[c.name].state, Instances: []protocol.RegistryInstance{}}
@@ -382,7 +385,7 @@ func (s *Server) views(ctx context.Context, machine string) (protocol.Views, err
 	if menu {
 		v.Menu = &protocol.Menu{Modes: []protocol.MenuMode{}}
 		for _, c := range comps {
-			if c.role != "mode" {
+			if c.role != "mode" || c.hidden {
 				continue
 			}
 			m := protocol.MenuMode{Name: c.name, Label: cmp.Or(c.settings[menuLabel], c.name), Icon: c.settings[menuIcon],

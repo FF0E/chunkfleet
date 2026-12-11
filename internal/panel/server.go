@@ -116,6 +116,7 @@ func New(db *sql.DB, files string, log *slog.Logger) *Server {
 	m.HandleFunc("POST /v1/components", s.admin(s.addComponent))
 	m.HandleFunc("GET /v1/components/{name}", s.admin(s.getComponent))
 	m.HandleFunc("PATCH /v1/components/{name}", s.admin(s.changeComponent))
+	m.HandleFunc("DELETE /v1/components/{name}", s.admin(s.deleteComponent))
 	m.HandleFunc("GET /v1/notices", s.admin(s.listNotices))
 	m.HandleFunc("GET /v1/instances", s.admin(s.listInstances))
 	m.HandleFunc("POST /v1/instances/{name}/start", s.admin(s.actOn(startAction)))

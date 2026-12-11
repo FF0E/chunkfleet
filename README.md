@@ -50,6 +50,8 @@ For our network, continue with its [deploy guide](https://github.com/FF0E/chunkf
 
 Within a few minutes the agent fetches the JDK and the servers' downloads, checks each against its SHA-256, and starts the servers. The Instances page shows them running, each with its console.
 
+To take a mode out of the network, close it on its component's page: it leaves the lobby's menu at once and takes no new players, its running rounds finish, and its other servers stop. Open brings it back. Remove then deletes the component, and stops any server it still runs, its players going to the lobby first; the module stays on the Modules page, to be used again.
+
 ## More machines
 
 On the Machines page, add the machine, such as `game-1`. The panel shows its token once. Then run the install script on the machine and choose 2, **Install an agent**. It downloads the agent and asks for the folder, as above, for the panel's address on the private network between the machines, such as `http://10.0.0.1:8080`, and for the token, which it does not show as you paste it; the token alone or the whole line works. The script writes the agent's settings file, which only root may read, starts the agent and shows the panel it connects to.

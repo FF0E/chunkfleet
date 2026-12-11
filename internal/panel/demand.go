@@ -140,10 +140,12 @@ func (s *Server) planOnDemand(ctx context.Context, q querier) (plan, error) {
 	type comp struct {
 		name        string
 		ready, most int
+		closed      bool
 	}
-	comps, err := rowsOf(ctx, q, func(rows *sql.Rows, c *comp) error { return rows.Scan(&c.name, &c.ready, &c.most) },
-		`SELECT c.name, c.ready, c.instance_count FROM components c JOIN modules b ON b.name = c.module AND b.version = c.version
-		WHERE b.kept = 0 ORDER BY c.name`)
+	// A removed component's instances are all deleted already, and it starts none.
+	comps, err := rowsOf(ctx, q, func(rows *sql.Rows, c *comp) error { return rows.Scan(&c.name, &c.ready, &c.most, &c.closed) },
+		`SELECT c.name, c.ready, c.instance_count, c.closed FROM components c JOIN modules b ON b.name = c.module AND b.version = c.version
+		WHERE b.kept = 0 AND c.removed = 0 ORDER BY c.name`)
 	if err != nil || len(comps) == 0 {
 		return plan{}, err
 	}
@@ -181,6 +183,9 @@ func (s *Server) planOnDemand(ctx context.Context, q querier) (plan, error) {
 			case st.Base != nil && st.Base.Phase == donePhase:
 				p.gone = append(p.gone, goner{i.name, i.machine, "its round is done"})
 				live--
+			case c.closed && !roundRuns(st):
+				p.gone = append(p.gone, goner{i.name, i.machine, "its mode is closed, and no round runs there"})
+				live--
 			case st.State != protocol.Running || st.Base == nil || !st.Base.Ready:
 				spares++
 			case st.Base.Joinable && st.Base.Players == 0 && !st.Base.NotResponding:
@@ -205,6 +210,9 @@ func (s *Server) planOnDemand(ctx context.Context, q querier) (plan, error) {
 		if d := s.demand[c.name]; d.players > 0 && now.Sub(d.at) < demandShown && d.at.After(s.spareSeen[c.name]) {
 			wanted = max(wanted, 1)
 		}
+		if c.closed {
+			wanted = 0
+		}
 		if spares > 0 {
 			s.spareSeen[c.name] = now
 		}
@@ -218,6 +226,14 @@ func (s *Server) planOnDemand(ctx context.Context, q querier) (plan, error) {
 	}
 	s.idle = idle
 	return p, nil
+}
+
+// roundRuns reports whether a round runs on an instance: it has players and
+// takes no new ones, which a mode's base reports once its round starts. A
+// closed mode keeps only these, and its players in a waiting room go to the
+// lobby.
+func roundRuns(st protocol.InstanceStatus) bool {
+	return st.State == protocol.Running && st.Base != nil && st.Base.Ready && !st.Base.Joinable && st.Base.Players > 0
 }
 
 // reportedLocked returns an instance's state in its machine's last report,

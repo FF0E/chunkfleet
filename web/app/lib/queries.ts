@@ -29,9 +29,12 @@ export const modulesQuery = queryOptions({
   queryFn: () => request<Module[]>("GET", "/v1/modules"),
 });
 
+// While a component is on its way out, the list asks again every 2 s, so it
+// drops the component once its servers are gone.
 export const componentsQuery = queryOptions({
   queryKey: ["components"],
   queryFn: () => request<Component[]>("GET", "/v1/components"),
+  refetchInterval: (query) => (query.state.data?.some((c) => c.removed) ? 2_000 : false),
 });
 
 // A component's key starts with the list's, so invalidating the list

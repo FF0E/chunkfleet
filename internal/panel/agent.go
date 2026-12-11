@@ -282,6 +282,12 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request, machine string) 
 					forgotten = append(forgotten, name)
 				}
 			}
+			// The last instance of a removed component takes it along.
+			if len(forgotten) > 0 {
+				if err := forgetRemoved(r.Context(), tx); err != nil {
+					return err
+				}
+			}
 			for _, name := range unpacked {
 				res, err := tx.ExecContext(r.Context(), `UPDATE instances SET archive = '', gen = gen + 1 WHERE name = ? AND machine = ? AND archive = ?`,
 					name, machine, pending[name])

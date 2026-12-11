@@ -65,7 +65,7 @@ How Chunkfleet works: the panel, its agents and the servers they run. The [panel
 |---|---|---|
 | machines | a machine and its agent | name, token hash, port range, "takes new instances", the facts its agent last reported |
 | modules | one imported module version | name, version, role, platform, kept or fresh, downloads, start line, settings with defaults, files by SHA-256 |
-| components | the admin's use of a module | name, module version, memory, CPU weight, allowed machines, instance count, how many stay ready, setting values |
+| components | the admin's use of a module | name, module version, memory, CPU weight, allowed machines, instance count, how many stay ready, setting values, closed, removed |
 | instances | one instance | name, component, machine, port, desired state (running, stopped or deleted), restart counter, `gen` |
 | global settings | a value the whole network shares | the network's JDK, the game database's address, the admin token's hash |
 
@@ -88,7 +88,7 @@ Each instance talks only to the agent on its machine, over HTTP on 127.0.0.1, in
 
 ### 5.3 The registry, Velocity and the lobby
 
-The panel makes two views from what should run, what runs and the machines' addresses: the registry view, with every component that takes players and its running instances' addresses, for Velocity, and the menu view, with each mode's label, icon, state and players, for the lobby. Agents keep the views on disk, so Velocity has its view before it opens its port, also during a panel outage. The panel decides what runs; Velocity decides where each player goes.
+The panel makes two views from what should run, what runs and the machines' addresses: the registry view, with every component that takes players and its running instances' addresses, for Velocity, and the menu view, with each mode's label, icon, state and players, for the lobby. A closed or removed component is in neither ([closing and removing](#9-modes-on-demand)). Agents keep the views on disk, so Velocity has its view before it opens its port, also during a panel outage. The panel decides what runs; Velocity decides where each player goes.
 
 **Addresses.** The panel picks one address for each machine, where Velocity dials its servers that take players: 127.0.0.1 on Velocity's own machine; else the fixed address the proxy's setting `backend-addresses` gives it; else the first address its agent reported inside the proxy's setting `backend-network`; else none, and its servers stay out of the views, with a notice. Those servers listen only on that address, or on every interface when it is a host name, so only Velocity reaches them. Their ports come from the machine's range, 30066 to 30999 by default, and need only be unique there.
 
@@ -139,6 +139,8 @@ A component whose module is fresh runs on demand: the panel starts and deletes i
 - While the mode may start another instance and none takes players, its state in the views is `open`. A player who picks it waits in Velocity, which posts a `demand` event every 5 s while players wait, and the panel starts an instance for them. A demand counts for 15 s, and only when it came after the mode last had a spare, so a late report never starts a second instance.
 - Once the mode runs its most and none takes players, its state is `full`.
 - An instance whose base reports the phase `done`, or that crashed, is deleted, and one beyond the ready count that has had no players for a minute too.
+
+**Closing and removing.** A closed mode is out of the registry and menu views, so the lobby's menu drops it and Velocity sends no one there, while players on its instances stay until they leave or the instance ends. On demand, it keeps only the instances where a round runs, those with players that take no new ones, until their round is done, and deletes the rest, moving any waiting players to the lobby; a kept mode's instances keep running. Opening it brings it back. A removed component's instances are deleted at once, their players moved to the lobby first, and the component goes once its agents report them gone. Its instances' numbers carry on should a component of the same name come back.
 
 **Placement.** Every new instance, kept or on demand, goes to the allowed machine with the most free memory, by its agent's last report and the instances placed since, so several made at once spread out.
 

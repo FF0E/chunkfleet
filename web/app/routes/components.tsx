@@ -14,6 +14,7 @@ import {
 } from "~/components/data-table";
 import { PageDescription, PageHeader, PageTitle } from "~/components/page";
 import { RouteError } from "~/components/route-error";
+import { Badge } from "~/components/ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { TableRow } from "~/components/ui/table";
 import { mb } from "~/lib/format";
@@ -64,9 +65,16 @@ export default function Components() {
             {components.map((component) => (
               <DataTableRow key={component.name}>
                 <DataTableCell className="@max-3xl:text-sm">
-                  <Link to={`/components/${component.name}`} className="font-medium underline-offset-4 hover:underline">
-                    {component.name}
-                  </Link>
+                  <span className="flex items-center gap-2">
+                    <Link to={`/components/${component.name}`} className="font-medium underline-offset-4 hover:underline">
+                      {component.name}
+                    </Link>
+                    {component.removed ? (
+                      <Badge variant="destructive">removing</Badge>
+                    ) : (
+                      component.closed && <Badge variant="secondary">closed</Badge>
+                    )}
+                  </span>
                 </DataTableCell>
                 <DataTableCell label="Module">
                   {component.module} {component.version}

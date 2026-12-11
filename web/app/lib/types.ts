@@ -36,6 +36,8 @@ export type Component = {
   ready: number;
   port: number;
   settings: Record<string, string>;
+  closed: boolean; // a mode out of the lobby's menu, which takes no new players
+  removed: boolean; // on its way out, gone once its servers are
 };
 
 export type SettingField = {
@@ -49,7 +51,7 @@ export type SettingField = {
   inherited: string;
 };
 
-export type ComponentDetail = Component & { on_demand: boolean; versions: string[]; fields: SettingField[] };
+export type ComponentDetail = Component & { role: string; on_demand: boolean; versions: string[]; fields: SettingField[] };
 
 export type Crash = { time: string; exit: string; count: number; log: string[] | null };
 

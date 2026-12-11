@@ -241,6 +241,9 @@ func (s *Server) removeMachine(ctx context.Context, name string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM instances WHERE machine = ?`, name); err != nil {
 			return err
 		}
+		if err := forgetRemoved(ctx, tx); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM machines WHERE name = ?`, name); err != nil {
 			return err
 		}
@@ -424,7 +427,14 @@ type component struct {
 	// Settings are the component's own values, which win over the
 	// module's defaults. Answers show secret ones masked.
 	Settings map[string]string `json:"settings"`
-	next     int               // the number of its next instance
+	// Closed is a mode out of the lobby's menu and Velocity's view, which
+	// takes no new players: on demand, only its instances whose round runs
+	// stay, until the round ends.
+	Closed bool `json:"closed"`
+	// Removed is a component on its way out, which goes once its agents
+	// report its instances gone.
+	Removed bool `json:"removed"`
+	next    int  // the number of its next instance
 }
 
 // componentChange holds what the admin may change on a component. A field
@@ -440,6 +450,7 @@ type componentChange struct {
 	Ready     *int               `json:"ready"`
 	Port      *int               `json:"port"`
 	Settings  *map[string]string `json:"settings"`
+	Closed    *bool              `json:"closed"`
 }
 
 // apply checks the change and makes it on c, and returns the module
@@ -466,6 +477,9 @@ func (ch componentChange) apply(ctx context.Context, tx *sql.Tx, c *component) (
 	}
 	if ch.Port != nil {
 		c.Port = *ch.Port
+	}
+	if ch.Closed != nil {
+		c.Closed = *ch.Closed
 	}
 	settings := maps.Clone(c.Settings)
 	if settings == nil {
@@ -526,6 +540,9 @@ func (ch componentChange) apply(ctx context.Context, tx *sql.Tx, c *component) (
 	}
 	if mod.Kept && c.Ready != 0 {
 		return mod, errorf(http.StatusBadRequest, "ready is for a component on demand, whose module is fresh (kept = false); this one runs all its instances")
+	}
+	if c.Closed && mod.Role != "mode" {
+		return mod, errorf(http.StatusBadRequest, "only a mode closes, since players land in a lobby and come through the proxy; a %s can be removed", mod.Role)
 	}
 	if mod.Role == "proxy" {
 		// One proxy, so the network has one forwarding secret.
@@ -636,7 +653,12 @@ func (s *Server) newComponent(ctx context.Context, name, moduleName string, ch c
 			return err
 		}
 		if n > 0 {
-			return errorf(http.StatusConflict, "component %s exists", name)
+			return errorf(http.StatusConflict, "component %s exists, or is on its way out until its instances are gone", name)
+		}
+		next := 1
+		err = tx.QueryRowContext(ctx, `SELECT next_number FROM removed_components WHERE name = ?`, name).Scan(&next)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
 		}
 		// The module's memory is the default.
 		if mod, err = loadModule(ctx, tx, moduleName, *ch.Version); err != nil {
@@ -646,14 +668,14 @@ func (s *Server) newComponent(ctx context.Context, name, moduleName string, ch c
 		if err != nil {
 			return err
 		}
-		c = component{Name: name, Module: moduleName, Memory: mod.Memory, CPUWeight: 100, Instances: 1, next: 1}
+		c = component{Name: name, Module: moduleName, Memory: mod.Memory, CPUWeight: 100, Instances: 1, next: next}
 		if mod, err = ch.apply(ctx, tx, &c); err != nil {
 			return err
 		}
 		machines, _ := json.Marshal(c.Machines)
 		settings, _ := json.Marshal(c.Settings)
-		_, err = tx.ExecContext(ctx, `INSERT INTO components (name, module, version, memory, cpu_weight, allowed_machines, instance_count, ready, port, settings, next_number)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.Name, c.Module, c.Version, c.Memory, c.CPUWeight, string(machines), c.Instances, c.Ready, c.Port, string(settings), c.next)
+		_, err = tx.ExecContext(ctx, `INSERT INTO components (name, module, version, memory, cpu_weight, allowed_machines, instance_count, ready, port, settings, closed, next_number)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.Name, c.Module, c.Version, c.Memory, c.CPUWeight, string(machines), c.Instances, c.Ready, c.Port, string(settings), c.Closed, c.next)
 		if err != nil {
 			return err
 		}
@@ -687,6 +709,9 @@ func (s *Server) updateComponent(ctx context.Context, name string, ch componentC
 		if c, err = loadComponent(ctx, tx, name); err != nil {
 			return err
 		}
+		if c.Removed {
+			return errorf(http.StatusConflict, "component %s is on its way out, until its instances are gone", name)
+		}
 		old := c
 		before, err := proxySecret(ctx, tx)
 		if err != nil {
@@ -697,8 +722,8 @@ func (s *Server) updateComponent(ctx context.Context, name string, ch componentC
 		}
 		machines, _ := json.Marshal(c.Machines)
 		settings, _ := json.Marshal(c.Settings)
-		_, err = tx.ExecContext(ctx, `UPDATE components SET version = ?, memory = ?, cpu_weight = ?, allowed_machines = ?, instance_count = ?, ready = ?, port = ?, settings = ?
-			WHERE name = ?`, c.Version, c.Memory, c.CPUWeight, string(machines), c.Instances, c.Ready, c.Port, string(settings), c.Name)
+		_, err = tx.ExecContext(ctx, `UPDATE components SET version = ?, memory = ?, cpu_weight = ?, allowed_machines = ?, instance_count = ?, ready = ?, port = ?, settings = ?, closed = ?
+			WHERE name = ?`, c.Version, c.Memory, c.CPUWeight, string(machines), c.Instances, c.Ready, c.Port, string(settings), c.Closed, c.Name)
 		if err != nil {
 			return err
 		}
@@ -749,8 +774,8 @@ func (s *Server) updateComponent(ctx context.Context, name string, ch componentC
 func loadComponent(ctx context.Context, q querier, name string) (component, error) {
 	var c component
 	var machines, settings string
-	err := q.QueryRowContext(ctx, `SELECT name, module, version, memory, cpu_weight, allowed_machines, instance_count, ready, port, settings, next_number
-		FROM components WHERE name = ?`, name).Scan(&c.Name, &c.Module, &c.Version, &c.Memory, &c.CPUWeight, &machines, &c.Instances, &c.Ready, &c.Port, &settings, &c.next)
+	err := q.QueryRowContext(ctx, `SELECT name, module, version, memory, cpu_weight, allowed_machines, instance_count, ready, port, settings, closed, removed, next_number
+		FROM components WHERE name = ?`, name).Scan(&c.Name, &c.Module, &c.Version, &c.Memory, &c.CPUWeight, &machines, &c.Instances, &c.Ready, &c.Port, &settings, &c.Closed, &c.Removed, &c.next)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, errorf(http.StatusNotFound, "no component %q", name)
 	} else if err != nil {
@@ -760,6 +785,93 @@ func loadComponent(ctx context.Context, q querier, name string) (component, erro
 		return c, err
 	}
 	return c, json.Unmarshal([]byte(settings), &c.Settings)
+}
+
+// deleteComponent answers 204 when the component is gone, and 202 with it
+// while its instances go.
+func (s *Server) deleteComponent(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	gone, err := s.removeComponent(r.Context(), name)
+	if err != nil {
+		s.answer(w, err)
+		return
+	}
+	var d componentDetail
+	if !gone {
+		d, err = s.componentDetail(r.Context(), name)
+		var he *httpError
+		if errors.As(err, &he) && he.status == http.StatusNotFound {
+			gone = true // its last instance went meanwhile
+		} else if err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
+	if gone {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, d)
+}
+
+// removeComponent removes a component: its instances go, their players to
+// the lobby first, and the component itself once its agents report them gone.
+// A kept instance's folder stays on its machine, as with any deleted
+// instance, and the module stays. It reports whether the component is gone
+// already, as one without instances is.
+func (s *Server) removeComponent(ctx context.Context, name string) (gone bool, err error) {
+	err = s.change(ctx, func(tx *sql.Tx, touch func(string)) error {
+		if _, err := loadComponent(ctx, tx, name); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE components SET removed = 1 WHERE name = ?`, name); err != nil {
+			return err
+		}
+		live, err := liveInstances(ctx, tx, name)
+		if err != nil {
+			return err
+		}
+		for _, i := range live {
+			if _, err := tx.ExecContext(ctx, `UPDATE instances SET desired = ?, move_to = '', gen = gen + 1 WHERE name = ?`, protocol.Deleted, i.name); err != nil {
+				return err
+			}
+			touch(i.machine)
+		}
+		if err := forgetRemoved(ctx, tx); err != nil {
+			return err
+		}
+		n, err := count(ctx, tx, `SELECT COUNT(*) FROM components WHERE name = ?`, name)
+		gone = n == 0
+		return err
+	})
+	if err == nil {
+		s.log.Info("component removed", "component", name, "gone", gone)
+	}
+	return gone, err
+}
+
+// forgetRemoved deletes the removed components whose instances are all
+// gone, and keeps the number each would have given its next instance, for a
+// component made again under its name.
+func forgetRemoved(ctx context.Context, tx *sql.Tx) error {
+	type done struct {
+		name string
+		next int
+	}
+	list, err := rowsOf(ctx, tx, func(rows *sql.Rows, d *done) error { return rows.Scan(&d.name, &d.next) },
+		`SELECT name, next_number FROM components c WHERE removed = 1 AND NOT EXISTS (SELECT 1 FROM instances i WHERE i.component = c.name)`)
+	if err != nil {
+		return err
+	}
+	for _, d := range list {
+		if _, err := tx.ExecContext(ctx, `REPLACE INTO removed_components (name, next_number) VALUES (?, ?)`, d.name, d.next); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM components WHERE name = ?`, d.name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Server) listComponents(w http.ResponseWriter, r *http.Request) {
@@ -797,6 +909,7 @@ func (s *Server) components(ctx context.Context) ([]component, error) {
 // setting.
 type componentDetail struct {
 	component                // with secrets masked
+	Role      string         `json:"role"`      // its module's role; only a mode closes
 	OnDemand  bool           `json:"on_demand"` // its module is fresh, so its page sets how many instances are ready and the most
 	Versions  []string       `json:"versions"`  // of its module
 	Fields    []settingField `json:"fields"`
@@ -865,7 +978,7 @@ func (s *Server) componentDetail(ctx context.Context, name string) (componentDet
 		}
 		fields = append(fields, f)
 	}
-	return componentDetail{c, !mod.Kept, versions, fields}, nil
+	return componentDetail{c, mod.Role, !mod.Kept, versions, fields}, nil
 }
 
 type instanceRef struct {
