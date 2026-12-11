@@ -2,6 +2,7 @@ package panel
 
 import (
 	"archive/zip"
+	"bufio"
 	"cmp"
 	"context"
 	"database/sql"
@@ -317,7 +318,29 @@ type moduleView struct {
 }
 
 func (s *Server) addModule(w http.ResponseWriter, r *http.Request) {
-	mod, added, err := s.importModule(r.Context(), http.MaxBytesReader(w, r.Body, maxFile))
+	in := bufio.NewReader(http.MaxBytesReader(w, r.Body, maxFile))
+	var zipped io.Reader = in
+	// A zip starts with PK, so a body that starts as a JSON object names the
+	// zip's link instead, such as a GitHub release's.
+	if first, _ := in.Peek(1); len(first) == 1 && first[0] == '{' {
+		var link struct {
+			URL string `json:"url"`
+		}
+		dec := json.NewDecoder(in)
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&link); err != nil {
+			writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
+			return
+		}
+		body, err := fetchModule(r.Context(), strings.TrimSpace(link.URL))
+		if err != nil {
+			s.answer(w, err)
+			return
+		}
+		defer body.Close()
+		zipped = http.MaxBytesReader(nil, body, maxFile)
+	}
+	mod, added, err := s.importModule(r.Context(), zipped)
 	if err != nil {
 		s.answer(w, err)
 		return
@@ -327,6 +350,27 @@ func (s *Server) addModule(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, mod)
+}
+
+// fetchModule downloads a module zip from its link, following redirects, as
+// a GitHub release's links take.
+func fetchModule(ctx context.Context, link string) (io.ReadCloser, error) {
+	if err := checkURL(link); err != nil {
+		return nil, errorf(http.StatusBadRequest, "url %v", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
+	if err != nil {
+		return nil, errorf(http.StatusBadRequest, "url: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, errorf(http.StatusBadGateway, "downloading the zip: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, errorf(http.StatusBadGateway, "the link answered %s", resp.Status)
+	}
+	return resp.Body, nil
 }
 
 // importModule imports a module zip, as chunkfleet pack makes it: its

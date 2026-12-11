@@ -2,6 +2,7 @@ import { PackageIcon } from "@phosphor-icons/react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 
 import type { Route } from "./+types/modules";
+import { ImportModule } from "~/components/modules/import-module";
 import { UploadModule } from "~/components/modules/upload-module";
 import {
   DataTable,
@@ -65,6 +66,7 @@ export default function Modules() {
         </DataTable>
       )}
       <UploadModule />
+      <ImportModule />
     </>
   );
 }

@@ -16,7 +16,7 @@ The panel answers the web app, scripts and the agents over HTTP under `/v1/`, wi
 | `GET /v1/settings` | Lists the global settings, with an empty value for each one not set |
 | `PATCH /v1/settings` | Sets the global settings given, such as `{"db-address":"127.0.0.1"}`; an empty value removes one |
 | `POST /v1/files` | Stores the request body, as it is, in the file store, and answers with its `sha256` and `size` |
-| `POST /v1/modules` | Imports a module zip, as `chunkfleet pack` makes it: 201 when new, 200 when the panel has the same version with the same content, 409 when that version holds other content |
+| `POST /v1/modules` | Imports a module zip, as `chunkfleet pack` makes it: 201 when new, 200 when the panel has the same version with the same content, 409 when that version holds other content. A JSON body `{"url":"..."}` in place of the zip has the panel download it from that link, following redirects, as a GitHub release's links take |
 | `GET /v1/modules` | Lists the module versions |
 | `POST /v1/components` | Creates a component (`name`, `module`, `version`, and optionally `memory`, `cpu_weight`, `machines`, `instances`, `ready`, `port`, `settings` and `closed`) with its instances. A name that a removed component had numbers its instances on from where that one stopped |
 | `GET /v1/components` | Lists the components, with secret settings masked, `closed` for a mode out of the lobby's menu and Velocity's view, and `removed` for one on its way out |
