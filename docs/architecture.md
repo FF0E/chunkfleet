@@ -63,7 +63,7 @@ How Chunkfleet works: the panel, its agents and the servers they run. The [panel
 
 | Table | One row is | Main fields |
 |---|---|---|
-| machines | a machine and its agent | name, token hash, port range, "takes new instances", the facts its agent last reported |
+| machines | a machine and its agent | name, token hash, port range, the facts its agent last reported |
 | modules | one imported module version | name, version, role, platform, kept or fresh, downloads, start line, settings with defaults, files by SHA-256 |
 | components | the admin's use of a module | name, module version, memory, CPU weight, allowed machines, instance count, how many stay ready, setting values, closed, removed |
 | instances | one instance | name, component, machine, port, desired state (running, stopped or deleted), restart counter, `gen` |

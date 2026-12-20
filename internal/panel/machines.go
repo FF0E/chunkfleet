@@ -18,7 +18,6 @@ type machineView struct {
 	Name     string          `json:"name"`
 	PortMin  int             `json:"port_min"`
 	PortMax  int             `json:"port_max"`
-	TakesNew bool            `json:"takes_new"`
 	Gen      int64           `json:"gen"`
 	Online   bool            `json:"online"`
 	LastSeen *time.Time      `json:"last_seen,omitempty"`
@@ -86,7 +85,7 @@ func (s *Server) newMachine(ctx context.Context, name string, portMin, portMax i
 	if err != nil {
 		return machineView{}, err
 	}
-	return machineView{Name: name, PortMin: portMin, PortMax: portMax, TakesNew: true, Gen: 1, Facts: json.RawMessage("{}"), Token: token}, nil
+	return machineView{Name: name, PortMin: portMin, PortMax: portMax, Gen: 1, Facts: json.RawMessage("{}"), Token: token}, nil
 }
 
 // AddMachine adds a machine with the default ports straight to the database
@@ -224,10 +223,10 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request) {
 func (s *Server) machines(ctx context.Context) ([]machineView, error) {
 	list, err := rowsOf(ctx, s.db, func(rows *sql.Rows, m *machineView) error {
 		var facts string
-		err := rows.Scan(&m.Name, &m.PortMin, &m.PortMax, &m.TakesNew, &m.Gen, &facts)
+		err := rows.Scan(&m.Name, &m.PortMin, &m.PortMax, &m.Gen, &facts)
 		m.Facts = json.RawMessage(facts)
 		return err
-	}, `SELECT name, port_min, port_max, takes_new, gen, facts FROM machines ORDER BY name`)
+	}, `SELECT name, port_min, port_max, gen, facts FROM machines ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}

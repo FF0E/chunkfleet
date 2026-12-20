@@ -86,19 +86,19 @@ func addInstance(ctx context.Context, tx *sql.Tx, touch func(string), c *compone
 	return nil
 }
 
-// pickMachine chooses where a new instance goes: of the allowed machines that
-// take new instances, the one with the most free memory, by free; a machine
-// missing from free, as one that is offline, comes after those in it, and of
-// those the one with the fewest instances first.
+// pickMachine chooses where a new instance goes: of the allowed machines, the
+// one with the most free memory, by free; a machine missing from free, as one
+// that is offline, comes after those in it, and of those the one with the
+// fewest instances first.
 func pickMachine(ctx context.Context, tx *sql.Tx, allowed []string, free map[string]int) (string, error) {
 	names, err := rowsOf(ctx, tx, scanOne[string], `SELECT m.name FROM machines m LEFT JOIN instances i ON i.machine = m.name AND i.desired <> ?
-		WHERE m.takes_new = 1 GROUP BY m.name ORDER BY COUNT(i.name), m.name`, protocol.Deleted)
+		GROUP BY m.name ORDER BY COUNT(i.name), m.name`, protocol.Deleted)
 	if err != nil {
 		return "", err
 	}
 	names = slices.DeleteFunc(names, func(name string) bool { return len(allowed) > 0 && !slices.Contains(allowed, name) })
 	if len(names) == 0 {
-		return "", errorf(http.StatusConflict, "no machine can take a new instance; add one, or allow one that takes new instances")
+		return "", errorf(http.StatusConflict, "there is no machine for a new instance; add one on the machines page")
 	}
 	memory := func(name string) int {
 		if f, ok := free[name]; ok {
