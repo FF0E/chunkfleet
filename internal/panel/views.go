@@ -182,21 +182,21 @@ func readdress(ctx context.Context, tx *sql.Tx, before addressing, touch func(st
 	if err != nil {
 		return err
 	}
-	machines, err := backendMachines(ctx, tx)
-	if err != nil {
-		return err
-	}
-	for _, m := range machines {
+	for m := range after.reported { // every machine
 		if before.listen(m) == after.listen(m) {
 			continue
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE instances SET gen = gen + 1 WHERE machine = ? AND desired <> ? AND component IN
+		res, err := tx.ExecContext(ctx, `UPDATE instances SET gen = gen + 1 WHERE machine = ? AND desired <> ? AND component IN
 			(SELECT c.name FROM components c JOIN modules ON modules.name = c.module AND modules.version = c.version WHERE modules.role IN ('lobby', 'mode'))`,
 			m, protocol.Deleted)
 		if err != nil {
 			return err
 		}
-		touch(m)
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n > 0 {
+			touch(m)
+		}
 	}
 	return nil
 }
@@ -258,14 +258,57 @@ func (s *Server) seenLocked(b backend) seen {
 	return seen{}
 }
 
+// built is the views as the panel last made them. They are the same for
+// every machine, and each machine gets those its servers read.
+type built struct {
+	registry                     *protocol.Registry
+	menu                         *protocol.Menu
+	registryVersion, menuVersion string
+	// The machines whose servers read each view: those that run the proxy,
+	// and those that run a lobby.
+	proxies, lobbies map[string]bool
+}
+
 // views returns the views the servers on a machine read: the registry view
 // where the proxy runs, the menu view where a lobby runs, and none for a
-// machine that runs neither.
+// machine that runs neither. The panel makes them once after each change,
+// for the watches of every machine.
 func (s *Server) views(ctx context.Context, machine string) (protocol.Views, error) {
+	s.mu.Lock()
+	gen, b := s.viewsGen, s.built
+	if s.builtGen != gen {
+		b = nil
+	}
+	s.mu.Unlock()
+	if b == nil {
+		var err error
+		if b, err = s.buildViews(ctx); err != nil {
+			return protocol.Views{}, err
+		}
+		// Read after gen, they hold every change up to it, so they serve
+		// until the next one.
+		s.mu.Lock()
+		if gen >= s.builtGen {
+			s.built, s.builtGen = b, gen
+		}
+		s.mu.Unlock()
+	}
 	var v protocol.Views
+	if b.proxies[machine] {
+		v.Registry, v.Version = b.registry, b.registryVersion
+	}
+	if b.lobbies[machine] {
+		v.Menu = b.menu
+		v.Version += b.menuVersion
+	}
+	return v, nil
+}
+
+// buildViews makes both views from the database and the agents' last reports.
+func (s *Server) buildViews(ctx context.Context) (*built, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return v, err
+		return nil, err
 	}
 	defer tx.Rollback()
 	type comp struct {
@@ -285,9 +328,14 @@ func (s *Server) views(ctx context.Context, machine string) (protocol.Views, err
 		if c.role != "mode" {
 			return nil
 		}
-		var own component
-		var mod protocol.Module
-		if err := json.Unmarshal([]byte(settings), &own.Settings); err != nil {
+		// Only the defaults of the manifest, which may list many files.
+		var own map[string]string
+		var mod struct {
+			Settings map[string]struct {
+				Default string `json:"default"`
+			} `json:"settings"`
+		}
+		if err := json.Unmarshal([]byte(settings), &own); err != nil {
 			return err
 		}
 		if err := json.Unmarshal([]byte(manifest), &mod); err != nil {
@@ -295,63 +343,76 @@ func (s *Server) views(ctx context.Context, machine string) (protocol.Views, err
 		}
 		c.settings = map[string]string{}
 		for _, name := range []string{menuLabel, menuIcon, menuOrder} {
-			c.settings[name] = settingOf(own, mod, name)
+			v, ok := own[name]
+			if !ok {
+				v = mod.Settings[name].Default
+			}
+			c.settings[name] = v
 		}
 		return nil
 	}, `SELECT c.name, modules.role, modules.kept, c.instance_count, c.settings, modules.manifest, c.closed = 1 OR c.removed = 1 FROM components c
 		JOIN modules ON modules.name = c.module AND modules.version = c.version ORDER BY c.name`)
 	if err != nil {
-		return v, err
+		return nil, err
 	}
 	insts, err := rowsOf(ctx, tx, func(rows *sql.Rows, b *backend) error {
 		return rows.Scan(&b.name, &b.component, &b.machine, &b.port, &b.desired)
 	}, `SELECT name, component, machine, port, desired FROM instances ORDER BY component, LENGTH(name), name`)
 	if err != nil {
-		return v, err
+		return nil, err
 	}
 	addr, err := loadAddressing(ctx, tx)
 	if err != nil {
-		return v, err
+		return nil, err
 	}
 	tx.Rollback()
 
+	b := &built{
+		registry: &protocol.Registry{Components: []protocol.RegistryComponent{}},
+		menu:     &protocol.Menu{Modes: []protocol.MenuMode{}},
+		proxies:  map[string]bool{},
+		lobbies:  map[string]bool{},
+	}
 	roles := map[string]string{}
 	for _, c := range comps {
 		roles[c.name] = c.role
 	}
-	var registry, menu bool // what the machine's servers read
-	for _, i := range insts {
-		if i.machine == machine && i.desired != protocol.Deleted {
-			registry = registry || roles[i.component] == "proxy"
-			menu = menu || roles[i.component] == "lobby"
-		}
-	}
-	if !registry && !menu {
-		return v, nil
-	}
 	// A backend on a machine without an address is out of both views, since
 	// Velocity cannot reach it; a notice says so.
+	address := map[string]string{}
+	for _, i := range insts {
+		if _, ok := address[i.machine]; !ok {
+			address[i.machine] = addr.address(i.machine)
+		}
+	}
+	of := map[string][]backend{} // each component's instances, by number
 	states := map[string]seen{}
 	s.mu.Lock()
 	for _, i := range insts {
-		if takesPlayers(roles[i.component]) && addr.address(i.machine) != "" {
+		of[i.component] = append(of[i.component], i)
+		if i.desired != protocol.Deleted {
+			switch roles[i.component] {
+			case "proxy":
+				b.proxies[i.machine] = true
+			case "lobby":
+				b.lobbies[i.machine] = true
+			}
+		}
+		if takesPlayers(roles[i.component]) && address[i.machine] != "" {
 			states[i.name] = s.seenLocked(i)
 		}
 	}
 	s.mu.Unlock()
-	// Each component's state and players, for both views.
-	type shown struct {
-		state   string
-		players int
-	}
-	shownOf := map[string]shown{}
 	for _, c := range comps {
+		// Velocity drops a server that leaves the view, but its players
+		// stay there until they leave or it ends.
+		if !takesPlayers(c.role) || c.hidden {
+			continue
+		}
+		rc := protocol.RegistryComponent{Name: c.name, Role: c.role, Instances: []protocol.RegistryInstance{}}
 		var open, starting, up bool
 		var players, live int
-		for _, i := range insts {
-			if i.component != c.name {
-				continue
-			}
+		for _, i := range of[c.name] {
 			if i.desired != protocol.Deleted {
 				live++
 			}
@@ -360,44 +421,24 @@ func (s *Server) views(ctx context.Context, machine string) (protocol.Views, err
 			open = open || (st.up && st.joinable)
 			starting = starting || st.starting || (st.up && !st.ready)
 			up = up || st.up
+			if st.up {
+				rc.Instances = append(rc.Instances, protocol.RegistryInstance{Name: i.name,
+					Address: net.JoinHostPort(address[i.machine], strconv.Itoa(i.port)), Joinable: st.joinable})
+			}
 		}
-		shownOf[c.name] = shown{componentState(open, starting, up, c.onDemand && live < c.most), players}
-	}
-
-	if registry {
-		v.Registry = &protocol.Registry{Components: []protocol.RegistryComponent{}}
-		for _, c := range comps {
-			// Velocity drops a server that leaves the view, but its players
-			// stay there until they leave or it ends.
-			if !takesPlayers(c.role) || c.hidden {
-				continue
-			}
-			rc := protocol.RegistryComponent{Name: c.name, Role: c.role, State: shownOf[c.name].state, Instances: []protocol.RegistryInstance{}}
-			for _, i := range insts {
-				if st := states[i.name]; i.component == c.name && st.up {
-					rc.Instances = append(rc.Instances, protocol.RegistryInstance{Name: i.name,
-						Address: net.JoinHostPort(addr.address(i.machine), strconv.Itoa(i.port)), Joinable: st.joinable})
-				}
-			}
-			v.Registry.Components = append(v.Registry.Components, rc)
-		}
-	}
-	if menu {
-		v.Menu = &protocol.Menu{Modes: []protocol.MenuMode{}}
-		for _, c := range comps {
-			if c.role != "mode" || c.hidden {
-				continue
-			}
+		rc.State = componentState(open, starting, up, c.onDemand && live < c.most)
+		b.registry.Components = append(b.registry.Components, rc)
+		if c.role == "mode" {
 			m := protocol.MenuMode{Name: c.name, Label: cmp.Or(c.settings[menuLabel], c.name), Icon: c.settings[menuIcon],
-				State: shownOf[c.name].state, Players: shownOf[c.name].players}
+				State: rc.State, Players: players}
 			m.Order, _ = strconv.Atoi(c.settings[menuOrder]) // checked when the component changed
-			v.Menu.Modes = append(v.Menu.Modes, m)
+			b.menu.Modes = append(b.menu.Modes, m)
 		}
-		// Stable, so modes of the same order stay in the order of their names.
-		slices.SortStableFunc(v.Menu.Modes, func(x, y protocol.MenuMode) int { return cmp.Compare(x.Order, y.Order) })
 	}
-	v.Version = viewsVersion(v)
-	return v, nil
+	// Stable, so modes of the same order stay in the order of their names.
+	slices.SortStableFunc(b.menu.Modes, func(x, y protocol.MenuMode) int { return cmp.Compare(x.Order, y.Order) })
+	b.registryVersion, b.menuVersion = viewVersion(b.registry), viewVersion(b.menu)
+	return b, nil
 }
 
 // componentState is a component's state in the views: open when one of its
@@ -418,11 +459,11 @@ func componentState(open, starting, up, starts bool) string {
 	return protocol.MenuOffline
 }
 
-// viewsVersion names the views' content: the start of the SHA-256 of their
-// JSON, which is the same for the same content, since every list in them has
-// a fixed order.
-func viewsVersion(v protocol.Views) string {
-	data, _ := json.Marshal(protocol.Views{Registry: v.Registry, Menu: v.Menu})
+// viewVersion names a view's content: the start of the SHA-256 of its JSON,
+// which is the same for the same content, since every list in it has a fixed
+// order.
+func viewVersion(view any) string {
+	data, _ := json.Marshal(view)
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
 }

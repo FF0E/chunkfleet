@@ -45,8 +45,12 @@ type Server struct {
 	stop     chan struct{}
 	// viewsChanged is closed and replaced whenever something the views read
 	// may have changed, to wake the held watches of the machines that read
-	// views, which then make their views afresh.
+	// views. viewsGen counts those changes, and built holds the views as made
+	// after change builtGen, until the next one (views.go).
 	viewsChanged chan struct{}
+	viewsGen     uint64
+	built        *built
+	builtGen     uint64
 	// The modes on demand (demand.go): Velocity's demand for each, and when
 	// each last had a spare, by component; since when each instance has had
 	// no players, by instance; and news that makes runOnDemand look again.
@@ -319,6 +323,7 @@ func (s *Server) wakeLocked(machine string) {
 // wakeViewsLocked wakes the held watches of the machines that read views.
 // s.mu must be held.
 func (s *Server) wakeViewsLocked() {
+	s.viewsGen++
 	close(s.viewsChanged)
 	s.viewsChanged = make(chan struct{})
 }
