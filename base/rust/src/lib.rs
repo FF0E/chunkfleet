@@ -40,7 +40,7 @@ const POST: Duration = Duration::from_secs(5);
 const STATUS_EVERY: Duration = Duration::from_secs(10);
 /// The channel of BungeeCord's plugin messages, which Velocity takes while bungee-plugin-message-channel is on.
 const CHANNEL: &str = "bungeecord:main";
-/// Where a drain sends a game mode's players: the lobby's server name in Velocity.
+/// Where a drain sends a game mode's players: the server name that stands for every lobby in Velocity.
 const LOBBY: &str = "lobby";
 
 thread_local! {

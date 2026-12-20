@@ -119,7 +119,7 @@ export function CreateComponent() {
               <FieldError>{problems.module}</FieldError>
               {modules.length === 0 && (
                 <FieldDescription>
-                  <Link to="/modules">Upload a module</Link> first.
+                  <Link to="/modules">Add a module</Link> first.
                 </FieldDescription>
               )}
             </Field>

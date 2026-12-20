@@ -57,7 +57,7 @@ How Chunkfleet works: the panel, its agents and the servers they run. The [panel
 
 **Base.** It hands the server's plugins their settings live, reports status, drains players to the lobby before a stop, says when a round is done, and runs console lines from the panel, all through the [local API](local-api.md). Each module's own plugin compiles it in: a Java library on Paper, Purpur and Velocity, and a Rust crate on Pumpkin ([base/](../base/README.md)).
 
-**Velocity plugin.** The base plus routing. It registers each component's name as a server, adds and removes instances from the registry view, and sends each player to the fullest instance with room (modes) or the emptiest (lobbies). It holds players while a mode starts, provides `/lobby`, fails over to the lobby, and reports failed connections and refused logins.
+**Velocity plugin.** The base plus routing. It registers each component's name as a server, adds and removes instances from the registry view, and sends each player to the fullest instance with room (modes) or the emptiest (lobbies). The server name `lobby` stands for every lobby, since the bases send their players there before a stop. It holds players while a mode starts, provides `/lobby`, fails over to the lobby, and reports failed connections and refused logins.
 
 ## 4. The data model
 
@@ -88,7 +88,7 @@ Each instance talks only to the agent on its machine, over HTTP on 127.0.0.1, in
 
 ### 5.3 The registry, Velocity and the lobby
 
-The panel makes two views from what should run, what runs and the machines' addresses: the registry view, with every component that takes players and its running instances' addresses, for Velocity, and the menu view, with each mode's label, icon, state and players, for the lobby. A closed or removed component is in neither ([closing and removing](#9-modes-on-demand)). Agents keep the views on disk, so Velocity has its view before it opens its port, also during a panel outage. The panel decides what runs; Velocity decides where each player goes.
+The panel makes two views from what should run, what runs and the machines' addresses: the registry view, with every component that takes players and its running instances' addresses, for Velocity, and the menu view, with each mode's label, icon, state and players, for the lobby. A closed or removed component is in neither ([closing and removing](#9-modes-on-demand)). The panel makes them once after each change, for every machine whose servers read them. Agents keep the views on disk, so Velocity has its view before it opens its port, also during a panel outage. The panel decides what runs; Velocity decides where each player goes.
 
 **Addresses.** The panel picks one address for each machine, where Velocity dials its servers that take players: 127.0.0.1 on Velocity's own machine; else the fixed address the proxy's setting `backend-addresses` gives it; else the first address its agent reported inside the proxy's setting `backend-network`; else none, and its servers stay out of the views, with a notice. Those servers listen only on that address, or on every interface when it is a host name, so only Velocity reaches them. Their ports come from the machine's range, 30066 to 30999 by default, and need only be unique there.
 

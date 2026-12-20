@@ -38,7 +38,7 @@ export default function Modules() {
               <PackageIcon />
             </EmptyMedia>
             <EmptyTitle>No modules yet</EmptyTitle>
-            <EmptyDescription>Upload one below.</EmptyDescription>
+            <EmptyDescription>Upload one below, or import one from its link.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (

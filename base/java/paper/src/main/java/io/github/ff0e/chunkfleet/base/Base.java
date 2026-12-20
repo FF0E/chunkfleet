@@ -28,7 +28,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class Base implements Agent.Handler, Listener {
     /** Velocity's channel for BungeeCord's plugin messages, on which Connect moves a player. */
     static final String CHANNEL = "BungeeCord";
-    /** Where a drain sends the players: the lobby's server name in Velocity. */
+    /** Where a drain sends the players: the server name that stands for every lobby in Velocity. */
     static final String LOBBY = "lobby";
 
     private final JavaPlugin plugin;

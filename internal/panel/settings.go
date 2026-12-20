@@ -224,6 +224,16 @@ func touchAll(ctx context.Context, tx *sql.Tx, touch func(string)) error {
 	return err
 }
 
+// secretChanged touches every instance when a change gave the network a new
+// forwarding secret, since every instance has it among its settings.
+func secretChanged(ctx context.Context, tx *sql.Tx, touch func(string), before string) error {
+	after, err := proxySecret(ctx, tx)
+	if err != nil || after == before {
+		return err
+	}
+	return touchAll(ctx, tx, touch)
+}
+
 // secret reports whether a component's setting is shown masked: the
 // module marks it secret, or it is the forwarding secret.
 func secret(mod protocol.Module, name string) bool {
@@ -243,14 +253,4 @@ func masked(c component, mod protocol.Module) component {
 	}
 	c.Settings = settings
 	return c
-}
-
-// secretChanged touches every instance when a change gave the network a new
-// forwarding secret, since every instance has it among its settings.
-func secretChanged(ctx context.Context, tx *sql.Tx, touch func(string), before string) error {
-	after, err := proxySecret(ctx, tx)
-	if err != nil || after == before {
-		return err
-	}
-	return touchAll(ctx, tx, touch)
 }

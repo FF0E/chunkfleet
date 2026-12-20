@@ -17,7 +17,7 @@ A module's own plugin compiles the base in, with `implementation("io.github.ff0e
 - **Player limit:** when the component has a setting `max-players`, the base sets the server's player limit from it, at the start and live, and the line in `server.properties` no longer counts.
 - **Settings:** at its start the base waits up to 5 s for the agent's first answer, which comes at once, so the plugin finds the settings as soon as `Base.start` returns.
 - **Console lines** run on the main thread as console commands.
-- **Drain:** the server takes no one new and sends every player to the lobby through Velocity, with BungeeCord's `Connect` message, also a player who joins meanwhile.
+- **Drain:** the server takes no one new and sends every player to the lobby through Velocity, with BungeeCord's `Connect` message for the server name `lobby`, which the proxy's plugin takes for any lobby, whatever its component is called. A player who joins meanwhile goes there too.
 
 The plugin calls the base on the main thread:
 
