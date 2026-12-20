@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"maps"
 	"net"
@@ -246,15 +245,12 @@ func masked(c component, mod protocol.Module) component {
 	return c
 }
 
-// loadModule reads a stored module version's manifest.
-func loadModule(ctx context.Context, q querier, name, version string) (protocol.Module, error) {
-	var mod protocol.Module
-	var manifest string
-	err := q.QueryRowContext(ctx, `SELECT manifest FROM modules WHERE name = ? AND version = ?`, name, version).Scan(&manifest)
-	if errors.Is(err, sql.ErrNoRows) {
-		return mod, errorf(http.StatusBadRequest, "no module %s@%s; import it first", name, version)
-	} else if err != nil {
-		return mod, err
+// secretChanged touches every instance when a change gave the network a new
+// forwarding secret, since every instance has it among its settings.
+func secretChanged(ctx context.Context, tx *sql.Tx, touch func(string), before string) error {
+	after, err := proxySecret(ctx, tx)
+	if err != nil || after == before {
+		return err
 	}
-	return mod, json.Unmarshal([]byte(manifest), &mod)
+	return touchAll(ctx, tx, touch)
 }

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/FF0E/chunkfleet/internal/module"
 	"github.com/FF0E/chunkfleet/internal/protocol"
 )
 
@@ -338,6 +339,9 @@ func (s *Server) onlineLocked(machine string) (online bool, lastSeen time.Time) 
 	}
 	return time.Since(l.lastSeen) < s.offline, l.lastSeen
 }
+
+// Machines, components and settings follow the modules' rules for names.
+var validName, validSetting = module.ValidName, module.ValidSetting
 
 // httpError is an error the caller made, answered with its status.
 type httpError struct {

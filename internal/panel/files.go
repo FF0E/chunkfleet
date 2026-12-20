@@ -10,11 +10,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 )
 
 // maxFile is the largest file the store takes, far above any config file or
 // plugin jar, so only a mistaken upload hits it.
 const maxFile = 1 << 30
+
+var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // fileStore keeps module files in one folder, each named by the SHA-256 of
 // its content, so a stored file never changes.
