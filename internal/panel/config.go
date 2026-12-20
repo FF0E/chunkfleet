@@ -67,7 +67,7 @@ func LoadConfig(path string, create bool) (Config, error) {
 		c.Database = "sqlite:" + filepath.Join(filepath.Dir(path), file)
 	}
 	if c.Files == "" {
-		c.Files = "files" // bootstrap files from before the file store lack the key
+		c.Files = "files"
 	}
 	if !filepath.IsAbs(c.Files) {
 		c.Files = filepath.Join(filepath.Dir(path), c.Files)

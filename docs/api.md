@@ -35,7 +35,7 @@ The panel answers the web app, scripts and the agents over HTTP under `/v1/`, wi
 
 | Request | What it does |
 |---|---|
-| `GET /v1/agent/watch?gen=<n>&views=<version>` | Answers at once with the machine's desired state if it is not gen n, with the views its servers read if they are not that version, and with waiting commands; otherwise waits up to 25 s and answers 204. An agent that sends no `views` gets none |
+| `GET /v1/agent/watch?gen=<n>&views=<version>` | Answers at once with the machine's desired state if it is not gen n, with the views its servers read if they are not that version, and with waiting commands; otherwise waits up to 25 s and answers 204 |
 | `POST /v1/agent/report` | Takes the agent's complete report: the machine's facts and metrics, the state of each instance with its base's last status, and the bases' events since the last report |
 | `GET /v1/agent/files/<sha256>` | Sends a file from the file store; the folder of a moved instance only to the machine it moved to |
 | `POST /v1/agent/log` | Takes an instance's log lines for an open console page: `instance`, `lines`, and `first` on the first message of a watch |

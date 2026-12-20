@@ -389,7 +389,7 @@ func live(mod protocol.Module, name string) bool {
 // applies the change. A start the agent does not know, as for a unit it
 // adopted after changes, counts as different.
 func restartNeeded(start, now want) bool {
-	if !start.hasBP || !now.hasBP {
+	if !start.hasModule || !now.hasModule {
 		return true
 	}
 	x, y := start.in, now.in
@@ -414,7 +414,7 @@ func restartNeeded(start, now want) bool {
 // its base now: those it started with, with the live ones as the panel wants
 // them now. Without a known start, the panel's alone.
 func liveSettings(start, now want) map[string]string {
-	if !start.hasBP {
+	if !start.hasModule {
 		return maps.Clone(now.in.Settings)
 	}
 	settings := maps.Clone(start.in.Settings)

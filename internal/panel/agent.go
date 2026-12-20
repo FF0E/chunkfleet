@@ -26,9 +26,7 @@ const localAddress = "127.0.0.1"
 func (s *Server) watch(w http.ResponseWriter, r *http.Request, machine string) {
 	query := r.URL.Query()
 	have, _ := strconv.ParseInt(query.Get("gen"), 10, 64)
-	// An agent from before the views sends no views parameter. It would
-	// never take them, and so get them at once again and again.
-	takesViews, haveViews := query.Has("views"), query.Get("views")
+	haveViews := query.Get("views")
 	timeout := time.NewTimer(s.hold)
 	defer timeout.Stop()
 	for {
@@ -63,20 +61,16 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request, machine string) {
 			}
 			answer.Desired = d
 		}
-		if takesViews {
-			v, err := s.views(r.Context(), machine)
-			if err != nil {
-				s.watchFailed(w, r, err)
-				return
-			}
-			if v.Version != haveViews {
-				answer.Views = &v
-			}
-			if v.Version == "" {
-				viewsChanged = nil // the machine reads no views; a change that gives it some touches it
-			}
-		} else {
-			viewsChanged = nil
+		v, err := s.views(r.Context(), machine)
+		if err != nil {
+			s.watchFailed(w, r, err)
+			return
+		}
+		if v.Version != haveViews {
+			answer.Views = &v
+		}
+		if v.Version == "" {
+			viewsChanged = nil // the machine reads no views; a change that gives it some touches it
 		}
 		s.mu.Lock()
 		for _, q := range pendingLocked(l) {
@@ -135,10 +129,10 @@ func (s *Server) desired(ctx context.Context, machine string) (*protocol.Desired
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT i.name, i.component, i.port, i.desired, i.restart, i.gen, i.move_to, i.archive,
-			c.module, c.version, c.memory, c.cpu_weight, c.settings, b.manifest
+			c.module, c.version, c.memory, c.cpu_weight, c.settings, modules.manifest
 		FROM instances i
 		JOIN components c ON c.name = i.component
-		JOIN modules b ON b.name = c.module AND b.version = c.version
+		JOIN modules ON modules.name = c.module AND modules.version = c.version
 		WHERE i.machine = ? ORDER BY i.component, LENGTH(i.name), i.name`, machine)
 	if err != nil {
 		return nil, err

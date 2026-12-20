@@ -30,10 +30,10 @@ const (
 
 // want is what the panel wants of one instance.
 type want struct {
-	in     protocol.Instance
-	mod    protocol.Module
-	hasBP  bool // the desired state held the instance's module
-	absent bool // the panel no longer lists the instance
+	in        protocol.Instance
+	mod       protocol.Module
+	hasModule bool // the desired state held the instance's module
+	absent    bool // the panel no longer lists the instance
 }
 
 // action is the next step towards what the panel wants.
@@ -332,7 +332,7 @@ func (i *instance) start(ctx context.Context) {
 // instance's log.
 func (i *instance) launch(ctx context.Context) (*process, error) {
 	w := i.want
-	if !w.hasBP {
+	if !w.hasModule {
 		return nil, fmt.Errorf("the panel sent no module %s", w.in.Module)
 	}
 	vals, err := values(w.in, w.mod)

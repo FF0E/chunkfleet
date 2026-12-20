@@ -21,11 +21,11 @@ export function UploadModule() {
   const [field, setField] = useState(0); // a new key empties the file field
   const upload = useMutation({
     mutationFn: (zip: File) => request<Module>("POST", "/v1/modules", zip),
-    onSuccess: (bp) => {
-      const known = modules.some((b) => b.name === bp.name && b.version === bp.version);
+    onSuccess: (imported) => {
+      const known = modules.some((m) => m.name === imported.name && m.version === imported.version);
       toast.add({
         type: "success",
-        title: known ? `The panel already has ${bp.name} ${bp.version}` : `Imported ${bp.name} ${bp.version}`,
+        title: known ? `The panel already has ${imported.name} ${imported.version}` : `Imported ${imported.name} ${imported.version}`,
         description: known ? "Its content is the same." : undefined,
       });
       setFile(null);

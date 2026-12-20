@@ -29,7 +29,7 @@ export default function Components() {
   const { data: modules } = useSuspenseQuery(modulesQuery);
   // A component whose module is fresh runs on demand, so its count is the most at once.
   const onDemand = (c: { module: string; version: string }) =>
-    modules.some((bp) => bp.name === c.module && bp.version === c.version && !bp.kept);
+    modules.some((m) => m.name === c.module && m.version === c.version && !m.kept);
   return (
     <>
       <title>Components: Chunkfleet</title>

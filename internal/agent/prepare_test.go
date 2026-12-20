@@ -38,7 +38,7 @@ func TestPlaceholders(t *testing.T) {
 	}
 
 	// The instance's own facts win over settings of the same name.
-	in := protocol.Instance{Name: "smp-1", Component: "smp", Port: 30067, Memory: 2048, Settings: map[string]string{"port": "1", "motd": "Hi"}}
+	in := protocol.Instance{Name: "smp-1", Component: "smp", Port: 30067, Address: "127.0.0.1", Memory: 2048, Settings: map[string]string{"port": "1", "motd": "Hi"}}
 	v, err := values(in, protocol.Module{JavaOverhead: 400})
 	if err != nil || v["port"] != "30067" || v["heap"] != "1648" || v["bind"] != "127.0.0.1:30067" || v["motd"] != "Hi" || v["instance"] != "smp-1" {
 		t.Errorf("values %v, %v", v, err)

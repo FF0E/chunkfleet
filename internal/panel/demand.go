@@ -144,16 +144,16 @@ func (s *Server) planOnDemand(ctx context.Context, q querier) (plan, error) {
 	}
 	// A removed component's instances are all deleted already, and it starts none.
 	comps, err := rowsOf(ctx, q, func(rows *sql.Rows, c *comp) error { return rows.Scan(&c.name, &c.ready, &c.most, &c.closed) },
-		`SELECT c.name, c.ready, c.instance_count, c.closed FROM components c JOIN modules b ON b.name = c.module AND b.version = c.version
-		WHERE b.kept = 0 AND c.removed = 0 ORDER BY c.name`)
+		`SELECT c.name, c.ready, c.instance_count, c.closed FROM components c JOIN modules ON modules.name = c.module AND modules.version = c.version
+		WHERE modules.kept = 0 AND c.removed = 0 ORDER BY c.name`)
 	if err != nil || len(comps) == 0 {
 		return plan{}, err
 	}
 	insts, err := rowsOf(ctx, q, func(rows *sql.Rows, b *backend) error {
 		return rows.Scan(&b.name, &b.component, &b.machine, &b.desired)
 	}, `SELECT i.name, i.component, i.machine, i.desired FROM instances i JOIN components c ON c.name = i.component
-		JOIN modules b ON b.name = c.module AND b.version = c.version
-		WHERE b.kept = 0 AND i.desired <> ? ORDER BY LENGTH(i.name), i.name`, protocol.Deleted)
+		JOIN modules ON modules.name = c.module AND modules.version = c.version
+		WHERE modules.kept = 0 AND i.desired <> ? ORDER BY LENGTH(i.name), i.name`, protocol.Deleted)
 	if err != nil {
 		return plan{}, err
 	}

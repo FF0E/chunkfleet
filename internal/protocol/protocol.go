@@ -38,7 +38,7 @@ type Watch struct {
 	Desired  *Desired  `json:"desired,omitempty"`
 	Commands []Command `json:"commands,omitempty"`
 	// Views is set when the views the machine's servers read changed. It is
-	// complete too. An agent that sends no views parameter never gets it.
+	// complete too.
 	Views *Views `json:"views,omitempty"`
 }
 
@@ -126,10 +126,10 @@ type Instance struct {
 	Component string `json:"component"`
 	Module    string `json:"module"` // name@version, a key of Desired.Modules
 	Port      int    `json:"port"`
-	// Address is where the instance listens: 127.0.0.1, or for the proxy
-	// the address of its bind setting. An older panel leaves it empty,
-	// which means 127.0.0.1.
-	Address   string `json:"address,omitempty"`
+	// Address is where the instance listens: the address where Velocity
+	// dials a server that takes players, the address of its bind setting
+	// for the proxy, and 127.0.0.1 for any other.
+	Address   string `json:"address"`
 	Memory    int    `json:"memory"` // MB
 	CPUWeight int    `json:"cpu_weight"`
 	// Settings are the module's defaults, overlaid with the network's

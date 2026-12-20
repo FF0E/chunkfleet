@@ -14,7 +14,7 @@ public record Registry(List<Component> components) {
 
     /**
      * A component, whose name is the server name players are sent to. Its role is lobby or mode, and its state open,
-     * starting, full or offline, as in the lobby's menu; null from a panel older than on demand modes.
+     * starting, full or offline, as in the lobby's menu.
      */
     public record Component(String name, String role, String state, List<Instance> instances) {
         public Component {

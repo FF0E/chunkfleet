@@ -167,8 +167,8 @@ func (s *Server) removeMachine(ctx context.Context, name string) error {
 		}
 		insts, err := rowsOf(ctx, tx, func(rows *sql.Rows, i *lost) error {
 			return rows.Scan(&i.name, &i.component, &i.desired, &i.archive, &i.kept)
-		}, `SELECT i.name, i.component, i.desired, i.archive, b.kept FROM instances i JOIN components c ON c.name = i.component
-			JOIN modules b ON b.name = c.module AND b.version = c.version WHERE i.machine = ?`, name)
+		}, `SELECT i.name, i.component, i.desired, i.archive, modules.kept FROM instances i JOIN components c ON c.name = i.component
+			JOIN modules ON modules.name = c.module AND modules.version = c.version WHERE i.machine = ?`, name)
 		if err != nil {
 			return err
 		}

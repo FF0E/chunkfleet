@@ -15,7 +15,7 @@ export function clientLoader({ params }: Route.ClientLoaderArgs) {
 }
 
 // Lines flow only while this page is open: each fetch of the log keeps the
-// instance's agent sending them, every second as on the old page.
+// instance's agent sending them.
 export default function Console({ params }: Route.ComponentProps) {
   const log = useSuspenseQuery({ ...logQuery(params.name), refetchInterval: 1_000 });
   const { data: instances } = useSuspenseQuery(instancesQuery);

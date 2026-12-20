@@ -210,7 +210,7 @@ func (a *Agent) apply(ctx context.Context, d *protocol.Desired, saved bool) {
 		}
 		listed[in.Name] = true
 		mod, ok := d.Modules[in.Module]
-		w := want{in: in, mod: mod, hasBP: ok}
+		w := want{in: in, mod: mod, hasModule: ok}
 		if i := a.insts[in.Name]; i != nil {
 			i.send(w)
 			continue

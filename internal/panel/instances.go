@@ -226,7 +226,7 @@ func (s *Server) instances(ctx context.Context) ([]instanceView, error) {
 		return nil, err
 	}
 	kept, err := rowsOf(ctx, s.db, scanOne[string], `SELECT c.name FROM components c
-		JOIN modules b ON b.name = c.module AND b.version = c.version WHERE b.kept = 1`)
+		JOIN modules ON modules.name = c.module AND modules.version = c.version WHERE modules.kept = 1`)
 	if err != nil {
 		return nil, err
 	}

@@ -365,7 +365,7 @@ func TestDrain(t *testing.T) {
 func TestLiveSettings(t *testing.T) {
 	mod := protocol.Module{Settings: map[string]protocol.Setting{"motd": {}, "label": {}, "max-players": {Restart: true}}}
 	start := want{in: protocol.Instance{Memory: 64, Settings: map[string]string{"motd": "Hi", "label": "A", "max-players": "20", "db-address": "db"}},
-		mod: mod, hasBP: true}
+		mod: mod, hasModule: true}
 	with := func(change func(in *protocol.Instance)) want {
 		w := start
 		w.in.Settings = maps.Clone(start.in.Settings)

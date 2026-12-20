@@ -156,8 +156,8 @@ func (s *Server) listModules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) modules(ctx context.Context) ([]moduleView, error) {
-	return rowsOf(ctx, s.db, func(rows *sql.Rows, b *moduleView) error {
-		return rows.Scan(&b.Name, &b.Version, &b.Role, &b.Platform, &b.Kept)
+	return rowsOf(ctx, s.db, func(rows *sql.Rows, m *moduleView) error {
+		return rows.Scan(&m.Name, &m.Version, &m.Role, &m.Platform, &m.Kept)
 	}, `SELECT name, version, role, platform, kept FROM modules ORDER BY name, version`)
 }
 

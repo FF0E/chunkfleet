@@ -191,7 +191,7 @@ func readdress(ctx context.Context, tx *sql.Tx, before addressing, touch func(st
 			continue
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE instances SET gen = gen + 1 WHERE machine = ? AND desired <> ? AND component IN
-			(SELECT c.name FROM components c JOIN modules b ON b.name = c.module AND b.version = c.version WHERE b.role IN ('lobby', 'mode'))`,
+			(SELECT c.name FROM components c JOIN modules ON modules.name = c.module AND modules.version = c.version WHERE modules.role IN ('lobby', 'mode'))`,
 			m, protocol.Deleted)
 		if err != nil {
 			return err
@@ -205,8 +205,8 @@ func readdress(ctx context.Context, tx *sql.Tx, before addressing, touch func(st
 // that takes players, by name.
 func backendMachines(ctx context.Context, q querier) ([]string, error) {
 	return rowsOf(ctx, q, scanOne[string], `SELECT DISTINCT i.machine FROM instances i
-		JOIN components c ON c.name = i.component JOIN modules b ON b.name = c.module AND b.version = c.version
-		WHERE i.desired <> ? AND b.role IN ('lobby', 'mode') ORDER BY i.machine`, protocol.Deleted)
+		JOIN components c ON c.name = i.component JOIN modules ON modules.name = c.module AND modules.version = c.version
+		WHERE i.desired <> ? AND modules.role IN ('lobby', 'mode') ORDER BY i.machine`, protocol.Deleted)
 }
 
 // backend is an instance of a component that takes players, as the views
@@ -298,8 +298,8 @@ func (s *Server) views(ctx context.Context, machine string) (protocol.Views, err
 			c.settings[name] = settingOf(own, mod, name)
 		}
 		return nil
-	}, `SELECT c.name, b.role, b.kept, c.instance_count, c.settings, b.manifest, c.closed = 1 OR c.removed = 1 FROM components c
-		JOIN modules b ON b.name = c.module AND b.version = c.version ORDER BY c.name`)
+	}, `SELECT c.name, modules.role, modules.kept, c.instance_count, c.settings, modules.manifest, c.closed = 1 OR c.removed = 1 FROM components c
+		JOIN modules ON modules.name = c.module AND modules.version = c.version ORDER BY c.name`)
 	if err != nil {
 		return v, err
 	}

@@ -53,13 +53,13 @@ export default function Modules() {
             </TableRow>
           </DataTableHeader>
           <DataTableBody>
-            {modules.map((bp) => (
-              <DataTableRow key={`${bp.name}@${bp.version}`}>
-                <DataTableCell className="font-medium @max-3xl:text-sm">{bp.name}</DataTableCell>
-                <DataTableCell label="Version">{bp.version}</DataTableCell>
-                <DataTableCell label="Platform">{bp.platform}</DataTableCell>
-                <DataTableCell label="Role">{bp.role}</DataTableCell>
-                <DataTableCell label="Instances">{bp.kept ? "keep their files" : "start fresh each time"}</DataTableCell>
+            {modules.map((m) => (
+              <DataTableRow key={`${m.name}@${m.version}`}>
+                <DataTableCell className="font-medium @max-3xl:text-sm">{m.name}</DataTableCell>
+                <DataTableCell label="Version">{m.version}</DataTableCell>
+                <DataTableCell label="Platform">{m.platform}</DataTableCell>
+                <DataTableCell label="Role">{m.role}</DataTableCell>
+                <DataTableCell label="Instances">{m.kept ? "keep their files" : "start fresh each time"}</DataTableCell>
               </DataTableRow>
             ))}
           </DataTableBody>

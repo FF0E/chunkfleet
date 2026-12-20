@@ -183,8 +183,8 @@ func proxySecret(ctx context.Context, q querier) (string, error) {
 // proxyName returns the name of the network's proxy component, or "".
 func proxyName(ctx context.Context, q querier) (string, error) {
 	var name string
-	err := q.QueryRowContext(ctx, `SELECT c.name FROM components c JOIN modules b ON b.name = c.module AND b.version = c.version
-		WHERE b.role = ? ORDER BY c.name LIMIT 1`, "proxy").Scan(&name)
+	err := q.QueryRowContext(ctx, `SELECT c.name FROM components c JOIN modules ON modules.name = c.module AND modules.version = c.version
+		WHERE modules.role = ? ORDER BY c.name LIMIT 1`, "proxy").Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

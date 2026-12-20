@@ -17,10 +17,6 @@ import (
 	"github.com/FF0E/chunkfleet/internal/protocol"
 )
 
-// defaultAddress is where an instance listens when the panel names no
-// address, as a panel from before M1c does.
-const defaultAddress = "127.0.0.1"
-
 // values are what placeholders are filled with: the instance's settings, which
 // the panel already merged with the module's defaults and the network's
 // values, and the instance's own facts. A fact wins over a setting of the same
@@ -31,10 +27,6 @@ func values(in protocol.Instance, mod protocol.Module) (map[string]string, error
 	if heap < 1 {
 		return nil, fmt.Errorf("its memory of %d MB leaves no heap beside the module's Java overhead of %d MB", in.Memory, mod.JavaOverhead)
 	}
-	address := in.Address
-	if address == "" {
-		address = defaultAddress
-	}
 	v := map[string]string{}
 	maps.Copy(v, in.Settings)
 	port := strconv.Itoa(in.Port)
@@ -42,8 +34,8 @@ func values(in protocol.Instance, mod protocol.Module) (map[string]string, error
 		"instance":  in.Name,
 		"component": in.Component,
 		"port":      port,
-		"address":   address,
-		"bind":      net.JoinHostPort(address, port),
+		"address":   in.Address,
+		"bind":      net.JoinHostPort(in.Address, port),
 		"memory":    strconv.Itoa(in.Memory),
 		"heap":      strconv.Itoa(heap),
 	})

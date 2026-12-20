@@ -55,7 +55,7 @@ func TestUnitWeights(t *testing.T) {
 		want   []string
 	}{
 		{"proxy", 100, []string{"CPUWeight=1000", "OOMScoreAdjust=-500"}},
-		{"lobby", 0, []string{"CPUWeight=1000", "OOMScoreAdjust=-500"}}, // a panel that sends no weight
+		{"lobby", 100, []string{"CPUWeight=1000", "OOMScoreAdjust=-500"}},
 		{"mode", 100, []string{"CPUWeight=100", "OOMScoreAdjust=500"}},
 		{"proxy", 5000, []string{"CPUWeight=10000"}}, // systemd's highest
 	} {

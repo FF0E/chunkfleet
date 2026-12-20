@@ -11,7 +11,7 @@ func TestDecide(t *testing.T) {
 	now := time.Now()
 	later, earlier := now.Add(time.Minute), now.Add(-time.Second)
 	wish := func(desired string, restart int64, kept bool) want {
-		return want{in: protocol.Instance{Desired: desired, Restart: restart}, mod: protocol.Module{Kept: kept}, hasBP: true}
+		return want{in: protocol.Instance{Desired: desired, Restart: restart}, mod: protocol.Module{Kept: kept}, hasModule: true}
 	}
 	running := wish(protocol.Running, 2, true)
 	fresh := wish(protocol.Running, 2, false)

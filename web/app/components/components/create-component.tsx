@@ -45,7 +45,7 @@ export function CreateComponent() {
 
   const items = [
     { label: "Pick a module", value: null },
-    ...modules.map((bp) => ({ label: `${bp.name} ${bp.version}`, value: `${bp.name}@${bp.version}` })),
+    ...modules.map((m) => ({ label: `${m.name} ${m.version}`, value: `${m.name}@${m.version}` })),
   ];
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -58,8 +58,8 @@ export function CreateComponent() {
     setProblems(found);
     focusFirst([found.name && "component-name", found.module && "component-module", found.port && "component-port"]);
     if (Object.values(found).some(Boolean) || module === null) return;
-    const [bpName, version] = module.split("@");
-    create.mutate({ name: name.trim(), module: bpName, version, ...(port.trim() && { port: Number(port) }) });
+    const [moduleName, version] = module.split("@");
+    create.mutate({ name: name.trim(), module: moduleName, version, ...(port.trim() && { port: Number(port) }) });
   }
 
   return (

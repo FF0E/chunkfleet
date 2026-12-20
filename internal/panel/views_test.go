@@ -189,12 +189,6 @@ func TestViews(t *testing.T) {
 	if got := registry(p.views(main)); !strings.Contains(got, "game(mode)[game-2@127.0.0.1:30067+]") {
 		t.Errorf("registry while main is silent: %s", got)
 	}
-
-	// An agent that sends no views parameter never gets views, rather than
-	// at once again and again.
-	if status, w, took := p.watch(main, p.desired(main).Gen); status != http.StatusNoContent || w.Views != nil || took < p.s.hold {
-		t.Errorf("a watch without the views parameter: status %d after %v, views %+v", status, took, w.Views)
-	}
 }
 
 func TestAddresses(t *testing.T) {

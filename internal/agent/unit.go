@@ -78,10 +78,6 @@ func roleWeights(role string) (factor, oomScore int) {
 // Java overhead.
 func unitProperties(dir, base string, in protocol.Instance, mod protocol.Module) []string {
 	factor, oomScore := roleWeights(mod.Role)
-	weight := in.CPUWeight
-	if weight < 1 {
-		weight = 100 // systemd's default, for a panel that sends none
-	}
 	return []string{
 		"DynamicUser=yes",
 		"StateDirectory=" + stateBase + "/" + in.Name,
@@ -112,7 +108,7 @@ func unitProperties(dir, base string, in protocol.Instance, mod protocol.Module)
 		"SocketBindDeny=any",
 		"MemoryMax=" + strconv.Itoa(in.Memory) + "M",
 		"MemorySwapMax=0",
-		"CPUWeight=" + strconv.Itoa(min(weight*factor, 10000)),
+		"CPUWeight=" + strconv.Itoa(min(in.CPUWeight*factor, 10000)),
 		"OOMScoreAdjust=" + strconv.Itoa(oomScore),
 		// The agent decides when a stop takes too long. systemd steps in a
 		// minute after it would have, when no agent is there, as at a
