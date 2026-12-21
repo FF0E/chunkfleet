@@ -1,0 +1,12 @@
+# A vanilla SMP on Folia.
+name       = "smp-folia"
+label      = "SMP on Folia"
+icon       = "oak_sapling"
+order      = 2
+platform   = "folia"
+version    = "26.3"
+memory     = "4G"
+slots      = 50
+persistent = true
+bridge     = false               # a vanilla SMP has nothing to report
+base       = ["common-paper"]    # LuckPerms and its configuration

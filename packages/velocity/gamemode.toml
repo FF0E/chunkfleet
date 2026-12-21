@@ -1,0 +1,22 @@
+# Velocity: the one public entry point for players. It always carries the bridge.
+name       = "velocity"
+platform   = "velocity"
+version    = "4.4.1"
+memory     = "1G"
+slots      = 500
+persistent = true
+bridge     = true
+port       = 25565                                   # the one public port
+cpu_weight = 400                                     # stays responsive next to busy servers
+render     = ["velocity.toml", "plugins/luckperms/config.yml"]
+managed    = ["plugins/luckperms-velocity.jar"]      # plugins/bridge keeps the saved registry, so only the jar is replaced
+
+[settings.ONLINE_MODE]
+label   = "Online mode"
+default = "true"
+help    = "Velocity checks every account with Mojang. Only for a test with an offline client set it to false, and back afterwards."
+
+[[files]]
+path   = "plugins/luckperms-velocity.jar"
+url    = "https://cdn.modrinth.com/data/Vebnzrzj/versions/tjCAiB2t/LuckPerms-Velocity-5.5.95.jar"
+sha256 = "892f411aa82f0690054279679c919f566a8a78e9ce12117454595240b8a9ff3c"

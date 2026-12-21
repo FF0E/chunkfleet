@@ -1,0 +1,12 @@
+# A vanilla SMP on Paper.
+name       = "smp-paper"
+label      = "SMP on Paper"
+icon       = "grass_block"
+order      = 1
+platform   = "paper"
+version    = "26.3"
+memory     = "4G"
+slots      = 50
+persistent = true
+bridge     = false               # a vanilla SMP has nothing to report
+base       = ["common-paper"]    # LuckPerms and its configuration

@@ -6,12 +6,12 @@ import { Notices, Unreachable } from "~/components/notices";
 import { RouteError } from "~/components/route-error";
 import { SiteHeader } from "~/components/site-header";
 import { isUnauthorized } from "~/lib/api";
-import { load, noticesQuery, queryClient } from "~/lib/queries";
+import { load, noticesQuery, queryClient, sessionQuery } from "~/lib/queries";
 
-// Every page but the login page: the header, the notices, and the page.
+// Every page but the sign in page: the header, the notices, and the page.
 
 export function clientLoader() {
-  return load(queryClient.query(noticesQuery));
+  return load(queryClient.query(noticesQuery), queryClient.query(sessionQuery));
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -25,8 +25,8 @@ function Shell({ children }: { children: React.ReactNode }) {
 
 export default function SignedIn() {
   const notices = useSuspenseQuery({ ...noticesQuery, refetchInterval: 2_000 });
-  // The notices come every 2 s, so a new admin token or a log out in another
-  // tab leads here to the login page within 2 s.
+  // The notices come every 2 s, so a new password or a sign out in another tab leads here to the sign
+  // in page within 2 s.
   if (isUnauthorized(notices.error)) return <Navigate to="/login" replace />;
   return (
     <Shell>

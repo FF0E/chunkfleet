@@ -1,17 +1,19 @@
 import { Link } from "react-router";
 
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
+import { Button } from "~/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 
 export default function NotFound() {
   return (
     <Empty>
-      <title>No such page: Chunkfleet</title>
+      <title>Not found</title>
       <EmptyHeader>
         <EmptyTitle>There is no such page</EmptyTitle>
-        <EmptyDescription>
-          See the <Link to="/instances">instances</Link>, or pick a page above.
-        </EmptyDescription>
+        <EmptyDescription>The address may be mistyped, or the page has moved.</EmptyDescription>
       </EmptyHeader>
+      <EmptyContent>
+        <Button render={<Link to="/instances" />}>Go to the instances</Button>
+      </EmptyContent>
     </Empty>
   );
 }

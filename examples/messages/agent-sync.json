@@ -1,0 +1,16 @@
+{
+  "protocol": 1,
+  "version": "0.1.0",
+  "list": 7,
+  "core": "https://machines.example.net",
+  "facts": {"hostname": "node-1", "arch": "x86_64", "cpus": 4, "memory_mb": 15872, "addresses": ["203.0.113.10", "10.0.0.2"]},
+  "usage": {"cpu": 12.5, "memory_used_mb": 6144, "disk_free_mb": 61440, "disk_total_mb": 258048},
+  "instances": [
+    {"id": "3f9a1c2e-7b4d-4c1e-9a52-0d6e8f1b2a47", "state": "running", "port": 30001, "restart": 2, "ready": true, "since": 1797879317, "cpu": 3.25, "memory_mb": 3500},
+    {"id": "8c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e", "state": "failed", "restart": 0, "ready": false,
+     "last_exit": {"at": 1797879300, "kind": "out_of_memory", "detail": "signal: killed (out of memory)"},
+     "error": "the setting LUCKPERMS_DB_PASSWORD has no value"}
+  ],
+  "files": ["7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425"],
+  "answers": [{"id": 12, "ok": true, "result": ["[19:01:02 INFO]: Done (13.473s)!"]}]
+}

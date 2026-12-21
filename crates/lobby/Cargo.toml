@@ -1,0 +1,14 @@
+[package]
+name = "lobby"
+description = "Pumpkin plugin of the lobby module: a void world, a compass and a chest menu of the game modes"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The full version is 0.2.1+26.3-26.51, for Pumpkin 0.2.2. Cargo ignores the build metadata, so the
+# plain version is pinned. A plugin must be built for the exact Pumpkin version in use.
+pumpkin-plugin-api = "=0.2.1"
+messages = { path = "../messages" }

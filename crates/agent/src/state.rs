@@ -1,0 +1,87 @@
+//! What the agent must remember across its own restarts, while instances keep running: the
+//! ports it handed out, each server's management port and secret, and which disposable
+//! instances have started before. Saved as JSON that only root can read.
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct State {
+    pub instances: BTreeMap<Uuid, Saved>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Saved {
+    pub persistent: bool,
+    pub port: u16,
+    /// The management interface's port and the secret of the current run.
+    #[serde(default)]
+    pub management: Option<(u16, String)>,
+    /// Extra ports by name, such as one for voice chat.
+    #[serde(default)]
+    pub extra: BTreeMap<String, u16>,
+    /// It has started at least once. A disposable UUID never starts again.
+    #[serde(default)]
+    pub started: bool,
+}
+
+impl State {
+    pub fn load(path: &Path) -> State {
+        std::fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        write_private(path, &serde_json::to_vec_pretty(self)?)
+    }
+
+    /// Every port held by an instance the agent remembers.
+    pub fn ports(&self) -> BTreeSet<u16> {
+        let mut out = BTreeSet::new();
+        for s in self.instances.values() {
+            out.insert(s.port);
+            if let Some((p, _)) = &s.management {
+                out.insert(*p);
+            }
+            out.extend(s.extra.values().copied());
+        }
+        out
+    }
+}
+
+/// The lowest free port in the range. The agent never tests whether a port is in use, because a
+/// server that is still booting has not opened its port yet; its own table decides.
+pub fn free_port(taken: &BTreeSet<u16>, min: u16, max: u16) -> Option<u16> {
+    (min..=max).find(|p| !taken.contains(p))
+}
+
+/// Writes a file that only root can read, in one step: a crash leaves the old file or the new
+/// one, never half of either.
+pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
+    let tmp = path.with_extension("tmp");
+    {
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ports() {
+        let mut s = State::default();
+        s.instances.insert(Uuid::nil(), Saved { persistent: true, port: 30000, management: Some((30001, "x".into())), extra: BTreeMap::new(), started: true });
+        let taken = s.ports();
+        assert_eq!(free_port(&taken, 30000, 30999), Some(30002));
+        assert_eq!(free_port(&taken, 30000, 30001), None);
+    }
+}

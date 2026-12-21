@@ -11,76 +11,73 @@ import { Spinner } from "~/components/ui/spinner";
 import { isUnauthorized, request, sentence } from "~/lib/api";
 import { focusFirst } from "~/lib/checks";
 
-// Login sends the admin token once; the panel keeps it in a cookie that the
-// app cannot read.
+// Signing in sends the admin password once; the core keeps it in a cookie that the app cannot read.
 export default function Login() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [token, setToken] = useState("");
+  const [password, setPassword] = useState("");
   const [missing, setMissing] = useState(false);
   const login = useMutation({
-    mutationFn: (token: string) => request("POST", "/v1/session", { token }),
+    mutationFn: (password: string) => request("POST", "/api/session", { password }),
     onSuccess: () => {
       queryClient.clear();
-      navigate("/instances", { replace: true });
+      void navigate("/instances", { replace: true });
     },
-    onError: () => focusFirst(["token"]),
+    onError: () => focusFirst(["password"]),
   });
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (token.trim() === "") {
+    if (password.trim() === "") {
       setMissing(true);
-      focusFirst(["token"]);
+      focusFirst(["password"]);
       return;
     }
-    login.mutate(token.trim());
+    login.mutate(password.trim());
   }
 
   // The field takes the cursor with a mouse, where no on-screen keyboard
   // would cover the page.
   const fine = matchMedia("(pointer: fine)").matches;
   let error = "";
-  if (missing) error = "Paste the admin token.";
-  else if (isUnauthorized(login.error)) error = "That is not the admin token.";
+  if (missing) error = "Paste the admin password.";
+  else if (isUnauthorized(login.error)) error = "That is not the admin password.";
   else if (login.error) error = sentence(login.error);
 
   return (
     <main className="relative flex min-h-svh items-center justify-center p-4">
-      <title>Log in: Chunkfleet</title>
+      <title>Sign in</title>
       <div className="absolute top-2 right-2">
         <ThemeMenu />
       </div>
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle className="text-base" translate="no">
-            Chunkfleet
-          </CardTitle>
-          <CardDescription>Log in with the admin token.</CardDescription>
+          <CardTitle className="text-base">Sign in</CardTitle>
+          <CardDescription>Sign in with the panel's admin password.</CardDescription>
         </CardHeader>
         <CardContent>
           <form id="login" noValidate onSubmit={submit}>
             <FieldGroup>
               <Field data-invalid={error !== "" || undefined}>
-                <FieldLabel htmlFor="token">Admin token</FieldLabel>
+                <FieldLabel htmlFor="password">Admin password</FieldLabel>
                 <Input
-                  id="token"
-                  name="token"
+                  id="password"
+                  name="password"
                   type="password"
                   autoComplete="current-password"
                   autoFocus={fine}
-                  value={token}
+                  value={password}
                   aria-invalid={error !== "" || undefined}
                   onChange={(event) => {
-                    setToken(event.target.value);
+                    setPassword(event.target.value);
                     setMissing(false);
                     login.reset();
                   }}
                 />
                 <FieldError>{error}</FieldError>
                 <FieldDescription>
-                  The admin token was shown once, by the install script or at the panel's first start. <code>chunkfleet reset-admin-token</code> on the
-                  panel's machine makes a new one.
+                  The password was shown once, by the core's install script. <code>core reset-password</code> on the core's machine makes a new
+                  one.
                 </FieldDescription>
               </Field>
             </FieldGroup>
@@ -89,7 +86,7 @@ export default function Login() {
         <CardFooter>
           <Button type="submit" form="login" className="w-full" disabled={login.isPending}>
             {login.isPending && <Spinner data-icon="inline-start" />}
-            {login.isPending ? "Logging in…" : "Log in"}
+            {login.isPending ? "Signing in…" : "Sign in"}
           </Button>
         </CardFooter>
       </Card>

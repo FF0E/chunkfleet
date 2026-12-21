@@ -1,35 +1,28 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
 
-import type { Route } from "./+types/settings";
-import { PageDescription, PageHeader, PageTitle } from "~/components/page";
-import { RouteError } from "~/components/route-error";
-import { SettingsForm } from "~/components/settings/settings-form";
-import { load, queryClient, settingsQuery } from "~/lib/queries";
+import { AddressesCard } from "~/components/settings/addresses-card";
+import { SecretCard } from "~/components/settings/secret-card";
+import { ValuesCard } from "~/components/settings/values-card";
+import { gameModesQuery, load, queryClient, settingsQuery } from "~/lib/queries";
 
 export function clientLoader() {
-  return load(queryClient.query(settingsQuery));
+  return load(queryClient.query(settingsQuery), queryClient.query(gameModesQuery));
 }
 
 export default function Settings() {
-  const { data: settings } = useSuspenseQuery(settingsQuery);
-  // Each save shows the form afresh, with what the panel then holds.
-  const [saves, setSaves] = useState(0);
+  const settings = useSuspenseQuery(settingsQuery).data;
+  const modes = useSuspenseQuery(gameModesQuery).data;
   return (
     <>
-      <title>Network settings: Chunkfleet</title>
-      <PageHeader>
-        <PageTitle>Network settings</PageTitle>
-        <PageDescription>
-          The few values the whole network shares. Every server gets them, and a component's own value wins over them. A
-          change reaches each server at its next start. The forwarding secret is a setting of the proxy's component.
-        </PageDescription>
-      </PageHeader>
-      <SettingsForm key={saves} settings={settings} onSaved={() => setSaves((n) => n + 1)} />
+      <title>Settings</title>
+      <h1 className="font-heading text-lg font-semibold">Settings</h1>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <AddressesCard key={`${settings.panel_url}${settings.machines_url}${settings.lobby}`} settings={settings} modes={modes} />
+        <SecretCard set={settings.forwarding_secret_set} />
+        <div className="lg:col-span-2">
+          <ValuesCard values={settings.values} />
+        </div>
+      </div>
     </>
   );
-}
-
-export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  return <RouteError error={error} />;
 }

@@ -1,6 +1,6 @@
 import { redirect } from "react-router";
 
-// The panel's address leads to the instances.
+// The panel opens on the running servers.
 export function clientLoader() {
   return redirect("/instances");
 }

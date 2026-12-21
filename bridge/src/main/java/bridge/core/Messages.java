@@ -1,0 +1,89 @@
+package bridge.core;
+
+import com.google.gson.annotations.SerializedName;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * The messages between a bridge and the core, and the lobby menu. The same formats exist in Rust in
+ * crates/messages; examples/messages holds one example of each, which the tests on both sides read, so the
+ * two cannot drift apart. Every message is one JSON object with a {@code type} field (see {@link Json}).
+ */
+public final class Messages {
+    private Messages() {}
+
+    /** The version of the link, as in crates/messages/src/bridge.rs. */
+    public static final int PROTOCOL = 1;
+
+    // ------------------------------------------------------------------ bridge to core
+
+    /** The first message after connecting. */
+    public record Hello(int protocol, UUID instance, String version, String gameMode, int slots) {}
+
+    /** Sent on every change and every few seconds, from the server's own tick. */
+    public record State(ServerState state, boolean accepting, int players) {}
+
+    /** Velocity's own count of players on each server it knows, by server name. */
+    public record Players(Map<String, Integer> servers) {}
+
+    /** Velocity cannot reach a server, or the server refused a login. */
+    public record Problem(UUID server, ProblemKind kind, String detail) {}
+
+    /** A problem reported earlier is gone. */
+    public record Recovered(UUID server, ProblemKind kind) {}
+
+    /** The result of a console command. */
+    public record Result(long id, boolean ok, String detail) {}
+
+    /** The server shuts down. */
+    public record Goodbye() {}
+
+    public enum ServerState {
+        @SerializedName("starting") STARTING,
+        @SerializedName("ready") READY,
+        @SerializedName("ending") ENDING
+    }
+
+    public enum ProblemKind {
+        @SerializedName("unreachable") UNREACHABLE,
+        @SerializedName("login_refused") LOGIN_REFUSED
+    }
+
+    // ------------------------------------------------------------------ core to bridge
+
+    /** The full list of live instances and of game modes: on connect, then after every change. */
+    public record Registry(long version, boolean settled, String lobby, List<ModeEntry> modes, List<LiveInstance> instances) {
+        public Registry {
+            modes = modes == null ? List.of() : List.copyOf(modes);
+            instances = instances == null ? List.of() : List.copyOf(instances);
+        }
+
+        public static Registry empty() {
+            return new Registry(0, false, null, List.of(), List.of());
+        }
+    }
+
+    public record ModeEntry(String name, String label, String icon, int order, boolean closing, int players) {}
+
+    public record LiveInstance(UUID id, String gameMode, String address, int slots, boolean bridge, LiveState state,
+                               boolean accepting, boolean closing, int players) {}
+
+    public enum LiveState {
+        @SerializedName("starting") STARTING,
+        @SerializedName("ready") READY,
+        @SerializedName("ending") ENDING,
+        @SerializedName("unknown") UNKNOWN
+    }
+
+    /** Run this console command. */
+    public record Command(long id, String line) {}
+
+    // ------------------------------------------------------------------ the lobby menu
+
+    /** What Velocity passes to the lobby on the menu channel, as UTF-8 JSON. */
+    public record Menu(List<MenuEntry> modes) {}
+
+    /** {@code state} is open, full or offline. */
+    public record MenuEntry(String name, String label, String icon, String state, int players) {}
+}

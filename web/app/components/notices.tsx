@@ -5,7 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { sentence } from "~/lib/api";
 import type { Notice } from "~/lib/types";
 
-// Notices shows the panel's problems of the moment on every page, each with a
+// Notices shows the core's problems of the moment on every page, each with a
 // link to the page with the details, until they clear.
 export function Notices({ notices }: { notices: Notice[] }) {
   if (notices.length === 0) return null;
@@ -26,13 +26,13 @@ export function Notices({ notices }: { notices: Notice[] }) {
   );
 }
 
-// Unreachable says that the panel did not answer the last update, while the
+// Unreachable says that the core did not answer the last update, while the
 // page goes on showing what it had.
 export function Unreachable({ error }: { error: unknown }) {
   return (
     <Alert variant="destructive">
       <PlugsIcon />
-      <AlertTitle>No answer from the panel</AlertTitle>
+      <AlertTitle>No answer from the core</AlertTitle>
       <AlertDescription>{sentence(error)} The page shows what it last had and keeps asking.</AlertDescription>
     </Alert>
   );

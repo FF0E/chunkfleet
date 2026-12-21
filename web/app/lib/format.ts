@@ -1,6 +1,5 @@
 const number = new Intl.NumberFormat("en");
 const tenths = new Intl.NumberFormat("en", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const hundredths = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
@@ -12,11 +11,6 @@ export function mb(value: number) {
 // percent shows a share that is already in percent, such as CPU.
 export function percent(value: number) {
   return `${tenths.format(value)}%`;
-}
-
-// loadAverage shows a load average.
-export function loadAverage(value: number) {
-  return hundredths.format(value);
 }
 
 // clock shows a time as the browser's language and time zone write it.
@@ -37,6 +31,16 @@ export function ago(iso: string, now: number) {
     if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
   }
   return relative.format(Math.min(seconds, 0), "second");
+}
+
+// seconds shows a time given in seconds since 1970, as the agents report it.
+export function fromUnix(seconds: number) {
+  return new Date(seconds * 1000).toISOString();
+}
+
+// short shows the first part of a UUID, which is enough to tell instances apart on a page.
+export function short(id: string) {
+  return id.slice(0, 8);
 }
 
 // The terminal escape sequences that Velocity, Paper and Pumpkin write for

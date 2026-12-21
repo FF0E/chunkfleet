@@ -1,14 +1,14 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 // The theme follows the system's light or dark setting, also when it changes,
-// unless the admin picks Light or Dark, which this browser remembers. It is
+// unless the owner picks Light or Dark, which this browser remembers. It is
 // shadcn's dark class on <html>, with color-scheme for the browser's own
 // controls and scrollbars, and theme-color for a phone's browser bar, in the
 // page's background colour.
 
 export type Theme = "system" | "light" | "dark";
 
-const key = "chunkfleet-theme";
+const key = "panel-theme";
 const systemDark = "(prefers-color-scheme: dark)";
 
 // themeScript sets the theme before the first paint, from index.html, by the

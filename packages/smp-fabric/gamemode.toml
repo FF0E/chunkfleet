@@ -1,0 +1,23 @@
+# A vanilla SMP on Fabric. FabricProxy-Lite takes Velocity's forwarding; it needs Fabric API.
+# Fabric downloads Minecraft's server on its first start, so the node needs the internet then.
+name       = "smp-fabric"
+label      = "SMP on Fabric"
+icon       = "crafting_table"
+order      = 3
+platform   = "fabric"
+version    = "26.3"
+memory     = "4G"
+slots      = 50
+persistent = true
+bridge     = false
+managed    = ["mods/"]
+
+[[files]]
+path   = "mods/FabricProxy-Lite.jar"
+url    = "https://cdn.modrinth.com/data/8dI2tmqs/versions/CsEpiziv/FabricProxy-Lite-2.12.0.jar"
+sha256 = "dca0d05685afaa25d554372ad118d90b6b27f85ded93e6db0b85d822aa29342a"
+
+[[files]]
+path   = "mods/fabric-api.jar"
+url    = "https://cdn.modrinth.com/data/P7dR8mSH/versions/uim1dISX/fabric-api-0.170.0%2B26.3.jar"
+sha256 = "b09d2387498d66f1abaf68a88ad7d26e9f59d2a3eb75e6f7c4cd25b4972ce63b"

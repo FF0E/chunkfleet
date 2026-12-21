@@ -1,0 +1,14 @@
+{
+  "type": "registry",
+  "version": 31,
+  "settled": true,
+  "lobby": "lobby",
+  "modes": [
+    {"name": "lobby", "label": "Lobby", "icon": "compass", "order": 0, "closing": false, "players": 4},
+    {"name": "smp-paper", "label": "SMP on Paper", "icon": "grass_block", "order": 1, "closing": false, "players": 2},
+    {"name": "velocity", "order": 0, "closing": false, "players": 0}
+  ],
+  "instances": [
+    {"id": "8c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e", "game_mode": "smp-paper", "address": "10.0.0.2:30001", "slots": 50, "bridge": false, "state": "ready", "accepting": true, "closing": false, "players": 2}
+  ]
+}

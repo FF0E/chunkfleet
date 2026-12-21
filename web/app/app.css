@@ -126,30 +126,5 @@
   }
   html {
     @apply font-sans;
-    -webkit-tap-highlight-color: transparent;
-    /* No rubber band with a mouse; touch keeps pull to refresh. */
-    @media (pointer: fine) {
-      overscroll-behavior: none;
-    }
-  }
-  a,
-  button,
-  input,
-  label,
-  textarea,
-  [role="button"] {
-    touch-action: manipulation;
-  }
-}
-
-/* Motion only for those who want it. */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  ::before,
-  ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 }

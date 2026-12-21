@@ -1,0 +1,10 @@
+[package]
+name = "messages"
+description = "Message formats shared by the core, the agent and the lobby plugin"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", default-features = false, features = ["serde"] }

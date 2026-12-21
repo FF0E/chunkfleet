@@ -1,0 +1,11 @@
+# Shared layer for Paper and Folia: LuckPerms with its configuration, filled in from the Settings page's
+# PostgreSQL values. Copied before the game module; updating it reaches every SMP at its next start.
+name    = "common-paper"
+layer   = true
+render  = ["plugins/LuckPerms/config.yml"]
+managed = ["plugins/LuckPerms.jar"]
+
+[[files]]
+path   = "plugins/LuckPerms.jar"
+url    = "https://cdn.modrinth.com/data/Vebnzrzj/versions/kDV5uNjT/LuckPerms-Bukkit-5.5.95.jar"
+sha256 = "f559bad1effa0eaa00f44191d13512dcce962f271186043ed7ee1c10f39f36cf"

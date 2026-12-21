@@ -1,0 +1,15 @@
+[workspace]
+resolver = "3"
+members = ["crates/messages", "crates/agent", "crates/core", "crates/lobby"]
+# The lobby plugin builds only for wasm32-wasip2 (scripts/build-packages.sh), so a plain
+# `cargo build` or `cargo test` leaves it out.
+default-members = ["crates/messages", "crates/agent", "crates/core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

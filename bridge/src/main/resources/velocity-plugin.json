@@ -1,0 +1,9 @@
+{
+  "id": "bridge",
+  "name": "Bridge",
+  "version": "${project.version}",
+  "description": "Connects Velocity to the core and routes players: game modes as server names, the lobby, /lobby and the lobby menu.",
+  "main": "bridge.velocity.VelocityBridge",
+  "authors": [],
+  "dependencies": []
+}

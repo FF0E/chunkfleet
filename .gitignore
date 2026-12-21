@@ -1,19 +1,13 @@
 # Build output
-/dist/
-.gradle/
-.kotlin/
-build/
 target/
-
-# Jars outside the build folders
-*.jar
-!gradle-wrapper.jar
-
-# The programs built with go build in this folder, the panel's database, and the agent's settings file with its
-# machine token, in case they run inside the repository
-/chunkfleet
-/chunkfleet-agent
-*.db
-*.db-shm
-*.db-wal
-chunkfleet-agent.toml
+dist/
+bridge/target/
+web/node_modules/
+web/build/
+web/.react-router/
+# The web app's generated types and the browser test tool's output
+web/.react-router/
+web/.playwright-cli/
+# Agent skills for the pages; `npx skills install` in web/ restores them from skills-lock.json
+web/.agents/
+web/.claude/
