@@ -149,6 +149,11 @@ pub async fn push_modes(app: &App) {
     app.game.modes(modes, lobby, hidden);
 }
 
+/// The command that makes a new admin password, as the install script lays things out.
+fn reset_command() -> String {
+    format!("sudo -u {0} /opt/{0}/core/core reset-password", messages::NAME)
+}
+
 /// First set up, run by the install script: the database's tables, the addresses, a forwarding
 /// secret, the values plugins need to reach PostgreSQL, and the admin password, shown once.
 async fn init(config: Config, args: &[String]) -> Result<()> {
@@ -178,8 +183,8 @@ async fn init(config: Config, args: &[String]) -> Result<()> {
         }
     }
     match auth::ensure_password(&pool).await? {
-        Some(password) => println!("The panel's admin password, shown only this once:\n\n    {password}\n\nKeep it somewhere safe. `core reset-password` makes a new one."),
-        None => println!("The core is set up. The admin password stays as it was; `core reset-password` makes a new one."),
+        Some(password) => println!("The panel's admin password, shown only this once:\n\n    {password}\n\nKeep it somewhere safe. This makes a new one: {}", reset_command()),
+        None => println!("The admin password stays as it was. This makes a new one: {}", reset_command()),
     }
     Ok(())
 }
