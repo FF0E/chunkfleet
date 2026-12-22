@@ -30,7 +30,7 @@ pub fn standard(m: &Manifest) -> Vec<Setting> {
     let mut out = Vec::new();
     let mut add = |group, live, field| out.push(Setting { group, live, field });
     let memory = Field::new("memory", "Memory", Kind::Size).range(256.0, 1_048_576.0).default(m.memory.as_deref().unwrap_or_default());
-    add("Resources", false, memory.help("The most one server may use, such as 4G or 1536M. Java gets this for its heap, minus a reserve of a quarter and at least 512 MB. A server above it is ended and starts again."));
+    add("Resources", false, memory.help("The most one server may use, such as 4G or 1536M. Java gets this for its heap, minus a reserve of a quarter: at least 512 MB, and 640 MB from 2G on. A server above it is ended and starts again."));
     let mut cpus = Field::new("cpus", "Core limit", Kind::Number).range(0.1, 1024.0).step(0.1);
     cpus.default = m.cpus.map(|c| c.to_string());
     add("Resources", true, cpus.help("The most processor cores one server may use at once, such as 2 or 1.5. Empty is no limit. A server at its limit slows down, even while other cores are idle."));

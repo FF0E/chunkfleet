@@ -36,9 +36,9 @@ export function ValuesCard({ values }: { values: NetworkValue[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Values for packages</CardTitle>
+        <CardTitle>Values for all modules</CardTitle>
         <CardDescription>
-          Each fills the placeholder of its name, such as <code>{"${PG_HOST}"}</code>, in the files packages name. A server takes a change at its next start.
+          Each fills the placeholder of its name, such as <code>{"${PG_HOST}"}</code>, in the files a module names. A server takes a change at its next start.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">

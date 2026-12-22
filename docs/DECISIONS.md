@@ -50,8 +50,9 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | Log lines | The journal's machine and program names are left out, since they are the same on every line. systemd's own lines keep their time. |
 | Velocity's address | Velocity binds to `0.0.0.0`, since it is the one public entry point. Every other server binds to the node's game address. |
 | Trash | `trash/<unix time>-<p or d>-<uuid>`. Persistent servers stay a week, disposable instances a day. One expired entry is removed per loop, only while the core answers. |
+| Saving its state | Only when something has changed, since each write waits for the disk. |
 | Starting without the core | After it starts, the agent waits 15 seconds for the core before it uses the saved list. |
-| Testing without a core | `agent run --list FILE` uses a list file and never calls the core. `tools/thin-path/` has a stand-in core that serves a hand written list and store files. |
+| Testing without a core | `agent run --list FILE` uses a list file and never calls the core. |
 
 ## The bridge
 
@@ -88,6 +89,8 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | Bridge tokens | Created when a persistent server first switches on, kept in the panel database (like the other secrets there) so lists can carry them, and withdrawn when the server is removed. |
 | Changing a persistent server's node | Only while it is switched off. The old folder stays on the old node; the new node starts a fresh world under a new UUID, since moving worlds is left out. |
 | Velocity in the registry | Velocity's own game mode and instance are not in the registry: they are not servers to send players to. |
+| Questions to the database | An agent's call asks each question once for all servers, over one connection, since the database may be on another machine. |
+| Pumpkin's memory | Pumpkin 0.2.2 never frees a player who left. The core restarts a Pumpkin server that has used half of its memory while nobody is on it, checked every 30 seconds. This goes once the network runs on Minecraft 26.4. |
 | Settling | The registry says "settled" 15 seconds after the core starts; until then bridges remove nothing they know. A live instance becomes unknown after 20 seconds without news. |
 | Velocity as the witness | An instance leaves the live list when its agent reports it ended, when its bridge says goodbye, or when it is unknown (its node said nothing for 20 seconds) and Velocity reports it cannot reach it, as when a node dies. Removing a node in the panel drops its instances at once. |
 | Memory budget | Persistent servers run where the owner puts them; a notice says when a node's switched on servers need more memory than its budget. Placement by budget belongs to the scheduler of stage two. |
@@ -107,4 +110,4 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | LuckPerms on Fabric | Left out of the first content: LuckPerms has a Fabric build for 26.3 (5.5.85), but its configuration differs from the Bukkit one, so it would need a second layer. The design asks for one LuckPerms layer for the servers that can run it; Paper and Folia share it. |
 | Folia | A test module only (the owner's decision, 21 December 2026). Saving, the allowlist and operators are not among its controls, because its management protocol fails, and RCON is not added for it. Moving, messaging and kicking players work, since Velocity does that. This can change if a Folia server is ever maintained for real. |
 | Managed paths | The jars in `plugins/` or `mods/`, by pattern, so a jar put on a server by hand is gone after its next start: plugins belong in the module. Folders in `plugins/` stay, such as `plugins/bridge/` with Velocity's saved registry. LuckPerms' configuration is refreshed at every start as a file with placeholders. The lobby manages `pumpkin.toml` and its plugin. |
-| Memory of the SMPs | 1536 MB each on Paper, Folia and Fabric and 1 GB on Pumpkin, so the whole network fits on a machine with 8 GB. The owner raises it in the panel. |
+| Memory of the SMPs | 3 GB for 20 players on Paper. Folia and Fabric are for trying out and take 10 players with 1536 MB. `ANALYSIS.md` has the tests behind this. The owner raises both in the panel. |

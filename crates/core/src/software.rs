@@ -128,7 +128,7 @@ pub async fn pumpkin_tag(store: &Store, version: &str) -> Result<String> {
     if version.contains('+') || version == "nightly" {
         return Ok(version.to_string());
     }
-    let list = json(store, "https://api.github.com/repos/Pumpkin-MC/Pumpkin/releases?per_page=100").await.context("cannot read Pumpkin's releases from GitHub; a full release tag such as 0.2.2+26.3-26.60 in the package works without it")?;
+    let list = json(store, "https://api.github.com/repos/Pumpkin-MC/Pumpkin/releases?per_page=100").await.context("cannot read Pumpkin's releases from GitHub; a full release tag such as 0.2.2+26.3-26.60 in the module works without it")?;
     list.as_array()
         .and_then(|a| a.iter().filter_map(|r| r["tag_name"].as_str()).find(|t| t.split('+').next() == Some(version)))
         .map(String::from)

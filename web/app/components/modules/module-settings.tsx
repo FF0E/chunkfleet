@@ -49,7 +49,7 @@ export function ModuleSettings({ module }: { module: Module }) {
     <Card>
       <CardHeader>
         <CardTitle>Settings</CardTitle>
-        <CardDescription>What the package says is the default. Your changes stay when you add a new version.</CardDescription>
+        <CardDescription>What the module brings is the default. Your changes stay when you add a new version.</CardDescription>
       </CardHeader>
       <CardContent>
         <form

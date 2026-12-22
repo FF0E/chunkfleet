@@ -1,4 +1,0 @@
-# Velocity for the thin path test. The agent writes bind, forwarding mode and show-max-players.
-# online-mode is off only so the offline test client can join; a real network keeps it on.
-online-mode = false
-force-key-authentication = false

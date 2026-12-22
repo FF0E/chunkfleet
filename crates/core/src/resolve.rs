@@ -139,7 +139,7 @@ async fn resolve_pin(app: &App, m: &Manifest) -> Result<Pin> {
             Pin { key: format!("pumpkin/{tag}"), java: None, flags: vec![], build: format!("pumpkin {tag}"), paper: None, tag: Some(tag) }
         }
         Platform::Forge | Platform::Neoforge => {
-            Pin { key: String::new(), java: Some(m.java.unwrap_or(DEFAULT_JAVA)), flags: m.flags.clone(), build: format!("{} from the package", platform.name()), paper: None, tag: None }
+            Pin { key: String::new(), java: Some(m.java.unwrap_or(DEFAULT_JAVA)), flags: m.flags.clone(), build: format!("{} from the module's zip", platform.name()), paper: None, tag: None }
         }
     })
 }

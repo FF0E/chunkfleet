@@ -116,7 +116,7 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
         }
     }
     if modes.iter().any(|m| !m.3) && db::setting(&app.pool, keys::LOBBY).await?.is_none() {
-        out.push(n("No lobby game mode is chosen, so Velocity has nowhere to put players who join. Choose one on the Settings page.".into(), "/settings"));
+        out.push(n("No module is chosen as the lobby, so Velocity has nowhere to put players who join. Choose one on the Settings page.".into(), "/settings"));
     }
     if !live.settled {
         out.push(n("The core started moments ago; the list of running servers is still rebuilding.".into(), "/instances"));

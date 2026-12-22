@@ -260,6 +260,7 @@ The earlier project recorded traps with Pumpkin, and the profile has to guard ag
 3. Pumpkin skips a plugin whose permissions nobody has approved, and under systemd there is no terminal to approve them in. They must be approved in the package.
 4. An empty forwarding secret refuses every login.
 5. Its plugin interface is still early and changes between versions. A plugin must be built for the exact Pumpkin version in use.
+6. Version 0.2.2 never frees the memory of a player who left. The core restarts such a server while it is empty, before its memory runs out.
 
 Compression between Velocity and a server is a setting of each node. It is switched off when the two share a machine or a private network, where it only costs CPU, and left on when the connection crosses the internet, where it saves traffic.
 

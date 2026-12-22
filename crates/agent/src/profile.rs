@@ -91,7 +91,7 @@ pub fn command(spec: &InstanceSpec, paths: &Paths) -> Result<Vec<String>> {
         }
         Platform::Velocity => jvm(&["-jar".into(), software])?,
         Platform::Fabric => jvm(&["-jar".into(), software, "nogui".into()])?,
-        Platform::Forge | Platform::Neoforge => bail!("Forge and NeoForge start from the files in their zip: the package must set start"),
+        Platform::Forge | Platform::Neoforge => bail!("Forge and NeoForge start from the files in their zip: the module must set start"),
         Platform::Pumpkin => vec![software],
     })
 }

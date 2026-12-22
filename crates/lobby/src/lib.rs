@@ -1,6 +1,6 @@
 //! The lobby module's own plugin for Pumpkin: a void world with one small platform, and a compass
-//! that opens a chest menu of the game modes. Lifted from the earlier project's lobby
-//! (`chunkfleet-modules/modules/lobby/src/lib.rs`); only the way it gets its list changed.
+//! that opens a chest menu of the game modes. The lobby module in chunkfleet-modules carries the built
+//! file next to its settings.
 //!
 //! It never connects to the core. Velocity's bridge passes the list of game modes as a plugin
 //! message over the connection of a player standing here (channel `<name>:menu`), and a click
