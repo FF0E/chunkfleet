@@ -34,7 +34,7 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 |---|---|
 | One name | What Chunkfleet runs is a module, in the code, the database, the addresses, the messages and the documents (the owner's decision, 22 December 2026). Before, it was also called a game mode or a package. Its description is `module.toml`. |
 | The old names | A Velocity, a lobby and an agent run on with their earlier programs until they are restarted or updated. The core and the bridge therefore still send the old names next to the new ones and read both, and a module may still use `${GAME_MODE}` for `${MODULE}`. A zip with `gamemode.toml` is refused, and the answer says what to rename. |
-| Always the newest versions | The network moves to the newest Minecraft version, server programs and plugins as soon as every server program in use has a stable build (the owner's decision, 22 December 2026). On that day Minecraft 26.4 was not possible yet: Paper had only alpha builds for it and Folia none. |
+| Always the newest versions | The network moves to the newest Minecraft version, server programs and plugins as soon as it can (the owner's decision, 22 December 2026). Paper decides when that is, with its first stable build. Folia, which is only for testing, does not hold the network back. On that day Minecraft 26.4 was not possible yet: Paper had only alpha builds for it. |
 
 ## The agent
 

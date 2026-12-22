@@ -253,7 +253,7 @@ The agent controls a game server without any plugin through the Minecraft Server
 
 It cannot run a free console command. The older remote console, RCON, can, but Pumpkin removed RCON in October 2026, so it is no longer common to all four. RCON can be added for the Java servers alone if free commands from the panel turn out to be needed. Velocity has neither and receives commands through its bridge.
 
-Every server on the network runs the same Minecraft version, because Velocity passes traffic along without translating between versions. The version to use is the newest one that all chosen server programs support with a stable build, and the network moves to it as soon as there is one. Today that is 26.3: Paper and Folia have stable builds for it, FabricProxy-Lite is tagged for it, and Pumpkin's recent builds target it.
+Every server on the network runs the same Minecraft version, because Velocity passes traffic along without translating between versions. The version to use is the newest one that the chosen server programs support with a stable build, and the network moves to it as soon as there is one. A program that is only for testing, as Folia is now, does not hold it back. Today that is 26.3: Paper and Folia have stable builds for it, FabricProxy-Lite is tagged for it, and Pumpkin's recent builds target it.
 
 Pumpkin deserves a warning. Its own site calls it early development and says that not every vanilla mechanic is in yet. As a lobby that matters little, and its low use of memory and CPU is a real gain there. As an SMP it is a test world, where players will meet missing features. It also cannot run LuckPerms, so ranks do not apply inside a Pumpkin server.
 
