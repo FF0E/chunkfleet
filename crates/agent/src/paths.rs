@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! /opt/<name>/
-//!   store/        files from the core: packages, Java, server software (root, read only for mc)
+//!   store/        files from the core: modules, Java, server software (root, read only for mc)
 //!     files/      each file under its SHA-256
 //!     unpacked/   archives unpacked once, under the SHA-256 of the archive
 //!   instances/    one folder for each disposable instance, named by its UUID
@@ -70,7 +70,7 @@ impl Paths {
     }
 }
 
-/// Whether a relative path from a package or the core stays inside its folder: no absolute
+/// Whether a relative path from a module or the core stays inside its folder: no absolute
 /// path, no `..`, nothing empty.
 pub fn is_local(path: &str) -> bool {
     let p = Path::new(path);

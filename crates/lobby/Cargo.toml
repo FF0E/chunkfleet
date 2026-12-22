@@ -1,6 +1,6 @@
 [package]
 name = "lobby"
-description = "Pumpkin plugin of the lobby module: a void world, a compass and a chest menu of the game modes"
+description = "Pumpkin plugin of the lobby module: a void world, a compass and a chest menu of the modules"
 version.workspace = true
 edition.workspace = true
 

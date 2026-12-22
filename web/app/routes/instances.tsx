@@ -16,7 +16,7 @@ export function clientLoader() {
 
 function groups(rows: RunningInstance[], key: (i: RunningInstance) => string) {
   const map = new Map<string, RunningInstance[]>();
-  for (const i of [...rows].sort((a, b) => (a.game_mode ?? "").localeCompare(b.game_mode ?? ""))) {
+  for (const i of [...rows].sort((a, b) => (a.module ?? "").localeCompare(b.module ?? ""))) {
     const k = key(i);
     map.set(k, [...(map.get(k) ?? []), i]);
   }
@@ -46,13 +46,13 @@ export default function Instances() {
           </EmptyContent>
         </Empty>
       ) : (
-        <Tabs defaultValue="mode">
+        <Tabs defaultValue="module">
           <TabsList>
-            <TabsTrigger value="mode">By module</TabsTrigger>
+            <TabsTrigger value="module">By module</TabsTrigger>
             <TabsTrigger value="node">By node</TabsTrigger>
           </TabsList>
-          <TabsContent value="mode" className="flex flex-col gap-6 pt-2">
-            {grouped((i) => i.game_mode ?? "Unknown")}
+          <TabsContent value="module" className="flex flex-col gap-6 pt-2">
+            {grouped((i) => i.module ?? "Unknown")}
           </TabsContent>
           <TabsContent value="node" className="flex flex-col gap-6 pt-2">
             {grouped((i) => i.node_name ?? "Unknown node")}

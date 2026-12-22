@@ -48,7 +48,7 @@ function useServers() {
   const modules = useQuery(modulesQuery).data ?? [];
   const running = useQuery(instancesQuery).data?.running ?? [];
   return running.flatMap((i) => {
-    const module = modules.find((m) => m.name === i.game_mode);
+    const module = modules.find((m) => m.name === i.module);
     if (!module || module.platform === "velocity" || i.state !== "running") return [];
     return [{ ...i, name: module.label ?? module.name }];
   });

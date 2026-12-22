@@ -40,7 +40,7 @@ export default function Modules() {
               <PackageIcon />
             </EmptyMedia>
             <EmptyTitle>No modules yet</EmptyTitle>
-            <EmptyDescription>A module is a zip with gamemode.toml at its top, such as a game or Velocity. Upload shared layers first.</EmptyDescription>
+            <EmptyDescription>A module is a zip with module.toml at its top, such as a game or Velocity. Upload shared layers first.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{add}</EmptyContent>
         </Empty>

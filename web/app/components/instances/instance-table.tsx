@@ -35,7 +35,7 @@ export function InstanceTable({ groups, now }: { groups: [string, RunningInstanc
               <DataTableRow key={i.id}>
                 <DataTableCell label="Server">
                   <Link to={`/instances/${i.id}`} className="font-medium underline-offset-4 hover:underline">
-                    {i.game_mode ?? "Unknown"}
+                    {i.module ?? "Unknown"}
                   </Link>{" "}
                   <code className="text-muted-foreground">{short(i.id)}</code>
                 </DataTableCell>

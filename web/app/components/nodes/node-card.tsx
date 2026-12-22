@@ -28,7 +28,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 // NodeCard shows one node: whether its agent calls, the machine, its use, and its settings.
-export function NodeCard({ node, modes }: { node: NodeInfo; modes: Module[] }) {
+export function NodeCard({ node, modules }: { node: NodeInfo; modules: Module[] }) {
   const remove = useMutation({
     mutationFn: () => request("DELETE", `/api/nodes/${node.id}`),
     onSuccess: () => {
@@ -71,7 +71,7 @@ export function NodeCard({ node, modes }: { node: NodeInfo; modes: Module[] }) {
         </dl>
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">
-        <EditNode node={node} modes={modes} />
+        <EditNode node={node} modules={modules} />
         <NewInstallCommand id={node.id} name={node.name} />
         <Confirm
           title={`Remove ${node.name}?`}

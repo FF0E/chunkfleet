@@ -1,5 +1,5 @@
 {
-  "protocol": 1,
+  "protocol": 2,
   "version": "0.1.0",
   "list": 7,
   "core": "https://machines.example.net",
@@ -11,6 +11,5 @@
      "last_exit": {"at": 1797879300, "kind": "out_of_memory", "detail": "signal: killed (out of memory)"},
      "error": "the setting LUCKPERMS_DB_PASSWORD has no value"}
   ],
-  "files": ["7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425"],
   "answers": [{"id": 12, "ok": true, "result": ["[19:01:02 INFO]: Done (13.473s)!"]}]
 }

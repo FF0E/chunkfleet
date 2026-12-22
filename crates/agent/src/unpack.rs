@@ -2,7 +2,7 @@
 //!
 //! Writes go through a directory handle that cannot reach outside its folder (cap-std), and a
 //! zip is checked whole before anything is written: a link or a name that leaves the folder
-//! refuses the whole package. The zip library's own extract is not used, because an advisory
+//! refuses the whole module. The zip library's own extract is not used, because an advisory
 //! in 2026 showed that a chain of links could make it write outside the target folder.
 //! A zip imported from a URL is not trusted just because it arrived through the panel.
 
@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn unzips_files_and_folders() {
         let t = tmp("ok");
-        make_zip(&t.join("a.zip"), &[("gamemode.toml", b"name = \"x\"", None), ("plugins/x.jar", b"jar", None), ("start.sh", b"#!/bin/sh", Some(0o755))]);
+        make_zip(&t.join("a.zip"), &[("module.toml", b"name = \"x\"", None), ("plugins/x.jar", b"jar", None), ("start.sh", b"#!/bin/sh", Some(0o755))]);
         unzip(&t.join("a.zip"), &t.join("out")).unwrap();
         assert_eq!(std::fs::read(t.join("out/plugins/x.jar")).unwrap(), b"jar");
         use std::os::unix::fs::PermissionsExt as _;

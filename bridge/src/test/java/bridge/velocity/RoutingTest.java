@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import bridge.core.Messages.LiveInstance;
 import bridge.core.Messages.LiveState;
-import bridge.core.Messages.ModeEntry;
+import bridge.core.Messages.ModuleEntry;
 import bridge.core.Messages.Registry;
 import bridge.velocity.Routing.Candidate;
 import java.util.List;
@@ -15,8 +15,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class RoutingTest {
-    private static LiveInstance inst(int n, String mode, boolean bridge, LiveState state, boolean accepting, int slots) {
-        return new LiveInstance(new UUID(0, n), mode, "127.0.0.1:" + (30000 + n), slots, bridge, state, accepting, false, 0);
+    private static LiveInstance inst(int n, String module, boolean bridge, LiveState state, boolean accepting, int slots) {
+        return new LiveInstance(new UUID(0, n), module, "127.0.0.1:" + (30000 + n), slots, bridge, state, accepting, false, 0);
     }
 
     @Test
@@ -26,7 +26,7 @@ class RoutingTest {
         assertTrue(Routing.joinable(new Candidate(inst(2, "bw", true, LiveState.READY, true, 16), false, 3), false), "a bridge reports its own state");
         assertFalse(Routing.joinable(new Candidate(inst(2, "bw", true, LiveState.READY, false, 16), true, 3), false), "a started match accepts nobody");
         assertFalse(Routing.joinable(new Candidate(inst(2, "bw", true, LiveState.READY, true, 16), true, 16), false), "full");
-        assertFalse(Routing.joinable(new Candidate(inst(2, "bw", true, LiveState.READY, true, 16), true, 3), true), "the mode closes");
+        assertFalse(Routing.joinable(new Candidate(inst(2, "bw", true, LiveState.READY, true, 16), true, 3), true), "the module closes");
     }
 
     @Test
@@ -45,16 +45,16 @@ class RoutingTest {
     @Test
     void menu() {
         Registry r = new Registry(1, true, "lobby", List.of(
-            new ModeEntry("lobby", "Lobby", "compass", 0, false, 0),
-            new ModeEntry("smp-pumpkin", "SMP on Pumpkin", "", 2, false, 0),
-            new ModeEntry("smp-paper", "SMP on Paper", "grass_block", 1, false, 0),
-            new ModeEntry("hidden", null, null, 0, false, 0)),
+            new ModuleEntry("lobby", "Lobby", "compass", 0, false, 0),
+            new ModuleEntry("smp-pumpkin", "SMP on Pumpkin", "", 2, false, 0),
+            new ModuleEntry("smp-paper", "SMP on Paper", "grass_block", 1, false, 0),
+            new ModuleEntry("hidden", null, null, 0, false, 0)),
             List.of(inst(1, "smp-paper", false, LiveState.READY, true, 50)));
         var menu = Routing.menu(r, i -> new Candidate(i, true, 2));
-        assertEquals(List.of("smp-paper", "smp-pumpkin"), menu.modes().stream().map(e -> e.name()).toList());
-        assertEquals("open", menu.modes().get(0).state());
-        assertEquals(2, menu.modes().get(0).players());
-        assertEquals("offline", menu.modes().get(1).state());
-        assertEquals("paper", menu.modes().get(1).icon(), "a mode without an icon gets paper");
+        assertEquals(List.of("smp-paper", "smp-pumpkin"), menu.modules().stream().map(e -> e.name()).toList());
+        assertEquals("open", menu.modules().get(0).state());
+        assertEquals(2, menu.modules().get(0).players());
+        assertEquals("offline", menu.modules().get(1).state());
+        assertEquals("paper", menu.modules().get(1).icon(), "a module without an icon gets paper");
     }
 }

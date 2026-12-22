@@ -9,11 +9,11 @@
       {"sha256": "4444444444444444444444444444444444444444444444444444444444444444", "size": 42533598, "kind": "file"}
     ],
     "instances": [
-      {"id": "3f9a1c2e-7b4d-4c1e-9a52-0d6e8f1b2a47", "game_mode": "velocity", "platform": "velocity", "persistent": true, "restart": 2,
+      {"id": "3f9a1c2e-7b4d-4c1e-9a52-0d6e8f1b2a47", "module": "velocity", "platform": "velocity", "persistent": true, "restart": 2,
        "memory_mb": 1024, "heap_mb": 512, "cpu_weight": 400, "cpu_limit": 150,
        "java": "1111111111111111111111111111111111111111111111111111111111111111",
        "software": "4444444444444444444444444444444444444444444444444444444444444444",
-       "layers": [], "package": "2222222222222222222222222222222222222222222222222222222222222222",
+       "layers": [], "zip": "2222222222222222222222222222222222222222222222222222222222222222",
        "files": [{"path": "plugins/LuckPerms.jar", "sha256": "5555555555555555555555555555555555555555555555555555555555555555"}],
        "render": ["velocity.toml"], "managed": ["plugins/"], "values": {"ONLINE_MODE": "true", "PG_HOST": "127.0.0.1"},
        "flags": ["-XX:+UseG1GC"], "start": [], "port": 25565, "ports": [{"name": "VOICE", "udp": true}],
@@ -21,6 +21,7 @@
        "bridge": {"jar": "6666666666666666666666666666666666666666666666666666666666666666", "token": "t0k3n"},
        "start_timeout": 300}
     ],
+    "hold": ["5d6e7f80-1a2b-4c3d-9e4f-5a6b7c8d9e0f"],
     "delete": ["8c1d2e3f-4a5b-4c6d-8e7f-901a2b3c4d5e"]
   },
   "requests": [

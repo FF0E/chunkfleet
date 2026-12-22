@@ -14,7 +14,7 @@
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use messages::agent::State as AgentState;
-use messages::bridge::{self, Action, FromBridge, LiveInstance, LiveState, ModeEntry, OnlinePlayer, ProblemKind, Registry, ServerState, ToBridge};
+use messages::bridge::{self, Action, FromBridge, LiveInstance, LiveState, ModuleEntry, OnlinePlayer, ProblemKind, Registry, ServerState, ToBridge};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{mpsc, oneshot};
@@ -29,7 +29,7 @@ const QUIET: Duration = Duration::from_secs(20);
 #[derive(Debug, Clone)]
 pub struct Reported {
     pub id: Uuid,
-    pub game_mode: String,
+    pub module: String,
     pub slots: u32,
     pub bridge: bool,
     pub port: Option<u16>,
@@ -55,8 +55,6 @@ pub struct Snapshot {
     /// Connected bridges of another version, which their server loads anew when it restarts.
     pub old_bridges: Vec<Uuid>,
     pub online: Vec<OnlinePlayer>,
-    /// Velocity is connected, so `online` is true right now and not what it said last.
-    pub watched: bool,
     pub settled: bool,
 }
 
@@ -64,7 +62,7 @@ type Reply = oneshot::Sender<Result<String, String>>;
 
 enum Msg {
     Agent { node: Uuid, address: String, instances: Vec<Reported> },
-    Modes { modes: Vec<ModeEntry>, lobby: Option<String>, hidden: HashSet<String> },
+    Modules { modules: Vec<ModuleEntry>, lobby: Option<String>, hidden: HashSet<String> },
     Connect { instance: Uuid, tx: mpsc::UnboundedSender<ToBridge>, reply: oneshot::Sender<u64> },
     Bridge { instance: Uuid, msg: FromBridge },
     Disconnect { instance: Uuid, session: u64 },
@@ -102,10 +100,10 @@ impl Handle {
         let _ = self.tx.send(Msg::Agent { node, address, instances });
     }
 
-    /// The game modes for the registry, the lobby, and the modes Velocity itself runs, which are
+    /// The modules for the registry, the lobby, and the modules Velocity itself runs, which are
     /// not servers to send players to.
-    pub fn modes(&self, modes: Vec<ModeEntry>, lobby: Option<String>, hidden: HashSet<String>) {
-        let _ = self.tx.send(Msg::Modes { modes, lobby, hidden });
+    pub fn modules(&self, modules: Vec<ModuleEntry>, lobby: Option<String>, hidden: HashSet<String>) {
+        let _ = self.tx.send(Msg::Modules { modules, lobby, hidden });
     }
 
     pub async fn snapshot(&self) -> Snapshot {
@@ -146,8 +144,7 @@ impl Handle {
         let tx = self.tx.clone();
         let writer = tokio::spawn(async move {
             while let Some(msg) = out_rx.recv().await {
-                let Ok(text) = serde_json::to_string(&msg) else { continue };
-                if sink.send(Message::Text(text.into())).await.is_err() {
+                if sink.send(Message::Text(msg.to_text().into())).await.is_err() {
                     break;
                 }
             }
@@ -177,7 +174,7 @@ async fn answer(rx: oneshot::Receiver<Result<String, String>>, seconds: u64) -> 
 }
 
 struct Entry {
-    game_mode: String,
+    module: String,
     address: String,
     slots: u32,
     bridge: bool,
@@ -200,7 +197,7 @@ struct Session {
 #[derive(Default)]
 struct World {
     entries: BTreeMap<Uuid, Entry>,
-    modes: Vec<ModeEntry>,
+    modules: Vec<ModuleEntry>,
     lobby: Option<String>,
     hidden: HashSet<String>,
     sessions: HashMap<Uuid, Session>,
@@ -222,8 +219,8 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Msg>) {
         let now = Instant::now();
         match msg {
             Msg::Agent { node, address, instances } => w.agent(node, &address, instances, now),
-            Msg::Modes { modes, lobby, hidden } => {
-                w.modes = modes;
+            Msg::Modules { modules, lobby, hidden } => {
+                w.modules = modules;
                 w.lobby = lobby;
                 w.hidden = hidden;
             }
@@ -281,7 +278,7 @@ fn same(a: &Registry, b: &Registry) -> bool {
     let plain = |r: &Registry| {
         let mut r = r.clone();
         r.version = 0;
-        r.modes.iter_mut().for_each(|m| m.players = 0);
+        r.modules.iter_mut().for_each(|m| m.players = 0);
         r.instances.iter_mut().for_each(|i| i.players = 0);
         r
     };
@@ -326,7 +323,7 @@ impl World {
                 _ => LiveState::Starting,
             };
             let e = self.entries.entry(r.id).or_insert_with(|| Entry {
-                game_mode: r.game_mode.clone(),
+                module: r.module.clone(),
                 address: String::new(),
                 slots: r.slots,
                 bridge: r.bridge,
@@ -341,7 +338,7 @@ impl World {
             e.node = Some(node);
             e.slots = r.slots;
             e.bridge = r.bridge;
-            e.game_mode = r.game_mode;
+            e.module = r.module;
             e.heard = now;
             e.state = match e.bridge_state {
                 Some((s, at)) if now - at < QUIET && state != LiveState::Ending => s,
@@ -355,8 +352,8 @@ impl World {
 
     fn bridge(&mut self, instance: Uuid, msg: FromBridge, now: Instant) {
         match msg {
-            FromBridge::Hello { game_mode, protocol, .. } => {
-                tracing::info!("bridge of {instance} ({game_mode}) said hello, link version {protocol}");
+            FromBridge::Hello { module, protocol, .. } => {
+                tracing::info!("bridge of {instance} ({module}) said hello, link version {protocol}");
                 if let Some(s) = self.sessions.get_mut(&instance) {
                     s.protocol = Some(protocol);
                 }
@@ -433,18 +430,18 @@ impl World {
         let instances: Vec<LiveInstance> = self
             .entries
             .iter()
-            .filter(|(_, e)| !self.hidden.contains(&e.game_mode))
+            .filter(|(_, e)| !self.hidden.contains(&e.module))
             .map(|(id, e)| self.live(*id, e, &counts))
             .collect();
-        let mut modes: Vec<ModeEntry> = self.modes.iter().filter(|m| !self.hidden.contains(&m.name)).cloned().collect();
-        for m in &mut modes {
-            m.players = instances.iter().filter(|i| i.game_mode == m.name).map(|i| i.players).sum();
+        let mut modules: Vec<ModuleEntry> = self.modules.iter().filter(|m| !self.hidden.contains(&m.name)).cloned().collect();
+        for m in &mut modules {
+            m.players = instances.iter().filter(|i| i.module == m.name).map(|i| i.players).sum();
         }
-        Registry { version: 0, settled, lobby: self.lobby.clone(), modes, instances }
+        Registry { version: 0, settled, lobby: self.lobby.clone(), modules, instances }
     }
 
-    fn closing(&self, mode: &str) -> bool {
-        self.modes.iter().find(|m| m.name == mode).is_some_and(|m| m.closing)
+    fn closing(&self, module: &str) -> bool {
+        self.modules.iter().find(|m| m.name == module).is_some_and(|m| m.closing)
     }
 
     fn snapshot(&self, settled: bool) -> Snapshot {
@@ -455,7 +452,6 @@ impl World {
             bridges: self.sessions.keys().copied().collect(),
             old_bridges: self.sessions.iter().filter(|(_, s)| s.protocol.is_some_and(|p| p != bridge::PROTOCOL)).map(|(id, _)| *id).collect(),
             online: self.online.clone(),
-            watched: self.proxy.is_some_and(|p| self.sessions.contains_key(&p)),
             settled,
         }
     }
@@ -465,13 +461,13 @@ impl World {
     fn live(&self, id: Uuid, e: &Entry, counts: &HashMap<Uuid, u32>) -> LiveInstance {
         LiveInstance {
             id,
-            game_mode: e.game_mode.clone(),
+            module: e.module.clone(),
             address: e.address.clone(),
             slots: e.slots,
             bridge: e.bridge,
             state: e.state,
             accepting: e.accepting,
-            closing: self.closing(&e.game_mode),
+            closing: self.closing(&e.module),
             players: counts.get(&id).copied().unwrap_or(e.players),
         }
     }
@@ -482,7 +478,7 @@ mod tests {
     use super::*;
 
     fn reported(id: u128, state: AgentState, ready: bool) -> Reported {
-        Reported { id: Uuid::from_u128(id), game_mode: "smp".into(), slots: 50, bridge: false, port: Some(30000), state, ready }
+        Reported { id: Uuid::from_u128(id), module: "smp".into(), slots: 50, bridge: false, port: Some(30000), state, ready }
     }
 
     #[test]
@@ -533,16 +529,16 @@ mod tests {
         let mut w = World::default();
         let node = Uuid::from_u128(9);
         let mut v = reported(5, AgentState::Running, true);
-        v.game_mode = "velocity".into();
+        v.module = "velocity".into();
         w.agent(node, "127.0.0.1", vec![reported(1, AgentState::Running, true), v], Instant::now());
         w.hidden.insert("velocity".into());
-        w.modes = vec![ModeEntry { name: "smp".into(), label: Some("SMP".into()), icon: None, order: 1, closing: false, players: 0 }];
+        w.modules = vec![ModuleEntry { name: "smp".into(), label: Some("SMP".into()), icon: None, order: 1, closing: false, players: 0 }];
         let before = w.registry(true);
         let steve = |instance: Option<u128>| OnlinePlayer { id: Uuid::from_u128(77), name: "Steve".into(), instance: instance.map(Uuid::from_u128) };
         w.bridge(Uuid::from_u128(5), FromBridge::Online { players: vec![steve(Some(1))] }, Instant::now());
         let r = w.registry(true);
         assert_eq!(r.instances.len(), 1);
-        assert_eq!((r.instances[0].players, r.modes[0].players), (1, 1));
+        assert_eq!((r.instances[0].players, r.modules[0].players), (1, 1));
         assert!(same(&before, &r), "a player who joins is no reason to send Velocity the list again");
         // Once Velocity is seen to end, nobody is online.
         w.agent(node, "127.0.0.1", vec![reported(1, AgentState::Running, true)], Instant::now());
@@ -561,7 +557,7 @@ mod tests {
         let velocity = Uuid::from_u128(5);
         let (tx, mut out) = mpsc::unbounded_channel();
         w.sessions.insert(velocity, Session { id: 1, tx, protocol: None });
-        w.bridge(velocity, FromBridge::Hello { protocol: 1, instance: velocity, version: "0".into(), game_mode: "velocity".into(), slots: 1 }, Instant::now());
+        w.bridge(velocity, FromBridge::Hello { protocol: 1, instance: velocity, version: "0".into(), module: "velocity".into(), slots: 1 }, Instant::now());
         assert_eq!(w.snapshot(true).old_bridges, vec![velocity]);
         w.bridge(velocity, FromBridge::Online { players: vec![] }, Instant::now());
         let mut rx = ask(&mut w);

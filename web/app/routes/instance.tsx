@@ -75,7 +75,7 @@ function RestartDue({ instance }: { instance: InstanceDetail }) {
 export default function InstancePage({ params }: Route.ComponentProps) {
   const query = useSuspenseQuery({ ...instanceQuery(params.id), refetchInterval: 2_000 });
   const instance = query.data;
-  const name = instance.label ?? instance.game_mode;
+  const name = instance.label ?? instance.module;
   const { running } = instance;
   return (
     <Controls instance={instance}>
@@ -97,7 +97,7 @@ export default function InstancePage({ params }: Route.ComponentProps) {
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-heading text-lg font-semibold">{name}</h1>
           {running && <StateBadge instance={running} />}
-          <Link to={`/modules/${instance.game_mode}`} className="text-sm underline underline-offset-4">
+          <Link to={`/modules/${instance.module}`} className="text-sm underline underline-offset-4">
             Settings of this module
           </Link>
         </div>

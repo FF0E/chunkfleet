@@ -41,7 +41,7 @@ The goal is a medium to large Minecraft network with a lobby, SMP servers and la
 | Database | PostgreSQL only. MariaDB or Redis is added only on the day a specific third party plugin requires it, and then it serves that plugin alone. |
 | Messaging between servers | No Redis. Every bridge keeps one WebSocket to the core. |
 | Instance identity | A UUID, used everywhere. |
-| Game modes | An uploaded zip that holds a game module and acts as a blueprint. Server software and Java come from shared pools. |
+| Modules | Each kind of server is a module, an uploaded zip that acts as its blueprint. Server software and Java come from shared pools. |
 | Isolation | One memory limit per instance. The agent runs as root, instances run as the ordinary user `mc`. |
 | Cloudflare | In front of the core's public address, for the browser and for agents and bridges. Player traffic never goes through it. |
 | Player traffic | A direct connection between Velocity and the game servers, provided by the owner. |
@@ -49,7 +49,7 @@ The goal is a medium to large Minecraft network with a lobby, SMP servers and la
 | Panel users | The owner only. No accounts or roles. |
 | Delivery | Everything is built before the network goes live. |
 | First content | A vanilla SMP offered on four server programs: Paper, Folia, Fabric and Pumpkin. The lobby runs on Pumpkin. Minigames come second. |
-| Minecraft version | One version for every server on the network. Today that is 26.3. |
+| Minecraft version | One version for every server on the network, always the newest one possible. Today that is 26.3. |
 | Operating system | Linux with systemd, on 64 bit x86 or ARM. A current Debian or Ubuntu is assumed. |
 
 ## 2. The parts
@@ -62,7 +62,7 @@ The goal is a medium to large Minecraft network with a lobby, SMP servers and la
 | PostgreSQL | | Anywhere, including a hosted service | Everything that must survive a restart |
 | Velocity | | One node | The only public entry point for players |
 
-The core is one program and one process. Inside, the panel side and the game side are separate packages with a narrow interface between them, so they can be split into two processes later if that is ever needed.
+The core is one program and one process. Inside, the panel side and the game side are separate parts with a narrow interface between them, so they can be split into two processes later if that is ever needed.
 
 ```
 MANAGEMENT AND DATA (every arrow dials out to the core's address:
@@ -81,7 +81,7 @@ PLAYERS (a direct connection, never through Cloudflare)
 
 On a single machine all of these run side by side and every address is 127.0.0.1.
 
-The owner manages three things, and the panel has one page for each. A node is a machine that can run servers. A game mode is an uploaded package. An instance is one running copy of a game mode on a node, and it is always created by the system.
+The owner manages three things, and the panel has one page for each. A node is a machine that can run servers. A module is something to run on them, such as a game, an SMP or Velocity, and comes as a zip. An instance is one running copy of a module on a node, and it is always created by the system.
 
 ## 3. Core
 
@@ -89,14 +89,14 @@ The owner manages three things, and the panel has one page for each. A node is a
 
 | Page | What it does |
 |---|---|
-| Nodes | Shows the install command for a new node. Sets each node's memory budget, accepted game modes, game address, port range and the core address it uses. Shows whether it is online. |
-| Modules | The inventory of uploaded packages. Upload a zip or import one from a URL. Each module has a page of its own with its settings, its versions, the node it runs on, and the switch that turns it on and off. |
+| Nodes | Shows the install command for a new node. Sets each node's memory budget, accepted modules, game address, port range and the core address it uses. Shows whether it is online. |
+| Modules | The inventory. Upload a zip or import one from a URL. Each module has a page of its own with its settings, its versions, the node it runs on, and the switch that turns it on and off. |
 | Instances | Lists what runs, grouped by node or by module, with state, players and age, and why past instances ended. Each instance has a page of its own with its players, its controls and its log. |
 | Settings | Addresses, lobby module and secrets. |
 
 Section 5 describes settings and controls. The panel draws both from what a module says about itself.
 
-Every page also shows notices. A notice is a problem that is true right now, such as a server Velocity cannot reach, a refused login, a silent node, or a game mode that keeps failing to start. Notices are worked out from the current state, so each one disappears by itself when its problem is gone.
+Every page also shows notices. A notice is a problem that is true right now, such as a server Velocity cannot reach, a refused login, a silent node, or a module that keeps failing to start. Notices are worked out from the current state, so each one disappears by itself when its problem is gone.
 
 ### Addresses and login
 
@@ -114,38 +114,40 @@ The core keeps one store of files, each saved under the SHA-256 fingerprint of i
 
 | Kind | Where it comes from |
 |---|---|
-| Package | A zip uploaded in the browser (up to Cloudflare's limit of 100 MB on Free and Pro) or imported from a URL, which the core downloads itself |
+| Modules | Zips uploaded in the browser (up to Cloudflare's limit of 100 MB on Free and Pro) or imported from a URL, which the core downloads itself |
 | Java | Downloaded by the core from Adoptium, for each processor architecture the nodes have |
 | Server software | Downloaded by the core from PaperMC's download service (Paper, Folia, Velocity), Fabric's meta service, or Pumpkin's download page |
-| Pinned files | Third party plugins and mods that a package names by address and fingerprint. The core downloads them, so the zip itself stays small. |
+| Pinned files | Third party plugins and mods that a module names by address and fingerprint. The core downloads them, so the zip itself stays small. |
 | Agent and bridge | Shipped inside the core's own release, so their versions can never drift apart |
 
 Agents fetch everything from the core and check the fingerprint. This gives one download path, identical files on every node, and one place that knows how to talk to outside services.
 
 Paper and Folia need one extra step. The file from PaperMC's service is only a launcher. On its first start in a folder it downloads Mojang's server and patches it, which takes time, needs the internet, and would happen again for every disposable instance. The core therefore prepares them once: it runs the launcher in its patch only mode into a folder and stores that folder. Instances start from the prepared folder, read only, with nothing to download and nothing to patch. Velocity and Pumpkin are plain programs and need no preparing. Fabric, Forge and NeoForge servers are persistent in practice, and a persistent server sets itself up once in its own folder on its first start, so they need no preparing either.
 
-When a package version is activated, the core resolves the platform version to one exact build and pins it. A package can name that build itself. Otherwise the core takes the newest one, and only among builds marked as stable. Today that matters: Paper 26.4.1 has only alpha builds, and the newest stable line is 26.3. PaperMC's service also states the minimum Java version and the recommended start flags for each version, so the core keeps no table of its own for those.
+When a version of a module is made active, the core resolves the platform version to one exact build and pins it. A module can name that build itself. Otherwise the core takes the newest one, and only among builds marked as stable. Today that matters: Paper 26.4.1 has only alpha builds, and the newest stable line is 26.3. PaperMC's service also states the minimum Java version and the recommended start flags for each version, so the core keeps no table of its own for those.
+
+The core deletes what no module uses any more. The zip of every version stays as long as its module exists, because it may be the only copy, and going back to it must always work. Server programs and Java stay for the active versions only, since the exact build of an older version can be fetched again. While something that an active version needs is still missing, nothing is deleted, so the version before stays at hand.
 
 ### The scheduler
 
 Every two seconds the scheduler compares what should exist with what exists and adjusts the list of instances.
 
-For a disposable game mode it counts the instances that are ready, are accepting players and have free slots, plus those still starting. If that is below the minimum, and the total is below the maximum, it creates one. The minimum is at least one, because nothing starts an instance on demand. If more than the minimum have been idle for longer than the idle time, it removes one, using the two steps in section 9. For a persistent server that is switched on, it makes sure exactly one instance exists on the node the owner chose.
+For a module with disposable instances it counts those that are ready, are accepting players and have free slots, plus those still starting. If that is below the minimum, and the total is below the maximum, it creates one. The minimum is at least one, because nothing starts an instance on demand. If more than the minimum have been idle for longer than the idle time, it removes one, using the two steps in section 9. For a persistent server that is switched on, it makes sure exactly one instance exists on the node the owner chose.
 
-Placement uses one rule. Among the nodes that are online, accept the game mode and have enough memory budget left, pick the one with the largest share of its budget still free. There are no weights.
+Placement uses one rule. Among the nodes that are online, accept the module and have enough memory budget left, pick the one with the largest share of its budget still free. There are no weights.
 
-When the active version of a game mode changes, the core marks the instances of the old version as closing. Velocity stops sending players to them, and they are removed as they become empty.
+When the active version of such a module changes, the core marks the instances of the old version as closing. Velocity stops sending players to them, and they are removed as they become empty.
 
-A whole game mode can be closed in the same way. Running matches finish, no new instance starts, and no player is sent to it. Once it is empty it can be removed, and its files leave the nodes.
+A whole module can be closed in the same way. Running matches finish, no new instance starts, and no player is sent to it. Once it is empty it can be removed, and its files leave the nodes.
 
 Six guards keep the scheduler from doing damage:
 
 1. After the core starts, or after many bridges reconnect at once, the scheduler waits until the live list has settled. Otherwise it would see an empty list and start a full set of everything.
-2. Each game mode has a start timeout. An instance that is not ready in time is stopped and counts as a failed start.
+2. Each module has a start timeout. An instance that is not ready in time is stopped and counts as a failed start.
 3. Only starts that an agent confirmed count as failures. After three in a row, the scheduler retries with a growing delay and the panel shows the error. It never stops trying for good, because that could empty the lobby overnight.
 4. Instances that are still starting on a node that has gone silent stop counting toward the minimum after a short grace period.
 5. An agent starts at most two instances at the same time, because booting is the most CPU hungry moment in an instance's life.
-6. After a cold start, Velocity and the persistent servers come first, then the lobby game mode, then everything else.
+6. After a cold start, Velocity and the persistent servers come first, then the lobby, then everything else.
 
 The scheduler's decisions are written as plain functions that take the wanted state and the observed state and return actions. They can then be tested with tables of cases, without any server running.
 
@@ -180,7 +182,7 @@ The token works once. The script downloads the agent for the node's processor ar
 
 ```
 /opt/chunkfleet/
-  store/        files from the core: packages, Java, server software
+  store/        files from the core: modules, Java, server software
   instances/    one folder for each disposable instance, named by its UUID
   persistent/   one folder for each persistent server, named by its UUID
   trash/        removed persistent servers and crashed instances, kept for a while
@@ -191,20 +193,22 @@ The store belongs to root and is read only for `mc`, so no instance can alter a 
 
 ### Two rules for handling files
 
-Packages are unpacked so that no entry can land outside its own folder, and links inside a zip are refused. A zip imported from a URL is not trusted just because it arrived through the panel.
+A zip is unpacked so that no entry can land outside its own folder, and links inside it are refused. A zip imported from a URL is not trusted just because it arrived through the panel.
 
 Everything inside an instance folder is done as `mc`, never as root. A server process controls its own folder and could plant a link in it, and a root process that writes there could be steered to any file on the machine.
 
 ### Preparing and starting an instance
 
-1. Make sure the package, its shared layers, the server software and the Java version are in the store.
-2. Create the instance folder and copy into it the shared layers and then the package. The copy uses reflinks where the file system supports them, which makes it nearly instant.
-3. Fill in placeholders in the files the package names.
+1. Make sure the module's zip, its shared layers, the server software and the Java version are in the store.
+2. Create the instance folder and copy into it the shared layers and then the module itself. The copy uses reflinks where the file system supports them, which makes it nearly instant.
+3. Fill in placeholders in the files the module names.
 4. Take a free port from the agent's own table of ports. The agent never tests whether a port is in use, because a server that is still booting has not opened its port yet. The range stays below 32768, where Linux starts handing out ports for outgoing connections.
 5. Apply the platform profile: write the network settings and put the bridge in place.
 6. Start the server.
 
-A persistent server is copied only once, when it is created. At every later start the agent fills in the placeholders again and replaces the paths the package marks as managed, such as its plugins' jars. It touches nothing else in the folder. Steps 4 to 6 also happen at every start. A changed database password, a new plugin version or a new bridge therefore reaches an SMP or Velocity at its next restart, and its world is never touched.
+The files of a new version are fetched as soon as the list names them. A server that runs is not stopped before they are there, so a restart never waits for a download.
+
+A persistent server is copied only once, when it is created. At every later start the agent fills in the placeholders again and replaces the paths the module marks as managed, such as its plugins' jars. It touches nothing else in the folder. Steps 4 to 6 also happen at every start. A changed database password, a new plugin version or a new bridge therefore reaches an SMP or Velocity at its next restart, and its world is never touched.
 
 ```bash
 ID=3f9a1c2e-7b4d-4c1e-9a52-0d6e8f1b2a47
@@ -221,7 +225,7 @@ systemd-run --unit=mc-$ID --uid=mc \
 
 An instance can also have a priority and a core limit. The priority, systemd's `CPUWeight`, is its share while the processor is busy and takes nothing away otherwise. The core limit, `CPUQuota`, always holds. A server that reaches it pauses until the current period ends, so the period is 20 ms instead of systemd's 100 ms, which would be two ticks of the game. Both change on a running server within seconds, without a restart.
 
-A game mode can also state a CPU weight, which becomes one more property. A higher weight for Velocity and the lobby keeps them responsive next to a busy server, and it costs nothing while the machine has CPU to spare.
+A module can also state a CPU weight, which becomes one more property. A higher weight for Velocity and the lobby keeps them responsive next to a busy server, and it costs nothing while the machine has CPU to spare.
 
 Settings for the bridge and the forwarding secret travel in an environment file that only `mc` can read. They are not put on the command line, because systemd shows a unit's command and environment to every local user.
 
@@ -237,19 +241,19 @@ A profile is a small table inside the agent that says how one platform is starte
 
 | Platform | Start | Forwarding secret | Other settings the agent writes |
 |---|---|---|---|
-| Paper and Folia | The prepared folder | Environment (`PAPER_VELOCITY_SECRET`) | `server.properties`: address, port, `online-mode=false`, compression, player limit from the slots, management interface. `eula.txt`. Velocity forwarding switched on in `config/paper-global.yml`. Bridge in `plugins/`, if the game mode uses one. |
+| Paper and Folia | The prepared folder | Environment (`PAPER_VELOCITY_SECRET`) | `server.properties`: address, port, `online-mode=false`, compression, player limit from the slots, management interface. `eula.txt`. Velocity forwarding switched on in `config/paper-global.yml`. Bridge in `plugins/`, if the module uses one. |
 | Fabric | The launcher file | Environment (`FABRIC_PROXY_SECRET`) | `server.properties` and `eula.txt` as above |
 | Forge and NeoForge | The start files from the zip, run with the pooled Java, with the heap written to `user_jvm_args.txt` | The Proxy Compatible Forge configuration file | `server.properties` and `eula.txt` as above |
 | Pumpkin | One native program, no Java | `pumpkin.toml` | `pumpkin.toml`: address and port, the proxy switch and Velocity forwarding on, Bedrock off, management interface |
 | Velocity | The proxy file | Environment (`VELOCITY_FORWARDING_SECRET`) | `velocity.toml`: bind address and modern forwarding. Bridge in `plugins/`. |
 
-Game modules therefore contain no network settings and no secrets. The forwarding mods themselves (FabricProxy-Lite, Proxy Compatible Forge) are part of the game module or of a shared layer.
+Modules therefore contain no network settings and no secrets. The forwarding mods themselves (FabricProxy-Lite, Proxy Compatible Forge) are part of the module or of a shared layer.
 
 The agent controls a game server without any plugin through the Minecraft Server Management Protocol. It is built into the server programs, and the agent opens it on loopback with a secret it creates at each start. It offers a fixed set of actions: a message to everyone, kick, allowlist, bans, operators, settings, game rules, save and stop. It also tells the agent when the server has started. Paper, Folia and Fabric have it because Minecraft itself has had it since 1.21.9, and Pumpkin has it too.
 
 It cannot run a free console command. The older remote console, RCON, can, but Pumpkin removed RCON in October 2026, so it is no longer common to all four. RCON can be added for the Java servers alone if free commands from the panel turn out to be needed. Velocity has neither and receives commands through its bridge.
 
-Every server on the network runs the same Minecraft version, because Velocity passes traffic along without translating between versions. The version to use is the newest one that all chosen server programs support. Today that is 26.3: Paper and Folia have stable builds for it, FabricProxy-Lite is tagged for it, and Pumpkin's recent builds target it.
+Every server on the network runs the same Minecraft version, because Velocity passes traffic along without translating between versions. The version to use is the newest one that all chosen server programs support with a stable build, and the network moves to it as soon as there is one. Today that is 26.3: Paper and Folia have stable builds for it, FabricProxy-Lite is tagged for it, and Pumpkin's recent builds target it.
 
 Pumpkin deserves a warning. Its own site calls it early development and says that not every vanilla mechanic is in yet. As a lobby that matters little, and its low use of memory and CPU is a real gain there. As an SMP it is a test world, where players will meet missing features. It also cannot run LuckPerms, so ranks do not apply inside a Pumpkin server.
 
@@ -257,16 +261,16 @@ The earlier project recorded traps with Pumpkin, and the profile has to guard ag
 
 1. A mistake in `pumpkin.toml` makes Pumpkin fall back to its defaults without saying so: port 25565 on every address with the proxy switched off. The agent therefore checks after every start that a server listens exactly where it was told to, and stops it otherwise. This check is cheap and applies to every server program.
 2. Bedrock support is on by default and lets players in past Velocity. The profile switches it off.
-3. Pumpkin skips a plugin whose permissions nobody has approved, and under systemd there is no terminal to approve them in. They must be approved in the package.
+3. Pumpkin skips a plugin whose permissions nobody has approved, and under systemd there is no terminal to approve them in. They must be approved in the module.
 4. An empty forwarding secret refuses every login.
 5. Its plugin interface is still early and changes between versions. A plugin must be built for the exact Pumpkin version in use.
-6. Version 0.2.2 never frees the memory of a player who left. The core restarts such a server while it is empty, before its memory runs out.
+6. Version 0.2.2 never frees the memory of a player who left, about 1 MB for each visit to a lobby. A server that reaches its limit is killed and is back after some twelve seconds. Pumpkin has corrected this for Minecraft 26.4, so it ends with the move to that version.
 
 Compression between Velocity and a server is a setting of each node. It is switched off when the two share a machine or a private network, where it only costs CPU, and left on when the connection crosses the internet, where it saves traffic.
 
 ### Placeholders
 
-A package can name text files in which the agent fills in placeholders such as `${PG_HOST}` or `${LUCKPERMS_DB_PASSWORD}`. The values are the addresses from the Settings page and the settings the package itself declares, which the owner fills in on the module's page. This is how any plugin's configuration, LuckPerms included, receives its database address and password without the agent knowing anything about that plugin.
+A module can name text files in which the agent fills in placeholders such as `${PG_HOST}` or `${LUCKPERMS_DB_PASSWORD}`. The values are the addresses from the Settings page and the settings the module itself declares, which the owner fills in on the module's page. This is how any plugin's configuration, LuckPerms included, receives its database address and password without the agent knowing anything about that plugin.
 
 Only the named files are treated this way, so a third party file that happens to contain similar text is left alone. If a value is missing, the instance does not start and the panel names the missing setting.
 
@@ -284,12 +288,12 @@ A disposable instance's folder is deleted when the instance ends normally. If it
 
 A persistent server is never deleted because it is missing from the list. A missing entry only stops it. Deleting needs an explicit instruction from the panel, and even then the folder moves to the trash and stays there for a week. A restored database or a fault in the core can therefore never delete a world.
 
-## 5. Game mode packages
+## 5. Modules
 
-A package is a zip with a game module: plugins or mods, configuration and maps. One small file at the top describes it.
+A module is a zip with plugins or mods, configuration and maps. One small file at the top describes it.
 
 ```toml
-# gamemode.toml
+# module.toml
 name       = "bedwars"
 label      = "Bed Wars"         # how the lobby menu shows it
 icon       = "red_bed"          # the item that stands for it in the menu
@@ -316,14 +320,14 @@ url    = "https://example.com/WorldEdit.jar"
 sha256 = "the fingerprint of that file"
 ```
 
-Optional fields override what is otherwise derived or add to it: `java`, `heap`, `flags`, `start`, `cpu_weight` for the priority, `cpus` for the core limit, `start_timeout`, `menu` for whether the lobby menu shows it, `port` for a fixed port, which Velocity needs, `ports` for extra ports such as a voice chat port on UDP, and `managed` for the paths of a persistent server that are replaced at every start. The file name in such a path may have a `*`. `plugins/*.jar` makes the plugins' jars the package's own: at every start the old ones go and the package's come, so a plugin that was updated, renamed or dropped never stays behind, while everything the plugins save in their folders stays.
+Optional fields override what is otherwise derived or add to it: `java`, `heap`, `flags`, `start`, `cpu_weight` for the priority, `cpus` for the core limit, `start_timeout`, `menu` for whether the lobby menu shows it, `port` for a fixed port, which Velocity needs, `ports` for extra ports such as a voice chat port on UDP, and `managed` for the paths of a persistent server that are replaced at every start. The file name in such a path may have a `*`. `plugins/*.jar` makes the plugins' jars the module's own: at every start the old ones go and the module's come, so a plugin that was updated, renamed or dropped never stays behind, while everything the plugins save in their folders stays.
 
-`build` is a number for Paper, Folia and Velocity, the versions of the loader and the installer for Fabric, such as `0.20.1 2.0.1`, and what follows the plus sign for Pumpkin, such as `26.3-26.60`. With it, the same package always runs the same program, and Git shows when that changed.
+`build` is a number for Paper, Folia and Velocity, the versions of the loader and the installer for Fabric, such as `0.20.1 2.0.1`, and what follows the plus sign for Pumpkin, such as `26.3-26.60`. With it, the same version of a module always runs the same program, and Git shows when that changed.
 
-The first content needs only persistent servers. Its packages lie in the repository [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules), one folder each. Two of the description files, without their settings:
+The first content needs only persistent servers. Its modules lie in the repository [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules), one folder each. Two of the description files, without their settings:
 
 ```toml
-# gamemode.toml of the SMP on Paper
+# module.toml of the SMP on Paper
 name       = "smp-paper"
 label      = "SMP on Paper"
 icon       = "grass_block"
@@ -331,15 +335,15 @@ order      = 1
 platform   = "paper"
 version    = "26.3"
 build      = 277
-memory     = "1536M"
-slots      = 50
+memory     = "3G"
+slots      = 20
 persistent = true
 base       = ["common-paper"]    # LuckPerms and its configuration
 render     = ["server.properties"]
 ```
 
 ```toml
-# gamemode.toml of Velocity
+# module.toml of Velocity
 name       = "velocity"
 platform   = "velocity"
 version    = "4.4.1"
@@ -354,33 +358,33 @@ render     = ["velocity.toml", "plugins/luckperms/config.yml"]
 managed    = ["plugins/*.jar", "plugins/bStats/config.txt"]   # everything else the plugins save is never touched
 ```
 
-The first content consists of six such packages: Velocity, the lobby on Pumpkin, and the SMP on Paper, Folia, Fabric and Pumpkin. A shared layer comes on top for what several of them have in common.
+The first content consists of six such modules: Velocity, the lobby on Pumpkin, and the SMP on Paper, Folia, Fabric and Pumpkin. A shared layer comes on top for what several of them have in common.
 
-These packages stay as close to the official files as they can. The branch `official` of their repository holds only what the makers publish and what each program writes by itself at its first start, and `main` is that branch with our changes on top. Git therefore shows every line that is ours, and a new official version is merged in like any other change. Plugins and mods lie there as jars. The server programs do not: `version` and `build` name the exact one, and the store shares it between packages. Pumpkin's program alone is larger than GitHub allows for a file, and a prepared Paper or Folia contains Mojang's code, which nobody else may pass on. Few changes are needed, because the platform profile already writes what every network needs.
+These modules stay as close to the official files as they can. The branch `official` of their repository holds only what the makers publish and what each program writes by itself at its first start, and `main` is that branch with our changes on top. Git therefore shows every line that is ours, and a new official version is merged in like any other change. Plugins and mods lie there as jars. The server programs do not: `version` and `build` name the exact one, and the store shares it between modules. Pumpkin's program alone is larger than GitHub allows for a file, and a prepared Paper or Folia contains Mojang's code, which nobody else may pass on. Few changes are needed, because the platform profile already writes what every network needs.
 
-`persistent` has no default. A package that does not state it is refused, so a forgotten line can never turn an SMP into a disposable server and cost its world.
+`persistent` has no default. A module that does not state it is refused, so a forgotten line can never turn an SMP into a disposable server and cost its world.
 
 At upload the core checks that every placeholder in the files named in `render` has a setting or an address behind it.
 
-The package is a blueprint. It is unpacked once on each node and never run in place. Every instance is a fresh copy, and nothing an instance writes ever flows back.
+A module is a blueprint. It is unpacked once on each node and never run in place. Every instance is a fresh copy, and nothing an instance writes ever flows back.
 
-Each upload is a new version, stored under its fingerprint. The game mode points at one active version, and switching back to an older one is one click.
+Each upload is a new version of the module, stored under its fingerprint. One version is active, and switching back to an older one is one click.
 
-A shared layer is a package that cannot run by itself and is copied before the game module. It exists so that plugins every server needs, such as LuckPerms and its configuration, live in one place. Updating the layer updates every game mode that names it the next time an instance starts. A layer has its own page among the modules, where its settings are filled in once for every game mode that uses it.
+A shared layer is a module that cannot run by itself and is copied before the one that names it. It exists so that plugins every server needs, such as LuckPerms and its configuration, live in one place. Updating the layer updates every module that names it the next time an instance starts. A layer has its own page among the modules, where its settings are filled in once for every module that uses it.
 
-A persistent game mode, such as an SMP or Velocity itself, uses its package once to create its folder. After that the folder is the truth. A later version replaces only the files with placeholders and the paths marked as managed, and never anything else, so a world is safe. It has an on and off switch in the panel, so it can be stopped for work on its folder without being started again.
+A persistent module, such as an SMP or Velocity itself, uses its zip once to create its folder. After that the folder is the truth. A later version replaces only the files with placeholders and the paths marked as managed, and never anything else, so a world is safe. It has an on and off switch in the panel, so it can be stopped for work on its folder without being started again.
 
-The label, icon and order exist so that the lobby menu can build itself. Adding a game mode in the panel adds it to the menu, and closing it takes it out.
+The label, icon and order exist so that the lobby menu can build itself. Adding a module in the panel adds it to the menu, and closing it takes it out.
 
-A game mode with `bridge = false` runs without the bridge. This is meant for servers that have nothing to report about a game: an SMP on any server program, or the lobby. The core learns the address and port from the agent, Velocity registers the server, checks that it answers before sending anyone, and counts its players itself. Such a server joins the network without any plugin or mod of ours, which avoids writing and maintaining a bridge for Fabric, Forge, NeoForge and Pumpkin. The first content, four SMP servers and a Pumpkin lobby, needs no bridge at all except the one in Velocity.
+A module with `bridge = false` runs without the bridge. This is meant for servers that have nothing to report about a game: an SMP on any server program, or the lobby. The core learns the address and port from the agent, Velocity registers the server, checks that it answers before sending anyone, and counts its players itself. Such a server joins the network without any plugin or mod of ours, which avoids writing and maintaining a bridge for Fabric, Forge, NeoForge and Pumpkin. The first content, four SMP servers and a Pumpkin lobby, needs no bridge at all except the one in Velocity.
 
 ### A module describes itself
 
 The panel knows no module by name. A module describes what can be changed about it, its settings, and what can be done with it while it runs, its controls. The panel draws both from that description. A new minigame therefore brings its own page without a change to the panel, and so does a new version of an old one.
 
-Settings and the inputs of controls are made of the same fields. A field has a label, an optional help text and a default, and its kind follows from what the package writes:
+Settings and the inputs of controls are made of the same fields. A field has a label, an optional help text and a default, and its kind follows from what the module writes:
 
-| The package writes | The panel shows |
+| The module writes | The panel shows |
 |---|---|
 | `options = ["easy", "hard"]` | A choice |
 | `default = true` or `default = false` | A switch |
@@ -390,9 +394,9 @@ Settings and the inputs of controls are made of the same fields. A field has a l
 
 The core checks every value against the same description. A wrong value is refused with the reason and never reaches a configuration file.
 
-**Settings.** Every module has the same standard settings: memory, core limit, priority, player limit, start timeout, and for the lobby menu its name, icon, place and whether it is shown at all. The values in `gamemode.toml` are only their defaults. The module's own settings come on top, and each fills a placeholder in its files. A module that starts fresh servers will also have the size of its pool: how many instances stay ready, how many there may be, and how long one may be idle.
+**Settings.** Every module has the same standard settings: memory, core limit, priority, player limit, start timeout, and for the lobby menu its name, icon, place and whether it is shown at all. The values in `module.toml` are only their defaults. The module's own settings come on top, and each fills a placeholder in its files. A module that starts fresh servers will also have the size of its pool: how many instances stay ready, how many there may be, and how long one may be idle.
 
-What the owner sets belongs to the module and not to a version of it. It stays when a new version is uploaded, and every setting can go back to the package's default. A value that a new version no longer allows counts as not set, and the panel says so.
+What the owner sets belongs to the module and not to a version of it. It stays when a new version is uploaded, and every setting can go back to the default in the file. A value that a new version no longer allows counts as not set, and the panel says so.
 
 The core limit, the priority, the menu entry and the start timeout take effect within seconds. Everything else reaches a server at its next start. The agent remembers what each server started with, so the panel shows when a restart is due, also when a new version was made active.
 
@@ -415,7 +419,7 @@ label   = "Kit"
 options = ["archer", "knight"]
 ```
 
-The core passes such a control to the bridge of the one instance, and the game's code answers it, as section 7 shows. A plugin that somebody else wrote has commands instead of our code. For it a control can name the one console command it stands for, such as `command = "pvp start ${KIT}"`. The panel still cannot run a free command on a game server, because the package fixes the command and the core checks the inputs.
+The core passes such a control to the bridge of the one instance, and the game's code answers it, as section 7 shows. A plugin that somebody else wrote has commands instead of our code. For it a control can name the one console command it stands for, such as `command = "pvp start ${KIT}"`. The panel still cannot run a free command on a game server, because the module fixes the command and the core checks the inputs.
 
 ## 6. The game side of the core
 
@@ -425,12 +429,12 @@ Every bridge keeps one WebSocket open to the core, at the same address its node 
 
 | Direction | Message | Content |
 |---|---|---|
-| Bridge to core | hello | UUID, bridge version, game mode, address and port, slots |
+| Bridge to core | hello | UUID, bridge version, module, address and port, slots |
 | Bridge to core | state | State (starting, ready, ending), whether it accepts players, players and free slots. Sent on every change and every few seconds, from the server's own tick. |
 | Bridge to core | online | Everyone who is online, and the instance each one is on. Only from Velocity, on connect and then at most once a second after a change. |
 | Bridge to core | batch | A numbered batch of counters and records |
 | Bridge to core | request | Read or write stored data, publish a message |
-| Core to bridge | registry | The full list of live instances and of game modes on connect, then every change. Sent to Velocity and to lobbies. |
+| Core to bridge | registry | The full list of live instances and of modules on connect, then every change. Sent to Velocity and to lobbies. |
 | Core to bridge | command | Run this console command. Used for Velocity, which has no management interface. |
 | Core to bridge | act | Move, message or kick these players. Used for Velocity, which answers with a result. |
 | Core to bridge | control | Run a control of the module's own, with its inputs and the player it is about. The game answers with a result. |
@@ -456,25 +460,25 @@ One part of the program owns this list and the record of which instance holds wh
 
 Velocity's bridge decides where a player goes, from its own copy of the live list and its own count of players. The scheduler decides where an instance goes. Neither needs the other at that moment, and moving a player never needs the core.
 
-Every game mode is registered in Velocity as a server name of its own, such as `bedwars`, that stands for the whole mode. When anything connects a player to that name, Velocity's bridge steps in and picks a real instance: the fullest one of that mode that is ready, accepts players and has room. If there is none, it tells the player at once that no game is free. Because it is the only part that moves players, it always knows how many it has already sent to each instance. A server without a bridge counts as ready as soon as it answers Velocity, and it accepts players for as long as it has room.
+Every module is registered in Velocity as a server name of its own, such as `bedwars`, that stands for all its instances. When anything connects a player to that name, Velocity's bridge steps in and picks a real one: the fullest that is ready, accepts players and has room. If there is none, it tells the player at once that no game is free. Because it is the only part that moves players, it always knows how many it has already sent to each instance. A server without a bridge counts as ready as soon as it answers Velocity, and it accepts players for as long as it has room.
 
-Sending a player to a game is therefore the standard connect request that every Minecraft network plugin already knows. It travels from the server to Velocity over the player's own connection, which already exists and is direct. Our bridge uses it, a bought plugin can use it, a server without a bridge can use it, and `/lobby` is nothing more than a connect to the lobby mode.
+Sending a player to a game is therefore the standard connect request that every Minecraft network plugin already knows. It travels from the server to Velocity over the player's own connection, which already exists and is direct. Our bridge uses it, a bought plugin can use it, a server without a bridge can use it, and `/lobby` is nothing more than a connect to the lobby module.
 
-The accepting flag is what keeps players out of running matches. A game mode switches it off when its match starts. Without it, a match that began with ten of sixteen players would look like the best place for the next player.
+The accepting flag is what keeps players out of running matches. A game switches it off when its match starts. Without it, a match that began with ten of sixteen players would look like the best place for the next player.
 
 The instance has the last word. News that a match has started takes a moment to reach Velocity, so a player can arrive a moment too late. The instance then refuses the join, and Velocity's bridge tries the next instance or returns the player to the lobby.
 
 Velocity's bridge also uses its copy to choose a lobby for a player who joins the network and to send players back to a lobby when their server kicks them or closes. Logging in and moving between servers therefore never wait for the core, and both keep working while the core cannot be reached. The bridge saves its copy to disk and loads it before Velocity opens its port, so even after a restart it can place players at once.
 
-A player may connect to the name of a game mode, but not straight to one instance unless the system sent them there. Velocity's own `/server` command is open to every player by default and would otherwise let anyone jump into any match.
+A player may connect to the name of a module, but not straight to one instance unless the system sent them there. Velocity's own `/server` command is open to every player by default and would otherwise let anyone jump into any match.
 
 Velocity's bridge also reports what only it can see: a server it cannot reach, or one that refuses its login. That nearly always means a closed firewall or a wrong forwarding secret, and with servers on different public machines it is the most likely fault of all. The core turns these reports into notices.
 
-The registry message carries the list of game modes too, with label, icon, order, state and player totals. Velocity's bridge passes that list on to the lobby as plugin messages, over the connections of the players who are standing there.
+The registry message carries the list of modules too, with label, icon, order, state and player totals. Velocity's bridge passes that list on to the lobby as plugin messages, over the connections of the players who are standing there.
 
-The lobby shows the list as a chest menu, the way large public networks do. That is the job of a small plugin of the lobby's own. It opens the chest, and when a player clicks an entry it sends the standard connect request for that game mode. This plugin belongs to the lobby module and not to the system. It never connects to the core, which keeps it small enough to write for any server program, Pumpkin included. Velocity itself offers only `/lobby`, which takes a player back from anywhere, and has no menu to draw.
+The lobby shows the list as a chest menu, the way large public networks do. That is the job of a small plugin of the lobby's own. It opens the chest, and when a player clicks an entry it sends the standard connect request for that module. This plugin belongs to the lobby module and not to the system. It never connects to the core, which keeps it small enough to write for any server program, Pumpkin included. Velocity itself offers only `/lobby`, which takes a player back from anywhere, and has no menu to draw.
 
-The earlier project already has such a lobby for Pumpkin: about two hundred lines that make an empty world, hand out a compass and open a chest with one entry for each game mode. It can be lifted. Only the way it receives its list has to change. If a Pumpkin plugin turns out to be unable to receive plugin messages, the list reaches the lobby as a small file that the agent keeps up to date in the lobby's folder, and the plugin reads that file.
+The earlier project already has such a lobby for Pumpkin: about two hundred lines that make an empty world, hand out a compass and open a chest with one entry for each game. It can be lifted. Only the way it receives its list has to change. If a Pumpkin plugin turns out to be unable to receive plugin messages, the list reaches the lobby as a small file that the agent keeps up to date in the lobby's folder, and the plugin reads that file.
 
 ### Stored game data
 
@@ -482,11 +486,11 @@ The core carries and stores three shapes that know nothing about any particular 
 
 | Shape | What it is | Example |
 |---|---|---|
-| Counter | A number per player, per game mode, per name | bedwars, kills, 153 |
+| Counter | A number per player, per module, per name | bedwars, kills, 153 |
 | Record | An event that is only ever added, with a JSON body | a finished match with teams and scores |
-| Document | One JSON object per player, per game mode | chosen kit, quest progress, settings |
+| Document | One JSON object per player, per module | chosen kit, quest progress, settings |
 
-A new game mode needs no change to the database, the bridge or the core. It uses new names.
+A new game needs no change to the database, the bridge or the core. It uses new names.
 
 Counters and records travel in numbered batches. The core stores the last batch number of each instance in the same database transaction as the batch itself. A batch that arrives twice after a reconnect is then recognised and ignored, even across a restart of the core, so nothing is counted twice.
 
@@ -507,14 +511,14 @@ net.stats().top("kills", 10);              // answered a moment later, for a lea
 net.events().emit("match_end", json);      // record
 net.data().get(player);                    // document, from the copy loaded at join
 net.data().set(player, json);              // document, saved in the background
-net.players().send(player, "bedwars");     // move a player to a game mode
+net.players().send(player, "bedwars");     // move a player to another module
 net.instance().accepting(false);           // the match has started, send nobody else
 net.instance().finish();                   // this instance is done
 net.controls().on("start", call -> match.start());                                // a control of the module's own
 net.controls().on("kit", call -> give(call.player(), call.input("KIT")));
 ```
 
-A server counts as ready when it has finished loading, unless the game mode says it will announce readiness itself. On shutdown the bridge sends what is left in its buffer, waits a few seconds for confirmation, and says goodbye.
+A server counts as ready when it has finished loading, unless the module says it will announce readiness itself. On shutdown the bridge sends what is left in its buffer, waits a few seconds for confirmation, and says goodbye.
 
 ## 8. Database
 
@@ -522,11 +526,11 @@ PostgreSQL can be installed next to the core or be a hosted service. Its connect
 
 | Database | Holds | Who connects |
 |---|---|---|
-| `panel` | Nodes, game modes, package versions, settings, and a history of instances by UUID with the reason each one ended | The core |
+| `panel` | Nodes, modules and their versions, settings, and a history of instances by UUID with the reason each one ended | The core |
 | `network` | Players, counters, records and documents | The core |
 | `luckperms` | LuckPerms's own tables | LuckPerms on Velocity and on every server that can run it |
 
-The history of instances is what makes the UUID useful. A log line, a record or a player report that names a UUID can be traced to its game mode, node, version and lifetime long after the instance is gone. The console output of each instance stays in systemd's journal under the same UUID.
+The history of instances is what makes the UUID useful. A log line, a record or a player report that names a UUID can be traced to its module, node, version and lifetime long after the instance is gone. The console output of each instance stays in systemd's journal under the same UUID.
 
 Game code never connects to the database. Plugins with their own database support connect directly, with the address and password they receive through placeholders.
 
@@ -540,12 +544,12 @@ The escape hatch: if a plugin needs a database shared between servers and suppor
 
 ## 9. The life of an instance
 
-1. The scheduler decides that a game mode needs another instance, chooses a node, creates a UUID and adds the instance to that node's list.
+1. The scheduler decides that a module needs another instance, chooses a node, creates a UUID and adds the instance to that node's list.
 2. The agent prepares the folder and starts the server (section 4), then reports the port.
 3. The server boots. The bridge connects to the core and says hello, and later reports that it is ready.
 4. The core adds the instance to the live list and tells Velocity, which registers it under its UUID.
-5. Players are routed to it. When the match starts, the game mode stops accepting players.
-6. The game mode calls `finish`, or the server stops. The bridge sends its last batch and says goodbye. The core removes the instance and Velocity drops it.
+5. Players are routed to it. When the match starts, the game stops accepting players.
+6. The game calls `finish`, or the server stops. The bridge sends its last batch and says goodbye. The core removes the instance and Velocity drops it.
 7. The process exits. The agent reports how it ended and deletes the folder. The scheduler records the end and, if the pool is now below its minimum, starts again at step 1.
 
 Removing an idle instance takes two steps so that a player who is just arriving is not thrown out. The scheduler first marks the instance as closing in the live list, and Velocity stops sending players to it. Once it is empty, the scheduler takes it off the node's list, and the agent stops it.
@@ -556,10 +560,10 @@ If a server crashes, the agent reports the exit and its cause, Velocity moves th
 
 The steps above describe a disposable instance. Stage one consists only of persistent servers, and their life is simpler.
 
-1. The owner uploads the package, chooses a node and switches the server on. The core creates one UUID for it, which it keeps for good.
-2. The agent creates its folder from the package once and starts it as described in section 4.
-3. The agent reports that it runs and on which port. Velocity registers it, checks that it answers, and from then on sends players to it under the name of its game mode.
-4. It keeps running. If it crashes, systemd restarts it. If the owner presses restart, the agent restarts it once. A new version of its package takes effect at the next restart and replaces only the managed paths and the files with placeholders.
+1. The owner uploads the module, chooses a node and switches the server on. The core creates one UUID for it, which it keeps for good.
+2. The agent creates its folder from the module once and starts it as described in section 4.
+3. The agent reports that it runs and on which port. Velocity registers it, checks that it answers, and from then on sends players to it under the name of its module.
+4. It keeps running. If it crashes, systemd restarts it. If the owner presses restart, the agent restarts it once. A new version of its module takes effect at the next restart and replaces only the managed paths and the files with placeholders. Until everything that version needs is there, the server stays as it is.
 5. Switching it off stops it and leaves its folder alone. Removing it in the panel moves the folder to the trash.
 
 ## 10. Network and security
@@ -583,7 +587,7 @@ On one machine all of these are loopback. Between machines only one direct conne
 |---|---|---|---|---|
 | Browser | Core | Panel pages and uploads | HTTPS | Through Cloudflare |
 | Agent | Core | Its report up, the complete list down, files from the store | HTTPS: one call every two seconds, plus downloads | Through Cloudflare, or loopback on the core's machine |
-| Bridge in Velocity | Core | The live list and the game modes down. Player counts and unreachable servers up. Console commands down. | WebSocket over TLS | The same as the agent |
+| Bridge in Velocity | Core | The live list and the modules down. Player counts and unreachable servers up. Console commands down. | WebSocket over TLS | The same as the agent |
 | Bridge in a minigame server (stage two) | Core | State, statistics and stored player data | WebSocket over TLS | The same as the agent |
 | Core | PostgreSQL | Panel data and stored game data | PostgreSQL's own protocol | Direct, encrypted when the database is hosted |
 | LuckPerms | PostgreSQL | Permissions and its change notices | PostgreSQL's own protocol | Direct |
@@ -592,8 +596,8 @@ On one machine all of these are loopback. Between machines only one direct conne
 | Player | Velocity | The game | Minecraft protocol, encrypted | Public, port 25565 |
 | Velocity | Game server | The game, with the player's identity signed by the forwarding secret | Minecraft protocol, not encrypted | Direct |
 | Velocity | Game server | A check that the server answers | Minecraft status request | Direct |
-| Game server | Velocity | "Move this player to that game mode" | Plugin message inside the player's connection | Direct |
-| Velocity | Lobby | The list of game modes for the chest menu | Plugin message inside the player's connection | Direct |
+| Game server | Velocity | "Move this player to that module" | Plugin message inside the player's connection | Direct |
+| Velocity | Lobby | The list of modules for the chest menu | Plugin message inside the player's connection | Direct |
 | Agent | systemd | Start and stop a server | Local call | The same machine |
 | Agent | Game server | What belongs to one server, such as saving its world or its allowlist | Minecraft Server Management Protocol, with a secret | Loopback only |
 
@@ -601,7 +605,7 @@ Nothing in this table connects to the core from the outside except through its o
 
 If instance ports sit on public addresses, they should accept connections from Velocity's address only. The forwarding secret already stops anyone else from logging in, but an open port still answers strangers and invites abuse. The agent can add that one firewall rule itself when the owner switches it on.
 
-Only these protections are built in. Instances listen on the node's game address and never on every address. Backends use Velocity's modern forwarding and reject connections that are not signed with the secret. Instances run as `mc`, cannot change the store, and cannot read the core's configuration. The panel always requires its password. Agents and bridges must present their own token. The core listens on loopback only and is reached through the tunnel. Packages are unpacked safely. Everything else about the network between machines is the owner's job.
+Only these protections are built in. Instances listen on the node's game address and never on every address. Backends use Velocity's modern forwarding and reject connections that are not signed with the secret. Instances run as `mc`, cannot change the store, and cannot read the core's configuration. The panel always requires its password. Agents and bridges must present their own token. The core listens on loopback only and is reached through the tunnel. Zips are unpacked safely. Everything else about the network between machines is the owner's job.
 
 ## 11. What happens when something fails
 
@@ -625,12 +629,12 @@ Stage one, the SMP network:
 1. The thin path. A list file written by hand. The agent starts Velocity and one Paper SMP. Velocity's bridge registers the SMP. A player joins with a real account and plays.
 2. The agent in full for persistent servers: the store, safe unpacking, shared layers, the profiles for Velocity, Paper, Folia, Fabric and Pumpkin, placeholders, managed paths, the management interface, and starting from the stored list after a reboot.
 3. The core: the store with uploads, URL imports and pinned files, the downloads and the preparing of Paper and Folia, the call from the agents, and notices.
-4. Velocity's bridge in full: game modes as server names, the choice of a lobby, `/lobby`, passing the list of game modes to the lobby, its list on disk, and its reports of servers it cannot reach.
-5. The packages: the Pumpkin lobby with its chest menu plugin, the four SMP servers, and the shared layer with LuckPerms for the servers that can run it.
+4. Velocity's bridge in full: modules as server names, the choice of a lobby, `/lobby`, passing the list of modules to the lobby, its list on disk, and its reports of servers it cannot reach.
+5. The modules: the Pumpkin lobby with its chest menu plugin, the four SMP servers, and the shared layer with LuckPerms for the servers that can run it.
 6. The pages, built on the same interface the earlier steps already use: the inventory of modules with their settings, the instances with their players and controls, the nodes and the network's settings.
 7. The install scripts, and a full test on one machine that includes pulling the plug: stop the core, stop an agent, reboot, and let a server run out of memory. Then the same with a second node.
 
-Stage two, disposable game modes, once the first minigame is chosen:
+Stage two, modules with disposable instances, once the first minigame is chosen:
 
 8. The scheduler with its pools and guards, and the version switch.
 9. The Paper bridge, which also has to run on Folia: hello, state, the accepting flag and a module's own controls.
@@ -641,11 +645,11 @@ Stage one is a complete network by itself. Whether it opens to players before st
 Stage one is done when all of this works on a real machine:
 
 1. One command installs the core, and one pasted command adds a node.
-2. The packages of the first content can be uploaded and switched on, and their servers start without anything being edited by hand on the node.
+2. The modules of the first content can be uploaded and switched on, and their servers start without anything being edited by hand on the node.
 3. A player with a real account joins through Velocity, arrives in the Pumpkin lobby, opens the chest menu, reaches each of the four SMP servers, and returns with `/lobby`.
 4. Stopping the core changes nothing for players who are online. Rebooting the node brings Velocity, the lobby and the SMP servers back, even while the core is stopped.
-5. A world survives a restart, a new version of its package, and being switched off and on.
-6. The panel shows the nodes, the game modes, the running servers and their notices. A server that was killed for using too much memory shows that reason.
+5. A world survives a restart, a new version of its module, and being switched off and on.
+6. The panel shows the nodes, the modules, the running servers and their notices. A server that was killed for using too much memory shows that reason.
 7. All of the above still works with the lobby and the SMP servers on a second node.
 
 Nine things could not be verified here and should be tried first, because the design leans on them:
@@ -657,16 +661,16 @@ Nine things could not be verified here and should be tried first, because the de
 5. LuckPerms's PostgreSQL messenger under the real connection limit.
 6. Pumpkin behind Velocity 4 with modern forwarding. Pumpkin has a master proxy switch besides the Velocity switch, and a join fails when only one of them is on. Whether its online mode setting must then be on or off is also unclear: the old lobby had it on, and guides say off.
 7. That Paper, Folia, Fabric and Pumpkin can all be had for the same Minecraft version on the day the network is set up.
-8. The chest menu on Pumpkin. The old lobby plugin already opens one and sends the connect request. What nobody has tried is whether a Pumpkin plugin can receive a plugin message from Velocity. That decides how the list of game modes reaches the lobby, so it is the first thing to try.
+8. The chest menu on Pumpkin. The old lobby plugin already opens one and sends the connect request. What nobody has tried is whether a Pumpkin plugin can receive a plugin message from Velocity. That decides how the list of modules reaches the lobby, so it is the first thing to try.
 9. The management protocol on all four server programs: that each accepts the agent on loopback with a secret, and which of the standard actions Pumpkin has.
 
 ## 13. Deliberately left out
 
-Weights for placement, accounts and roles, a console in the browser, free console commands through RCON, a file manager, uploads in pieces, bridge adapters for Fabric, Forge and NeoForge, preparing server software for anything but Paper and Folia, starting a game mode from zero when a player asks for it, graphs, alerts outside the panel, automatic backups, automatic agent updates, moving a world from one node to another, a second Velocity, a bridge for other server software such as Pumpkin, parties and matchmaking beyond "send this player to that game mode", and several matches inside one instance.
+Weights for placement, accounts and roles, a console in the browser, free console commands through RCON, a file manager, uploads in pieces, bridge adapters for Fabric, Forge and NeoForge, preparing server software for anything but Paper and Folia, starting a module from zero when a player asks for it, graphs, alerts outside the panel, automatic backups, automatic agent updates, moving a world from one node to another, a second Velocity, a bridge for other server software such as Pumpkin, parties and matchmaking beyond "send this player to that module", and several matches inside one instance.
 
 Plugins that every network needs, such as one for bans and mutes on Velocity, are not part of the system either. They belong in a shared layer, and if one needs a database it gets its own next to the other three.
 
-Backups are left out of the system but not out of the plan. Three things cannot be rebuilt and need a regular copy: the PostgreSQL databases, the folders of persistent servers, and the core's store of packages.
+Backups are left out of the system but not out of the plan. Three things cannot be rebuilt and need a regular copy: the PostgreSQL databases, the folders of persistent servers, and the core's store of modules.
 
 ## 14. Building it in Rust
 

@@ -45,9 +45,9 @@ On the Paper SMP build something, then:
 
 ## 6. The panel shows what runs, and why something ended
 
-Look for: Nodes shows `node-1` with its use; Modules shows the seven packages, and each module's page its pinned build; Instances shows every server with its state, players, memory and age.
+Look for: Nodes shows `node-1` with its use; Modules shows all seven, and each module's page its pinned build; Instances shows every server with its state, players, memory and age.
 
-For the memory kill: give a test game mode a memory limit it cannot keep, such as `memory = "1G"` and `heap = "900M"` in a copy of `smp-paper/gamemode.toml` under a new name, upload it, switch it on. Look for: on Instances its last end reads "Killed for using too much memory", the notices say so, and its history shows `out_of_memory`.
+For the memory kill: give a test module a memory limit it cannot keep, such as `memory = "1G"` and `heap = "900M"` in a copy of `smp-paper/module.toml` under a new name, upload it, switch it on. Look for: on Instances its last end reads "Killed for using too much memory", the notices say so, and its history shows `out_of_memory`.
 
 **Owner only:** the memory kill reason. The build sandbox runs an older cgroup layout, where systemd cannot tell a memory kill from any other kill, so there it reads "signal: killed". On a current Debian or Ubuntu (cgroup v2) systemd reports `oom-kill`.
 
@@ -70,10 +70,10 @@ The sandbox had no systemd of its own, so the tests ran under a systemd booted a
 | Check | Sandbox result |
 |---|---|
 | 1 | Passed without Cloudflare: the piped command installed the core with its own PostgreSQL databases, and the panel's command added the node. |
-| 2 | Passed: seven packages uploaded through the API, servers switched on, every server ran without hand edits. |
+| 2 | Passed: seven modules uploaded through the API, servers switched on, every server ran without hand edits. |
 | 3 | Passed with an offline client: lobby, chest menu, all four SMPs, `/lobby`. |
 | 4 | Passed: with the core stopped, players moved between servers; after a simulated reboot with the core still stopped, every server came back and a player joined and moved; with an agent stopped, its servers ran on. |
-| 5 | Passed: a world survived a restart, a new package version, and off and on. |
+| 5 | Passed: a world survived a restart, a new version of its module, and off and on. |
 | 6 | Passed except the memory kill reason, which this sandbox's cgroup layout cannot show. |
 | 7 | Passed with a second systemd on the same machine standing in for a second node. |
 | 8 | Passed with two offline clients. |

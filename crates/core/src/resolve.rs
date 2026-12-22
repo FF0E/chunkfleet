@@ -1,11 +1,11 @@
-//! The resolver: a background task that pins and fetches what the active game modes need. When a
-//! package version is activated it resolves the platform version to one exact build and pins it;
+//! The resolver: a background task that pins and fetches what the active modules need. When a
+//! version of a module is activated it resolves the platform version to one exact build and pins it;
 //! then it fetches the server software and Java for every processor architecture of the nodes
-//! that run the mode, prepares Paper and Folia once, and fetches the files packages pin by
+//! that run the module, prepares Paper and Folia once, and fetches the files modules pin by
 //! address and fingerprint. What it waits for or fails at becomes a notice.
 
 use crate::app::App;
-use crate::packages::{Manifest, platform_of};
+use crate::modules::{Manifest, platform_of};
 use crate::software::{self, DEFAULT_JAVA, PaperBuild};
 use anyhow::{Context, Result};
 use messages::agent::{FileKind, Platform};
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The exact build a package version runs, chosen once when it is first activated.
+/// The exact build a version of a module runs, chosen once when it is first activated.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Pin {
     /// The software row's key; for Pumpkin the key without the architecture.
@@ -32,8 +32,15 @@ pub struct Pin {
 
 pub async fn run(app: Arc<App>) {
     loop {
-        if let Err(e) = once(&app).await {
-            tracing::warn!("resolver: {e:#}");
+        match once(&app).await {
+            // While something is missing nothing is deleted, so that going back to the version before works at once.
+            Ok(()) if app.resolving.lock().unwrap().is_empty() => {
+                if let Err(e) = crate::cleanup::once(&app).await {
+                    tracing::warn!("cleaning up the store: {e:#}");
+                }
+            }
+            Ok(()) => {}
+            Err(e) => tracing::warn!("resolver: {e:#}"),
         }
         tokio::select! {
             _ = app.resolve.notified() => {}
@@ -45,16 +52,16 @@ pub async fn run(app: Arc<App>) {
 async fn once(app: &App) -> Result<()> {
     ensure_bridge(app).await?;
     let rows: Vec<(String, bool, String, serde_json::Value, Option<serde_json::Value>)> = sqlx::query_as(
-        "SELECT g.name, g.layer, v.sha256, v.manifest, v.pinned FROM game_modes g JOIN package_versions v ON v.sha256 = g.active",
+        "SELECT m.name, m.layer, v.sha256, v.manifest, v.pinned FROM modules m JOIN module_versions v ON v.sha256 = m.active",
     )
     .fetch_all(&app.pool)
     .await?;
     let mut problems = BTreeMap::new();
-    for (mode, layer, sha, manifest, pinned) in rows {
+    for (module, layer, sha, manifest, pinned) in rows {
         let m: Manifest = serde_json::from_value(manifest)?;
         for f in &m.files {
             if let Err(e) = app.store.download(&f.url, Some(&f.sha256), FileKind::File, 1 << 30).await {
-                problems.insert(format!("{mode}/{}", f.path), format!("Cannot fetch {} for {mode}: {e:#}", f.path));
+                problems.insert(format!("{module}/{}", f.path), format!("Cannot fetch {} for {module}: {e:#}", f.path));
             }
         }
         if layer {
@@ -64,25 +71,25 @@ async fn once(app: &App) -> Result<()> {
             Some(p) => p,
             None => match resolve_pin(app, &m).await {
                 Ok(p) => {
-                    sqlx::query("UPDATE package_versions SET pinned = $1 WHERE sha256 = $2").bind(serde_json::to_value(&p)?).bind(&sha).execute(&app.pool).await?;
-                    tracing::info!("{mode}: pinned {}", p.build);
+                    sqlx::query("UPDATE module_versions SET pinned = $1 WHERE sha256 = $2").bind(serde_json::to_value(&p)?).bind(&sha).execute(&app.pool).await?;
+                    tracing::info!("{module}: pinned {}", p.build);
                     p
                 }
                 Err(e) => {
-                    problems.insert(format!("{mode}/pin"), format!("Cannot find the server software for {mode}: {e:#}"));
+                    problems.insert(format!("{module}/pin"), format!("Cannot find the server software for {module}: {e:#}"));
                     continue;
                 }
             },
         };
         let archs: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT n.arch FROM nodes n WHERE n.arch IS NOT NULL AND (n.id IN (SELECT node FROM node_modes WHERE game_mode = $1) OR n.id = (SELECT persistent_node FROM game_modes WHERE name = $1))",
+            "SELECT DISTINCT n.arch FROM nodes n WHERE n.arch IS NOT NULL AND (n.id IN (SELECT node FROM accepted_modules WHERE module = $1) OR n.id = (SELECT persistent_node FROM modules WHERE name = $1))",
         )
-        .bind(&mode)
+        .bind(&module)
         .fetch_all(&app.pool)
         .await?;
         for arch in archs {
             if let Err(e) = ensure_software(app, &m, &pin, &arch).await {
-                problems.insert(format!("{mode}/{arch}"), format!("Cannot fetch or prepare {} for {mode} on {arch}: {e:#}", pin.build));
+                problems.insert(format!("{module}/{arch}"), format!("Cannot fetch or prepare {} for {module} on {arch}: {e:#}", pin.build));
             }
             if let Some(feature) = pin.java
                 && let Err(e) = ensure_java(app, feature, &arch).await

@@ -1,10 +1,10 @@
 //! The lobby module's own plugin for Pumpkin: a void world with one small platform, and a compass
-//! that opens a chest menu of the game modes. The lobby module in chunkfleet-modules carries the built
+//! that opens a chest menu of the modules. The lobby module in chunkfleet-modules carries the built
 //! file next to its settings.
 //!
-//! It never connects to the core. Velocity's bridge passes the list of game modes as a plugin
+//! It never connects to the core. Velocity's bridge passes the list of modules as a plugin
 //! message over the connection of a player standing here (channel `<name>:menu`), and a click
-//! sends the standard connect request for that game mode (BungeeCord's `Connect`), which
+//! sends the standard connect request for that module (BungeeCord's `Connect`), which
 //! Velocity's bridge turns into an instance. It needs no permissions from Pumpkin.
 //!
 //! Performance: it only handles rare events (join, a plugin message, right click with an item,
@@ -26,7 +26,7 @@ use pumpkin_plugin_api::{
 };
 use std::sync::Mutex;
 
-/// The menu is one chest row, so it shows the first nine modes.
+/// The menu is one chest row, so it shows the first nine modules.
 const ROW: usize = 9;
 /// The platform is 17 by 17 blocks around the world spawn, at this height.
 const FLOOR_Y: i32 = 64;
@@ -39,7 +39,7 @@ const BUNGEE: &str = "bungeecord:main";
 /// The latest list from Velocity. Every player in this lobby sees the same one.
 static MENU: Mutex<Vec<MenuEntry>> = Mutex::new(Vec::new());
 
-fn modes() -> Vec<MenuEntry> {
+fn modules() -> Vec<MenuEntry> {
     MENU.lock().map(|m| m.clone()).unwrap_or_default()
 }
 
@@ -47,24 +47,24 @@ fn compass() -> ItemStack {
     ItemStack::new("compass", 1)
 }
 
-/// Each mode in the slot of its place in the list, which Velocity sorts by the modes' order.
+/// Each module in the slot of its place in the list, which Velocity sorts by the modules' order.
 fn open_menu(player: &Player) {
     let gui = Gui::new(Screen::Generic9x1, TextComponent::text("Servers"));
-    for (slot, mode) in modes().iter().take(ROW).enumerate() {
-        let mut item = ItemStack::new(&mode.icon, 1);
-        // Pumpkin makes air of an empty or unknown item name, which would hide the mode.
+    for (slot, module) in modules().iter().take(ROW).enumerate() {
+        let mut item = ItemStack::new(&module.icon, 1);
+        // Pumpkin makes air of an empty or unknown item name, which would hide the module.
         if item.get_registry_key().trim_start_matches("minecraft:") == "air" {
             item = ItemStack::new("paper", 1);
         }
-        item.set_custom_name(Some(TextComponent::text(&mode.label)));
-        let status = format!("{}, {} playing", mode.state, mode.players);
+        item.set_custom_name(Some(TextComponent::text(&module.label)));
+        let status = format!("{}, {} playing", module.state, module.players);
         item.set_lore(vec![TextComponent::text(&status)]);
         gui.set_item(slot as u32, item);
     }
     player.open_gui(gui);
 }
 
-/// Sends the player to a game mode by its server name in Velocity.
+/// Sends the player to a module by its server name in Velocity.
 fn send(player: &Player, server: &str) {
     if let Some(java) = player.as_java() {
         java.send_custom_payload(BUNGEE, &connect(server));
@@ -82,7 +82,7 @@ fn connect(server: &str) -> Vec<u8> {
     data
 }
 
-/// Velocity's list of game modes, over a player's connection.
+/// Velocity's list of modules, over a player's connection.
 struct MenuUpdate {
     channel: String,
 }
@@ -92,7 +92,7 @@ impl EventHandler<PlayerCustomPayloadEvent> for MenuUpdate {
             && let Some(menu) = Menu::from_bytes(&event.data)
             && let Ok(mut m) = MENU.lock()
         {
-            *m = menu.modes;
+            *m = menu.modules;
         }
         event
     }
@@ -121,7 +121,7 @@ impl EventHandler<PlayerItemConsumeEvent> for UseItem {
     }
 }
 
-/// Cancels every inventory click so the compass stays put, and sends the player to the mode they
+/// Cancels every inventory click so the compass stays put, and sends the player to the module they
 /// click, through Velocity.
 struct Click;
 impl EventHandler<InventoryClickEvent> for Click {
@@ -130,9 +130,9 @@ impl EventHandler<InventoryClickEvent> for Click {
         if event.window_type == Some(Screen::Generic9x1)
             && let Ok(slot) = usize::try_from(event.slot)
             && slot < ROW
-            && let Some(mode) = modes().get(slot)
+            && let Some(module) = modules().get(slot)
         {
-            send(&event.player, &mode.name);
+            send(&event.player, &module.name);
         }
         event
     }
@@ -201,7 +201,7 @@ impl Plugin for Lobby {
             name: "lobby".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             authors: vec![],
-            description: "Void lobby with a compass menu of the game modes".into(),
+            description: "Void lobby with a compass menu of the modules".into(),
             dependencies: vec![],
             // None needed: plugin messages and events take no permission, and Pumpkin skips a
             // plugin whose permissions nobody approved, with no terminal under systemd to do it.

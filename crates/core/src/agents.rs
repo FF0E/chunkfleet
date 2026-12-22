@@ -9,7 +9,7 @@ use crate::app::{App, Seen};
 use crate::auth::{new_token, token_hash};
 use crate::game::Reported;
 use crate::lists::{self, NODE_COLUMNS, NodeRow};
-use crate::packages::Manifest;
+use crate::modules::Manifest;
 use crate::web::{bad, unauthorized};
 use axum::Json;
 use axum::body::Body;
@@ -78,19 +78,13 @@ async fn enroll(State(app): State<Arc<App>>, Json(e): Json<Enroll>) -> Response 
 
 async fn sync(State(app): State<Arc<App>>, headers: HeaderMap, Json(report): Json<Sync>) -> Response {
     let Some(node) = node_of(&app, &headers).await else { return unauthorized("this node's token is not known: the node was removed in the panel") };
-    if report.protocol != PROTOCOL {
-        if let Some(s) = app.seen.lock().unwrap().get_mut(&node.id) {
-            s.unsupported = true;
-            s.at = Instant::now();
-        }
-        return (
-            StatusCode::from_u16(STATUS_UNSUPPORTED).unwrap(),
-            Json(serde_json::json!({"error": format!("the core speaks link version {PROTOCOL}, the agent {}: install the agent from this core again", report.protocol)})),
-        )
-            .into_response();
-    }
+    let theirs = report.protocol;
     match handle(&app, &node, report).await {
-        Ok(answer) => Json(answer).into_response(),
+        Ok(Some(answer)) => Json(answer).into_response(),
+        Ok(None) => {
+            let error = format!("the core speaks link version {PROTOCOL}, the agent {theirs}: update the agent from this core");
+            (StatusCode::from_u16(STATUS_UNSUPPORTED).unwrap(), Json(serde_json::json!({"error": error}))).into_response()
+        }
         Err(e) => {
             tracing::warn!("sync of node {}: {e:#}", node.name);
             bad(StatusCode::INTERNAL_SERVER_ERROR, &format!("{e:#}"))
@@ -98,7 +92,9 @@ async fn sync(State(app): State<Arc<App>>, headers: HeaderMap, Json(report): Jso
     }
 }
 
-async fn handle(app: &Arc<App>, node: &NodeRow, report: Sync) -> anyhow::Result<SyncAnswer> {
+/// None for an agent of another link version. Its report still counts, so the panel and Velocity know what
+/// runs there. Only the list is held back, which it might misread.
+async fn handle(app: &Arc<App>, node: &NodeRow, report: Sync) -> anyhow::Result<Option<SyncAnswer>> {
     if node.arch.as_deref() != Some(report.facts.arch.as_str()) {
         sqlx::query("UPDATE nodes SET arch = $1, facts = $2 WHERE id = $3").bind(&report.facts.arch).bind(serde_json::to_value(&report.facts)?).bind(node.id).execute(&app.pool).await?;
         app.resolve.notify_one();
@@ -107,11 +103,11 @@ async fn handle(app: &Arc<App>, node: &NodeRow, report: Sync) -> anyhow::Result<
     record_events(app, previous.as_ref(), &report).await?;
     app.deliver(report.answers.clone());
 
-    // The game side learns what runs where. What the panel knows of each instance: its game mode,
+    // The game side learns what runs where. What the panel knows of each instance: its module,
     // slots and whether it carries a bridge. A running server keeps the player limit it started with.
     let ids: Vec<Uuid> = report.instances.iter().map(|i| i.id).collect();
     let meta: Vec<(Uuid, String, serde_json::Value, serde_json::Value)> = sqlx::query_as(
-        "SELECT g.instance, g.name, v.manifest, g.setting_values FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.instance = ANY($1)",
+        "SELECT m.instance, m.name, v.manifest, m.setting_values FROM modules m JOIN module_versions v ON v.sha256 = m.active WHERE m.instance = ANY($1)",
     )
     .bind(&ids)
     .fetch_all(&app.pool)
@@ -121,17 +117,20 @@ async fn handle(app: &Arc<App>, node: &NodeRow, report: Sync) -> anyhow::Result<
         .instances
         .iter()
         .filter_map(|i| {
-            let (mode, m) = meta.get(&i.id)?;
-            Some(Reported { id: i.id, game_mode: mode.clone(), slots: i.slots.unwrap_or(m.slots), bridge: m.bridge, port: i.port, state: i.state, ready: i.ready })
+            let (module, m) = meta.get(&i.id)?;
+            Some(Reported { id: i.id, module: module.clone(), slots: i.slots.unwrap_or(m.slots), bridge: m.bridge, port: i.port, state: i.state, ready: i.ready })
         })
         .collect();
     app.game.agent(node.id, node.game_address.clone(), reported);
 
-    let held = report.list;
-    app.seen.lock().unwrap().insert(node.id, Seen { at: Instant::now(), report, unsupported: false });
+    let (held, supported) = (report.list, report.protocol == PROTOCOL);
+    app.seen.lock().unwrap().insert(node.id, Seen { at: Instant::now(), report, unsupported: !supported });
+    if !supported {
+        return Ok(None);
+    }
     let (list, waiting) = lists::for_node(app, node).await?;
     app.waiting.lock().unwrap().insert(node.id, waiting);
-    Ok(SyncAnswer { list: (held != list.version).then_some(list), requests: app.take_requests(node.id) })
+    Ok(Some(SyncAnswer { list: (held != list.version).then_some(list), requests: app.take_requests(node.id) }))
 }
 
 /// Keeps how runs ended in the history: a crash, or a kill for using too much memory, also when

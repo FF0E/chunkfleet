@@ -16,7 +16,7 @@ import type { Module, NodeInfo } from "~/lib/types";
 // restart. The server keeps its UUID and its folder for good; off stops it and leaves the folder alone.
 export function ModuleRun({ module, nodes }: { module: Module; nodes: NodeInfo[] }) {
   const act = useMutation({
-    mutationFn: ({ path, body, method = "POST" }: { path: string; body?: unknown; method?: string }) => request(method, `/api/game-modes/${module.name}${path}`, body),
+    mutationFn: ({ path, body, method = "POST" }: { path: string; body?: unknown; method?: string }) => request(method, `/api/modules/${module.name}${path}`, body),
     onSuccess: () => void invalidateAll(),
     onError: (error) => toast.add({ type: "error", title: `Could not change ${module.name}`, description: sentence(error) }),
   });

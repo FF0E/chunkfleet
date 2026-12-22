@@ -29,7 +29,7 @@ pub struct Prepare {
     /// A new folder: copy everything. Otherwise only the managed paths and the files with
     /// placeholders are replaced, and nothing else in the folder is touched.
     pub fresh: bool,
-    /// Unpacked shared layers, then the package, copied in this order.
+    /// Unpacked shared layers, then the module, copied in this order.
     pub sources: Vec<PathBuf>,
     /// Pinned files: where they go, and the store file.
     pub files: Vec<(String, PathBuf)>,
@@ -39,8 +39,8 @@ pub struct Prepare {
     pub profile: profile::Params,
 }
 
-/// The package's own description is not copied into the instance.
-const SKIP: &str = "gamemode.toml";
+/// The module's own description is not copied into the instance.
+const SKIP: &str = "module.toml";
 
 /// Starts the helper as `mc` with the job. The caller polls the child.
 pub fn spawn(job: &Job, uid: u32, gid: u32) -> Result<Child> {
@@ -142,8 +142,8 @@ fn prepare(p: &Prepare) -> Result<()> {
     profile::apply(&p.profile, &p.dir)
 }
 
-/// Makes the files a pattern such as `plugins/*.jar` names the package's own: those the server has go, the
-/// package's come. A plugin that a new version updates, renames or drops never stays behind this way,
+/// Makes the files a pattern such as `plugins/*.jar` names the module's own: those the server has go, the
+/// module's come. A plugin that a new version updates, renames or drops never stays behind this way,
 /// while what plugins keep in folders of their own is left alone.
 fn replace_matching(p: &Prepare, pattern: &str) -> Result<()> {
     let (folder, name) = pattern.rsplit_once('/').unwrap_or(("", pattern));
@@ -186,7 +186,7 @@ fn matches(pattern: &str, name: &str) -> bool {
 }
 
 /// Copies a folder's contents into `to`, merging with what is there. Links are skipped: a
-/// package holds none, and the helper never follows one out of a source.
+/// module holds none, and the helper never follows one out of a source.
 fn copy_tree(from: &Path, to: &Path, top: bool) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from).with_context(|| format!("cannot read {}", from.display()))? {
@@ -265,13 +265,13 @@ mod tests {
         let t = std::env::temp_dir().join(format!("agent-helper-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         let layer = t.join("layer");
-        let package = t.join("package");
+        let module = t.join("module");
         let dir = t.join("instance");
         for (p, text) in [
             (layer.join("plugins/LuckPerms/config.yml"), "address: '${PG_HOST}'"),
             (layer.join("plugins/LuckPerms.jar"), "lp1"),
-            (package.join("gamemode.toml"), "name = 'smp'"),
-            (package.join("server.properties"), "motd=Hello\n"),
+            (module.join("module.toml"), "name = 'smp'"),
+            (module.join("server.properties"), "motd=Hello\n"),
             (t.join("store/pinned"), "pinned"),
         ] {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -281,7 +281,7 @@ mod tests {
         let mut job = Prepare {
             dir: dir.clone(),
             fresh: true,
-            sources: vec![layer.clone(), package.clone()],
+            sources: vec![layer.clone(), module.clone()],
             files: vec![("plugins/Extra.jar".into(), t.join("store/pinned"))],
             managed: vec!["plugins/".into()],
             render: vec!["plugins/LuckPerms/config.yml".into()],
@@ -301,7 +301,7 @@ mod tests {
         prepare(&job).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("plugins/LuckPerms/config.yml")).unwrap(), "address: '10.0.0.5'");
         assert_eq!(std::fs::read_to_string(dir.join("plugins/Extra.jar")).unwrap(), "pinned");
-        assert!(!dir.join("gamemode.toml").exists());
+        assert!(!dir.join("module.toml").exists());
         assert!(std::fs::read_to_string(dir.join("server.properties")).unwrap().contains("motd=Hello"));
         // The server makes a world and a stray plugin file; a later start keeps the world and
         // replaces plugins/ whole.
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("plugins/LuckPerms.jar")).unwrap(), "lp2");
         assert_eq!(std::fs::read_to_string(dir.join("plugins/LuckPerms/config.yml")).unwrap(), "address: '10.0.0.6'");
         assert_eq!(std::fs::read_to_string(dir.join("plugins/Extra.jar")).unwrap(), "pinned");
-        // With a pattern only the jars are the package's own. An old one goes, also under another name,
+        // With a pattern only the jars are the module's own. An old one goes, also under another name,
         // and what a plugin keeps in its folder stays.
         std::fs::rename(layer.join("plugins/LuckPerms.jar"), layer.join("plugins/LuckPerms-5.6.jar")).unwrap();
         std::fs::write(dir.join("plugins/LuckPerms/data.db"), "kept").unwrap();

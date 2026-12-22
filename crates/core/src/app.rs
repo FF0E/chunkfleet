@@ -74,7 +74,7 @@ pub struct App {
     pub resolve: Notify,
     /// What the resolver is waiting for or failed at, by key, for notices.
     pub resolving: Mutex<BTreeMap<String, String>>,
-    /// Why switched on game modes are not in their node's list yet, by node, for notices.
+    /// Why switched on modules are not in their node's list yet, by node, for notices.
     pub waiting: Mutex<HashMap<Uuid, crate::lists::Waiting>>,
     /// The bridge jar shipped inside the core, by SHA-256 once stored.
     pub bridge_jar: Mutex<Option<String>>,

@@ -1,5 +1,5 @@
-//! Game mode packages: a zip with a game module and `gamemode.toml` at its top. Ported in spirit
-//! from the earlier project's `module.go`: the description is read strictly, unknown keys are
+//! Modules as they arrive: a zip with everything a server needs and `module.toml` at its top. Ported in
+//! spirit from the earlier project's `module.go`: the description is read strictly, unknown keys are
 //! refused so a misspelt one does not go unnoticed, and `persistent` has no default, so a
 //! forgotten line can never turn an SMP into a disposable server and cost its world.
 
@@ -11,19 +11,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Path;
 
-pub const FILE: &str = "gamemode.toml";
+pub const FILE: &str = "module.toml";
+/// Its name before 22 December 2026.
+const OLD_FILE: &str = "gamemode.toml";
 /// A zip may unpack to at most this much, against zip bombs.
 const MAX_UNPACKED: u64 = 4 << 30;
 const MAX_ENTRIES: usize = 200_000;
-/// Placeholders the agent fills itself.
-pub const AGENT_VALUES: &[&str] = &["PORT", "ADDRESS", "INSTANCE_ID", "GAME_MODE", "SLOTS"];
+/// Placeholders the agent fills itself. GAME_MODE is the earlier name of MODULE.
+pub const AGENT_VALUES: &[&str] = &["PORT", "ADDRESS", "INSTANCE_ID", "MODULE", "GAME_MODE", "SLOTS"];
 
-/// `gamemode.toml` as written.
+/// `module.toml` as written.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub name: String,
-    /// A shared layer: copied before a game module, never run by itself.
+    /// A shared layer: copied before a module, never run by itself.
     #[serde(default)]
     pub layer: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -41,7 +43,7 @@ pub struct Manifest {
     pub version: Option<String>,
     /// The exact build of that version: a number for Paper, Folia and Velocity, the versions of the loader
     /// and the installer for Fabric, what follows the plus sign for Pumpkin. Without it the core takes the
-    /// newest stable one when a version of the package first becomes active.
+    /// newest stable one when this version of the module first becomes active.
     #[serde(default, deserialize_with = "text_or_number", skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -99,7 +101,7 @@ fn text_or_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Strin
     }))
 }
 
-/// A setting of the module's own. What it is follows from what the package writes: options make a choice,
+/// A setting of the module's own. What it is follows from what `module.toml` says: options make a choice,
 /// a default of true or false a switch, a number or bounds a number, and anything else is text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -178,7 +180,7 @@ impl Manifest {
         self.memory.as_deref().and_then(size_mb).unwrap_or(0)
     }
 
-    /// Java's heap: the memory minus a reserve of a quarter, unless the package sets it. The reserve is
+    /// Java's heap: the memory minus a reserve of a quarter, unless the module sets it. The reserve is
     /// at least 512 MB, and 640 MB from 2 GB on: Paper with a heap of 1.5 GB used 400 MB beside it with
     /// two players online. A 4 GB instance gets 3 GB, a 1 GB Velocity 512 MB.
     pub fn heap_mb(&self) -> u64 {
@@ -336,7 +338,7 @@ fn check(m: &Manifest) -> Result<()> {
     if m.slots == 0 {
         bail!("{FILE}: slots is missing: how many players one instance can take");
     }
-    // The package's own values are the defaults of the standard settings, so they follow the same rules.
+    // The module's own values are the defaults of the standard settings, so they follow the same rules.
     for s in crate::settings::standard(m) {
         if let Some(Err(e)) = s.field.default.as_deref().map(|d| s.field.check(d)) {
             bail!("{FILE}: {}. {e}", s.field.name);
@@ -388,6 +390,9 @@ pub fn inspect(path: &Path) -> Result<Inspected> {
     }
     if total > MAX_UNPACKED {
         bail!("the zip would unpack to more than {} GB", MAX_UNPACKED >> 30);
+    }
+    if zip.index_for_name(FILE).is_none() && zip.index_for_name(OLD_FILE).is_some() {
+        bail!("the zip has {OLD_FILE} at its top, which is now called {FILE}: rename it, the content stays the same");
     }
     let text = read_entry(&mut zip, FILE).with_context(|| format!("the zip has no {FILE} at its top"))?;
     let manifest = parse(&text)?;
@@ -509,7 +514,7 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
     }
 
     #[test]
-    fn a_settings_kind_follows_from_what_the_package_writes() {
+    fn a_settings_kind_follows_from_what_the_module_says() {
         let text = format!("{SMP}[settings]\nTEXT = {{ label = \"A\" }}\nNUM = {{ label = \"B\", default = 10, min = 3, max = 32 }}\nDEC = {{ label = \"C\", default = 1.5 }}\nON = {{ label = \"D\", default = false }}\nONE = {{ label = \"E\", options = [\"x\", \"y\"] }}\nKEY = {{ label = \"F\", secret = true }}\n");
         let m = parse(&text).unwrap();
         let kinds: Vec<Kind> = ["TEXT", "NUM", "DEC", "ON", "ONE", "KEY"].iter().map(|n| m.settings[*n].field(n).kind).collect();

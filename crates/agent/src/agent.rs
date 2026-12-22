@@ -181,11 +181,14 @@ impl Agent {
         !self.reached
     }
 
-    fn adopt(&mut self, list: List, save: bool) {
+    fn adopt(&mut self, mut list: List, save: bool) {
+        if let Some(last) = &self.list {
+            keep_held(&mut list, last);
+        }
         if save && let Err(e) = write_private(&self.paths.list(), &serde_json::to_vec(&list).unwrap_or_default()) {
             eprintln!("cannot save the list: {e:#}");
         }
-        let listed: HashSet<Uuid> = list.instances.iter().map(|s| s.id).collect();
+        let listed: HashSet<Uuid> = list.instances.iter().map(|s| s.id).chain(list.hold.iter().copied()).collect();
         for (id, inst) in self.insts.iter_mut() {
             inst.listed = listed.contains(id);
         }
@@ -197,6 +200,9 @@ impl Agent {
             if let Some(saved) = self.state.instances.get_mut(&spec.id).filter(|s| s.launched.is_none()) {
                 saved.launched = Some(identity(spec, &list.node));
                 saved.slots = Some(spec.slots);
+            }
+            if let Some(saved) = self.state.instances.get_mut(&spec.id).filter(|s| s.uses.is_empty()) {
+                saved.uses = spec_files(spec);
             }
         }
         self.deletes = list.delete.clone();
@@ -369,7 +375,7 @@ impl Agent {
                 }
                 _ if started => {
                     inst.ready = true;
-                    eprintln!("instance {id} ({}) is ready", spec.game_mode);
+                    eprintln!("instance {id} ({}) is ready", spec.module);
                 }
                 _ => {}
             }
@@ -439,7 +445,7 @@ impl Agent {
                     self.refused = true;
                     self.reached = true;
                     if let Some(old) = self.list.clone() {
-                        self.adopt(List { version: 0, node: old.node, files: vec![], instances: vec![], delete: vec![] }, true);
+                        self.adopt(List { version: 0, node: old.node, files: vec![], instances: vec![], hold: vec![], delete: vec![] }, true);
                     }
                 }
             }
@@ -469,7 +475,8 @@ impl Agent {
     }
 
     fn report(&mut self) -> Sync {
-        let instances = self.insts.iter().filter(|(_, i)| i.spec.is_some() || i.running).map(|(id, i)| self.report_of(*id, i)).collect();
+        // A server that was removed in the panel is of no interest once it has stopped.
+        let instances = self.insts.iter().filter(|(id, i)| i.running || i.spec.is_some() && !self.deletes.contains(id)).map(|(id, i)| self.report_of(*id, i)).collect();
         let facts: Facts = metrics::facts();
         Sync {
             protocol: PROTOCOL,
@@ -479,7 +486,6 @@ impl Agent {
             facts,
             usage: self.cpu.usage(&self.paths.root),
             instances,
-            files: self.store.held(),
             answers: self.answers.clone(),
         }
     }
@@ -514,7 +520,7 @@ impl Agent {
             slots: saved.filter(|_| i.running).and_then(|s| s.slots),
             since: i.since.filter(|_| i.running),
             last_exit: i.last_exit.clone(),
-            error: i.error.clone(),
+            error: i.error.clone().or_else(|| i.spec.as_ref().and_then(|s| self.fetch_error(s))),
             cpu: i.cpu.filter(|_| i.running),
             memory_mb: i.memory_mb.filter(|_| i.running),
         }
@@ -553,6 +559,17 @@ impl Agent {
     fn act(&mut self) {
         let now = Instant::now();
         let offline = self.offline();
+        // What the list names is fetched at once, and a running server is not stopped for it before it is here.
+        let mut incomplete = HashSet::new();
+        for (spec, list) in self.list.iter().flat_map(|l| l.instances.iter().map(move |s| (s, l))) {
+            let missing = self.missing(spec, list).unwrap_or_default();
+            if !missing.is_empty() {
+                incomplete.insert(spec.id);
+                if !offline {
+                    self.store.want(&missing, &self.config);
+                }
+            }
+        }
         // The list's order first, as the core orders it: Velocity, then the lobby, then the rest
         // by name.
         let mut order: Vec<Uuid> = self.list.as_ref().map(|l| l.instances.iter().map(|s| s.id).collect()).unwrap_or_default();
@@ -572,6 +589,7 @@ impl Agent {
                 persistent,
                 restart: inst.spec.as_ref().map(|s| s.restart).unwrap_or(0),
                 spec: inst.spec.as_ref().map(fingerprint).unwrap_or(0),
+                complete: !incomplete.contains(&id),
                 offline,
             };
             let have = Have {
@@ -619,19 +637,14 @@ impl Agent {
     fn advance(&mut self, id: Uuid) {
         let Some(spec) = self.insts.get(&id).and_then(|i| i.spec.clone()) else { return };
         let Some(list) = self.list.clone() else { return };
-        match self.needed(&spec, &list) {
+        match self.missing(&spec, &list) {
             Err(e) => return self.fail(id, format!("{e:#}")),
-            Ok(files) => {
-                let missing: Vec<StoreFile> = files.into_iter().filter(|f| !self.store.present(f)).collect();
-                if !missing.is_empty() {
-                    if let Some(err) = missing.iter().find_map(|f| self.store.error(&f.sha256)) {
-                        self.fail(id, format!("cannot fetch a file from the core: {err}"));
-                    }
-                    if !self.offline() {
-                        self.store.want(&missing, &self.config);
-                    }
-                    return;
+            Ok(missing) if missing.is_empty() => {}
+            Ok(_) => {
+                if let Some(err) = self.fetch_error(&spec) {
+                    self.fail(id, err);
                 }
+                return;
             }
         }
         let inst = self.insts.get_mut(&id).unwrap();
@@ -661,12 +674,20 @@ impl Agent {
         }
     }
 
-    /// Every store file an instance needs.
-    fn needed(&self, spec: &InstanceSpec, list: &List) -> Result<Vec<StoreFile>> {
-        spec_files(spec)
-            .into_iter()
-            .map(|sha| list.files.iter().find(|f| f.sha256 == sha).cloned().with_context(|| format!("the list names the store file {sha} for {}, but not among its files", spec.game_mode)))
-            .collect()
+    /// The store files an instance needs and this node does not have yet.
+    fn missing(&self, spec: &InstanceSpec, list: &List) -> Result<Vec<StoreFile>> {
+        let mut out = Vec::new();
+        for sha in spec_files(spec) {
+            let f = list.files.iter().find(|f| f.sha256 == sha).with_context(|| format!("the list names the store file {sha} for {}, but not among its files", spec.module))?;
+            if !self.store.present(f) {
+                out.push(f.clone());
+            }
+        }
+        Ok(out)
+    }
+
+    fn fetch_error(&self, spec: &InstanceSpec) -> Option<String> {
+        spec_files(spec).iter().find_map(|sha| self.store.error(sha)).map(|e| format!("cannot fetch a file from the core: {e}"))
     }
 
     /// Ports, the folder, the environment file, and the helper that fills the folder.
@@ -714,19 +735,21 @@ impl Agent {
         }
         let started = old.as_ref().is_some_and(|o| o.started);
         let launched = Some(identity(spec, node));
-        self.state.instances.insert(id, Saved { persistent: spec.persistent, port, management: management.clone(), extra: extra.clone(), started, launched, slots: Some(spec.slots) });
+        self.state.instances.insert(id, Saved { persistent: spec.persistent, port, management: management.clone(), extra: extra.clone(), started, launched, slots: Some(spec.slots), uses: spec_files(spec) });
 
         // Values: the list's, then what only the agent knows, which wins.
         let mut values = spec.values.clone();
         values.insert("PORT".into(), port.to_string());
         values.insert("ADDRESS".into(), node.game_address.clone());
         values.insert("INSTANCE_ID".into(), id.to_string());
-        values.insert("GAME_MODE".into(), spec.game_mode.clone());
+        values.insert("MODULE".into(), spec.module.clone());
+        // Its name before 22 December 2026, which older versions of modules still use.
+        values.insert("GAME_MODE".into(), spec.module.clone());
         values.insert("SLOTS".into(), spec.slots.to_string());
         for (name, p) in &extra {
             values.insert(format!("PORT_{}", name.to_uppercase()), p.to_string());
         }
-        let sources: Vec<PathBuf> = spec.layers.iter().chain(std::iter::once(&spec.package)).map(|s| self.paths.unpacked(s)).collect();
+        let sources: Vec<PathBuf> = spec.layers.iter().chain(std::iter::once(&spec.zip)).map(|s| self.paths.unpacked(s)).collect();
         // A missing value stops the start before anything in the folder changes.
         let mut missing = std::collections::BTreeSet::new();
         for rel in &spec.render {
@@ -774,7 +797,7 @@ impl Agent {
                 bridge_jar: spec.bridge.as_ref().map(|b| self.paths.store_file(&b.jar)),
             },
         });
-        eprintln!("preparing instance {id} of {} ({})", spec.game_mode, if fresh { "new folder" } else { "managed paths only" });
+        eprintln!("preparing instance {id} of {} ({})", spec.module, if fresh { "new folder" } else { "managed paths only" });
         helper::spawn(&job, self.mc.0, self.mc.1)
     }
 
@@ -785,7 +808,7 @@ impl Agent {
         let env_file = self.paths.env_file(id);
         systemd::start(&systemd::Start {
             id,
-            game_mode: &spec.game_mode,
+            module: &spec.module,
             restart: spec.restart,
             dir: &dir,
             env_file: &env_file,
@@ -794,9 +817,10 @@ impl Agent {
             persistent: spec.persistent,
             command: &command,
         })?;
-        eprintln!("started instance {id} of {} with {} MB", spec.game_mode, spec.memory_mb);
+        eprintln!("started instance {id} of {} with {} MB", spec.module, spec.memory_mb);
         if let Some(s) = self.state.instances.get_mut(&id) {
             s.started = true;
+            s.uses = spec_files(spec);
         }
         let inst = self.insts.get_mut(&id).unwrap();
         inst.preparing = false;
@@ -844,10 +868,10 @@ impl Agent {
         let Some(list) = self.list.clone() else { return };
         // Store files that the list no longer names and no running instance uses.
         let mut keep: HashSet<String> = list.files.iter().map(|f| f.sha256.clone()).collect();
-        for i in self.insts.values().filter(|i| i.running || i.preparing) {
-            if let Some(spec) = &i.spec {
-                keep.extend(spec_files(spec));
-            }
+        for (id, i) in self.insts.iter().filter(|(_, i)| i.running || i.preparing) {
+            keep.extend(i.spec.iter().flat_map(spec_files));
+            // Until it restarts, it runs on the files it started with, which may be of an earlier version.
+            keep.extend(self.state.instances.get(id).into_iter().flat_map(|s| s.uses.iter().cloned()));
         }
         self.store.clean(&keep);
         // Disposable instances that ended cleanly lose their folder; they are then forgotten.
@@ -899,6 +923,16 @@ impl Agent {
 
 /// The node's folders and their owners: the store is open to read, instance folders can be
 /// entered only by the one that owns them, the agent's own files belong to root alone.
+/// Servers whose new version is not ready yet go on with what the last list said about them.
+fn keep_held(list: &mut List, last: &List) {
+    for spec in last.instances.iter().filter(|s| list.hold.contains(&s.id)) {
+        let needed = spec_files(spec);
+        let files: Vec<StoreFile> = last.files.iter().filter(|f| needed.contains(&f.sha256) && !list.files.iter().any(|l| l.sha256 == f.sha256)).cloned().collect();
+        list.files.extend(files);
+        list.instances.push(spec.clone());
+    }
+}
+
 fn prepare_folders(paths: &Paths) -> Result<()> {
     for (dir, mode) in [
         (paths.root.clone(), 0o755),
@@ -917,7 +951,7 @@ fn prepare_folders(paths: &Paths) -> Result<()> {
 
 /// Every store file an instance uses, by SHA-256.
 fn spec_files(spec: &InstanceSpec) -> Vec<String> {
-    let mut v = vec![spec.software.clone(), spec.package.clone()];
+    let mut v = vec![spec.software.clone(), spec.zip.clone()];
     v.extend(spec.java.clone());
     v.extend(spec.layers.clone());
     v.extend(spec.files.iter().map(|f| f.sha256.clone()));
@@ -935,7 +969,10 @@ fn identity(spec: &InstanceSpec, node: &NodeSettings) -> String {
     use sha2::Digest;
     let later = InstanceSpec { restart: 0, cpu_weight: None, cpu_limit: None, start_timeout: 0, ..spec.clone() };
     let core = spec.bridge.as_ref().map(|_| &node.core);
-    let json = serde_json::to_vec(&(later, &node.game_address, node.compression, core)).unwrap_or_default();
+    let json = serde_json::to_string(&(later, &node.game_address, node.compression, core)).unwrap_or_default();
+    // Under the names these two had before 22 December 2026: a fingerprint only has to stay the same, and a
+    // server started before that day has not changed.
+    let json = json.replace("\"module\":", "\"game_mode\":").replace("\"zip\":", "\"package\":");
     sha2::Sha256::digest(&json).iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
@@ -982,10 +1019,29 @@ mod tests {
         assert_eq!(log_line("-- Boot 1 --"), "-- Boot 1 --");
     }
 
+    fn example() -> List {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/messages/agent-answer.json")).unwrap();
+        serde_json::from_str::<messages::agent::SyncAnswer>(&text).unwrap().list.unwrap()
+    }
+
+    #[test]
+    fn a_server_on_hold_goes_on_with_its_last_entry() {
+        let last = example();
+        let next = |hold: Vec<Uuid>| {
+            let mut list = List { version: 9, files: vec![last.files[0].clone()], instances: vec![], hold, ..last.clone() };
+            keep_held(&mut list, &last);
+            list
+        };
+        let held = next(vec![last.instances[0].id]);
+        assert_eq!((held.version, &held.instances), (9, &last.instances));
+        // Its own files come along, once each. The third file of the last list belongs to nobody.
+        assert_eq!(held.files, [last.files[0].clone(), last.files[1].clone(), last.files[3].clone()]);
+        assert!(next(vec![]).instances.is_empty());
+    }
+
     #[test]
     fn a_restart_is_due_for_what_a_running_server_cannot_take_in() {
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/messages/agent-answer.json")).unwrap();
-        let list = serde_json::from_str::<messages::agent::SyncAnswer>(&text).unwrap().list.unwrap();
+        let list = example();
         let (spec, node) = (list.instances[0].clone(), list.node);
         let same = |other: InstanceSpec| identity(&spec, &node) == identity(&other, &node);
         // These reach it while it runs, or matter only to the agent.
@@ -994,5 +1050,7 @@ mod tests {
         assert!(!same(InstanceSpec { slots: 1, ..spec.clone() }));
         assert!(!same(InstanceSpec { values: BTreeMap::from([("ONLINE_MODE".into(), "false".into())]), ..spec.clone() }));
         assert_ne!(identity(&spec, &node), identity(&spec, &NodeSettings { game_address: "10.9.9.9".into(), ..node.clone() }));
+        // As the agents before 22 December 2026 worked it out, so their servers count as unchanged.
+        assert_eq!(identity(&spec, &node), "095eeead7f7a5f06b8ae1b1ef64adc3b");
     }
 }

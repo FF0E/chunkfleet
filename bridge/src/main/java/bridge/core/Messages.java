@@ -13,12 +13,12 @@ public final class Messages {
     private Messages() {}
 
     /** The version of the link, as in crates/messages/src/bridge.rs. */
-    public static final int PROTOCOL = 2;
+    public static final int PROTOCOL = 3;
 
     // ------------------------------------------------------------------ bridge to core
 
     /** The first message after connecting. */
-    public record Hello(int protocol, UUID instance, String version, String gameMode, int slots) {}
+    public record Hello(int protocol, UUID instance, String version, String module, int slots) {}
 
     /** Sent on every change and every few seconds, from the server's own tick. */
     public record State(ServerState state, boolean accepting, int players) {}
@@ -54,10 +54,15 @@ public final class Messages {
 
     // ------------------------------------------------------------------ core to bridge
 
-    /** The full list of live instances and of game modes: on connect, then after every change. */
-    public record Registry(long version, boolean settled, String lobby, List<ModeEntry> modes, List<LiveInstance> instances) {
+    /**
+     * The full list of live instances and of modules: on connect, then after every change. The alternate names here
+     * and in LiveInstance read the copy on Velocity's disk when an older bridge saved it, which called a module a
+     * game mode.
+     */
+    public record Registry(long version, boolean settled, String lobby,
+                           @SerializedName(value = "modules", alternate = "modes") List<ModuleEntry> modules, List<LiveInstance> instances) {
         public Registry {
-            modes = modes == null ? List.of() : List.copyOf(modes);
+            modules = modules == null ? List.of() : List.copyOf(modules);
             instances = instances == null ? List.of() : List.copyOf(instances);
         }
 
@@ -66,10 +71,10 @@ public final class Messages {
         }
     }
 
-    public record ModeEntry(String name, String label, String icon, int order, boolean closing, int players) {}
+    public record ModuleEntry(String name, String label, String icon, int order, boolean closing, int players) {}
 
-    public record LiveInstance(UUID id, String gameMode, String address, int slots, boolean bridge, LiveState state,
-                               boolean accepting, boolean closing, int players) {}
+    public record LiveInstance(UUID id, @SerializedName(value = "module", alternate = "game_mode") String module, String address,
+                               int slots, boolean bridge, LiveState state, boolean accepting, boolean closing, int players) {}
 
     public enum LiveState {
         @SerializedName("starting") STARTING,
@@ -101,7 +106,7 @@ public final class Messages {
     // ------------------------------------------------------------------ the lobby menu
 
     /** What Velocity passes to the lobby on the menu channel, as UTF-8 JSON. */
-    public record Menu(List<MenuEntry> modes) {}
+    public record Menu(List<MenuEntry> modules) {}
 
     /** {@code state} is open, full or offline. */
     public record MenuEntry(String name, String label, String icon, String state, int players) {}

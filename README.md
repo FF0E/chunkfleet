@@ -9,8 +9,8 @@ It is under construction. The SMP network, stage one of [the design](docs/DESIGN
 | Core | `crates/core` | One program with the web panel, the store of files, the link to the agents and the link to the bridges. Listens on loopback; a Cloudflare Tunnel publishes it. |
 | Agent | `crates/agent` | One static program on every node. Calls the core every two seconds and makes the node match the list it receives. Starts servers through systemd as the user `mc`. |
 | Messages | `crates/messages` | The message formats the core, the agent and the lobby plugin share. |
-| Bridge | `bridge/` | The Java plugin in Velocity: routes players to game modes, the lobby, `/lobby`, the lobby menu, and reports to the core. |
-| Lobby plugin | `crates/lobby` | The Pumpkin lobby's own plugin: a void platform, a compass and a chest menu of the game modes. |
+| Bridge | `bridge/` | The Java plugin in Velocity: routes players to modules, the lobby, `/lobby`, the lobby menu, and reports to the core. |
+| Lobby plugin | `crates/lobby` | The Pumpkin lobby's own plugin: a void platform, a compass and a chest menu of the other modules. |
 | Panel pages | `web/` | The React pages the core serves: Instances, Modules, Nodes, Settings. They draw every module's settings and controls from its own description. |
 | Modules | [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules) | A repository of their own: Velocity, the lobby, and the SMP on Paper, Folia, Fabric and Pumpkin. Each is a folder with the official files and few changes. |
 | Records | `docs/` | `DESIGN.md`: what is built and why. `DECISIONS.md`: every choice the design left open. `OPEN-POINTS.md`: the design's open points and what the tests showed. `TESTING.md`: the tests on a real machine. `ANALYSIS.md`: what a check of structure and performance found, with numbers. |

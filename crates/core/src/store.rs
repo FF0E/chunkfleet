@@ -1,5 +1,5 @@
 //! The core's store: one store of files, each saved under the SHA-256 of its content, with an
-//! index in the panel database. Packages, Java, server software, pinned files, and the agent and
+//! index in the panel database. Modules, Java, server software, pinned files, and the agent and
 //! bridge shipped inside the core all live here, and agents fetch everything from it.
 
 use anyhow::{Context, Result, bail};
@@ -64,7 +64,7 @@ impl Store {
     }
 
     pub fn has(&self, sha256: &str) -> bool {
-        crate::packages::is_sha256(sha256) && self.path(sha256).is_file()
+        crate::modules::is_sha256(sha256) && self.path(sha256).is_file()
     }
 
     /// The kind and size of a stored file.
@@ -86,15 +86,26 @@ impl Store {
         self.index(sha256, size, kind, origin).await
     }
 
-    /// Records a stored file in the index.
+    /// Records a stored file in the index, also when it arrives once more: the cleanup spares young files.
     async fn index(&self, sha256: &str, size: u64, kind: FileKind, origin: &str) -> Result<()> {
-        sqlx::query("INSERT INTO files (sha256, kind, size, origin) VALUES ($1, $2, $3, $4) ON CONFLICT (sha256) DO UPDATE SET kind = EXCLUDED.kind")
+        sqlx::query("INSERT INTO files (sha256, kind, size, origin) VALUES ($1, $2, $3, $4) ON CONFLICT (sha256) DO UPDATE SET kind = EXCLUDED.kind, created_at = now()")
             .bind(sha256)
             .bind(kind_name(kind))
             .bind(size as i64)
             .bind(origin)
             .execute(&self.pool)
             .await?;
+        Ok(())
+    }
+
+    /// Deletes a file and its place in the index.
+    pub async fn delete(&self, sha256: &str) -> Result<()> {
+        if let Err(e) = tokio::fs::remove_file(self.path(sha256)).await
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(e).with_context(|| format!("cannot delete {sha256}"));
+        }
+        sqlx::query("DELETE FROM files WHERE sha256 = $1").bind(sha256).execute(&self.pool).await?;
         Ok(())
     }
 

@@ -1,4 +1,4 @@
-//! Placeholders such as `${PG_HOST}` in the files a package names. Only names of capital
+//! Placeholders such as `${PG_HOST}` in the files a module names. Only names of capital
 //! letters, digits and underscores count, so other `${...}` text is left alone. A name without a
 //! value is an error rather than left in place, so a typo or a missing setting never reaches a
 //! server's files unnoticed. Filled values are not read again, so a value may hold `${`.

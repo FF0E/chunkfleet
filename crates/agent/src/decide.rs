@@ -16,6 +16,8 @@ pub struct Want {
     pub restart: u64,
     /// A fingerprint of the instance's settings, so a change can skip the wait after a failure.
     pub spec: u64,
+    /// Every file its start needs is on this node. A running server is not stopped for a restart before that.
+    pub complete: bool,
     /// The list is the stored one, because the core has not answered since the agent started.
     /// Then only persistent servers start, and nothing stops or goes away.
     pub offline: bool,
@@ -74,7 +76,7 @@ pub fn decide(w: &Want, h: &Have, now: Instant) -> Action {
     }
     if h.running {
         // A higher restart number restarts it once: stop now, start again once it is gone.
-        return if w.persistent && w.restart > h.restart { Action::Stop } else { Action::Wait };
+        return if w.persistent && w.restart > h.restart && w.complete { Action::Stop } else { Action::Wait };
     }
     if !w.persistent && h.started_once {
         return Action::Wait;
@@ -121,7 +123,7 @@ mod tests {
         let now = Instant::now();
         let later = Some(now + Duration::from_secs(60));
         let earlier = Some(now - Duration::from_secs(1));
-        let persistent = Want { listed: true, persistent: true, restart: 2, spec: 5, ..Default::default() };
+        let persistent = Want { listed: true, persistent: true, restart: 2, spec: 5, complete: true, ..Default::default() };
         let disposable = Want { persistent: false, ..persistent.clone() };
         let changed = |w: &Want| Want { spec: 6, ..w.clone() };
         let off = |w: &Want| Want { offline: true, ..w.clone() };
@@ -130,6 +132,7 @@ mod tests {
             ("wanted and not running", persistent.clone(), h(), Action::Start),
             ("wanted and running", persistent.clone(), Have { running: true, restart: 2, ..h() }, Action::Wait),
             ("a restart while running", persistent.clone(), Have { running: true, restart: 1, ..h() }, Action::Stop),
+            ("a restart whose files are on the way", Want { complete: false, ..persistent.clone() }, Have { running: true, restart: 1, ..h() }, Action::Wait),
             ("anything while stopping", persistent.clone(), Have { running: true, stopping: true, ..h() }, Action::Wait),
             ("anything while preparing", persistent.clone(), Have { busy: true, ..h() }, Action::Wait),
             ("switched off while running", Want { listed: false, ..persistent.clone() }, Have { running: true, restart: 2, ..h() }, Action::Stop),

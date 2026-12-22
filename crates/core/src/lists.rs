@@ -1,15 +1,15 @@
 //! Each node's complete list: everything the node should have, with every value resolved, so the
-//! agent needs to know nothing about packages, settings or download services. The list's version
+//! agent needs to know nothing about modules, settings or download services. The list's version
 //! is a fingerprint of its content, so nothing has to track changes: a changed list has a new
 //! version, and the agent receives it on its next call.
 //!
-//! Stage one runs persistent servers only: every game mode that is switched on runs exactly one
-//! instance, on the node the owner chose. Disposable game modes and the scheduler come with stage
+//! Stage one runs persistent servers only: every module that is switched on runs exactly one
+//! instance, on the node the owner chose. Disposable modules and the scheduler come with stage
 //! two.
 
 use crate::app::App;
 use crate::db::keys;
-use crate::packages::Manifest;
+use crate::modules::Manifest;
 use crate::resolve::{Pin, software_key};
 use crate::settings;
 use anyhow::Result;
@@ -34,7 +34,8 @@ pub struct NodeRow {
 
 pub const NODE_COLUMNS: &str = "id, name, memory_mb, game_address, port_min, port_max, core_url, compression, arch";
 
-/// Why a switched on game mode is not in its node's list yet, by game mode, for notices.
+/// What the newest state of a switched on module still waits for, by module, for notices. Its server stays
+/// as it is until then.
 pub type Waiting = BTreeMap<String, String>;
 
 /// This runs every two seconds for every node, and the database may be on another machine. So each question
@@ -49,41 +50,46 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
     let network: BTreeMap<String, String> = pairs(&mut db, "SELECT name, value FROM network_values").await?.into_iter().collect();
     let software_shas: HashMap<String, String> = pairs(&mut db, "SELECT key, sha256 FROM software WHERE sha256 IS NOT NULL").await?.into_iter().collect();
     let rows: Vec<(String, String, Value, Value)> =
-        sqlx::query_as("SELECT g.name, v.sha256, v.manifest, g.setting_values FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.layer").fetch_all(&mut *db).await?;
+        sqlx::query_as("SELECT m.name, v.sha256, v.manifest, m.setting_values FROM modules m JOIN module_versions v ON v.sha256 = m.active WHERE m.layer").fetch_all(&mut *db).await?;
     let mut known_layers: HashMap<String, (String, Manifest, Value)> = HashMap::new();
     for (name, sha, manifest, values) in rows {
         known_layers.insert(name, (sha, serde_json::from_value(manifest)?, values));
     }
-    let modes: Vec<(String, String, Value, i64, Uuid, Value, Option<Value>, Option<String>)> = sqlx::query_as(
-        "SELECT g.name, v.sha256, g.setting_values, g.restart, g.instance, v.manifest, v.pinned, i.bridge_token \
-         FROM game_modes g JOIN package_versions v ON v.sha256 = g.active LEFT JOIN instances i ON i.id = g.instance \
-         WHERE NOT g.layer AND g.switched_on AND g.persistent_node = $1 AND g.instance IS NOT NULL",
+    let modules: Vec<(String, String, Value, i64, Uuid, Value, Option<Value>, Option<String>)> = sqlx::query_as(
+        "SELECT m.name, v.sha256, m.setting_values, m.restart, m.instance, v.manifest, v.pinned, i.bridge_token \
+         FROM modules m JOIN module_versions v ON v.sha256 = m.active LEFT JOIN instances i ON i.id = m.instance \
+         WHERE NOT m.layer AND m.switched_on AND m.persistent_node = $1 AND m.instance IS NOT NULL",
     )
     .bind(node.id)
     .fetch_all(&mut *db)
     .await?;
     let bridge_jar = app.bridge_jar.lock().unwrap().clone();
     let mut waiting = Waiting::new();
+    let mut hold = Vec::new();
+    let mut wait = |module: String, instance: Uuid, why: String| {
+        waiting.insert(module, why);
+        hold.push(instance);
+    };
     let mut specs = Vec::new();
     let mut used: BTreeMap<String, FileKind> = BTreeMap::new();
-    for (mode, active, mode_values, restart, instance, manifest, pinned, bridge_token) in modes {
-        let m = settings::applied(&serde_json::from_value(manifest)?, &mode_values);
+    for (module, active, own_values, restart, instance, manifest, pinned, bridge_token) in modules {
+        let m = settings::applied(&serde_json::from_value(manifest)?, &own_values);
         let Some(platform) = m.platform() else { continue };
         if !m.persistent() {
-            waiting.insert(mode, "modules that start fresh servers need the scheduler, which comes with stage two".into());
+            wait(module, instance, "modules that start fresh servers need the scheduler, which comes with stage two".into());
             continue;
         }
         let Some(pin) = pinned.and_then(|p| serde_json::from_value::<Pin>(p).ok()) else {
-            waiting.insert(mode, "waiting for the core to pin its server software".into());
+            wait(module, instance, "waiting for the core to pin its server software".into());
             continue;
         };
         let Some(arch) = node.arch.clone() else {
-            waiting.insert(mode, format!("waiting for the agent on {} to report its processor", node.name));
+            wait(module, instance, format!("waiting for the agent on {} to report its processor", node.name));
             continue;
         };
         // Shared layers, copied first, with their own settings.
         if let Some(b) = m.base.iter().find(|b| !known_layers.contains_key(*b)) {
-            waiting.insert(mode, format!("it needs the shared layer {b}, which has not been uploaded"));
+            wait(module, instance, format!("it needs the shared layer {b}, which has not been uploaded"));
             continue;
         }
         let layers: Vec<&(String, Manifest, Value)> = m.base.iter().map(|b| &known_layers[b]).collect();
@@ -91,7 +97,7 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
             Some(key) => match software_shas.get(&key) {
                 Some(sha) => sha.clone(),
                 None => {
-                    waiting.insert(mode, format!("waiting for {} for {arch}", pin.build));
+                    wait(module, instance, format!("waiting for {} for {arch}", pin.build));
                     continue;
                 }
             },
@@ -101,18 +107,18 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
             Some(feature) => match software_shas.get(&format!("java/{feature}/{arch}")) {
                 Some(sha) => Some(sha.clone()),
                 None => {
-                    waiting.insert(mode, format!("waiting for Java {feature} for {arch}"));
+                    wait(module, instance, format!("waiting for Java {feature} for {arch}"));
                     continue;
                 }
             },
             None => None,
         };
-        // Values: the Settings page's, then each layer's settings, then the game mode's own.
+        // Values: the Settings page's, then each layer's settings, then the module's own.
         let mut values = network.clone();
         for (_, lm, lv) in &layers {
             fill(&mut values, lm, lv);
         }
-        fill(&mut values, &m, &mode_values);
+        fill(&mut values, &m, &own_values);
         // Layers bring their own pinned files, files with placeholders and managed paths.
         let mut files = Vec::new();
         let mut render = Vec::new();
@@ -130,7 +136,7 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
             match (bridge_jar.clone(), bridge_token) {
                 (Some(jar), Some(token)) => Some(BridgeSpec { jar, token }),
                 _ => {
-                    waiting.insert(mode, "waiting for the bridge jar and the instance's token".into());
+                    wait(module, instance, "waiting for the bridge jar and the instance's token".into());
                     continue;
                 }
             }
@@ -162,7 +168,7 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
         }
         specs.push(InstanceSpec {
             id: instance,
-            game_mode: mode.clone(),
+            module: module.clone(),
             platform,
             persistent: true,
             restart: restart as u64,
@@ -173,7 +179,7 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
             java,
             software,
             layers: layers.iter().map(|(sha, _, _)| sha.clone()).collect(),
-            package: active,
+            zip: active,
             files,
             render,
             managed,
@@ -190,7 +196,7 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
     }
     // Velocity first, then the lobby, then the rest: after a cold start the agent starts them in
     // this order.
-    specs.sort_by_key(|s| (s.platform != Platform::Velocity, Some(&s.game_mode) != lobby, s.game_mode.clone()));
+    specs.sort_by_key(|s| (s.platform != Platform::Velocity, Some(&s.module) != lobby, s.module.clone()));
     let sizes: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>("SELECT sha256, size FROM files WHERE sha256 = ANY($1)").bind(used.keys().collect::<Vec<_>>()).fetch_all(&mut *db).await?.into_iter().collect();
     let files = used.into_iter().map(|(sha, kind)| StoreFile { size: sizes.get(&sha).copied().unwrap_or(0) as u64, sha256: sha, kind }).collect();
     // Named for a week, so an agent that was away for days hears of it too.
@@ -202,7 +208,7 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
         compression: node.compression,
         core: if node.core_url.is_empty() { machines } else { node.core_url.clone() },
     };
-    let mut list = List { version: 0, node: node_settings, files, instances: specs, delete };
+    let mut list = List { version: 0, node: node_settings, files, instances: specs, hold, delete };
     list.version = fingerprint(&list);
     Ok((list, waiting))
 }
@@ -211,7 +217,7 @@ async fn pairs(db: &mut sqlx::PgConnection, sql: &'static str) -> Result<Vec<(St
     Ok(sqlx::query_as(sql).fetch_all(db).await?)
 }
 
-/// Settings declared by a package, with the owner's values or their defaults.
+/// Settings declared by a module, with the owner's values or their defaults.
 fn fill(values: &mut BTreeMap<String, String>, m: &Manifest, set: &Value) {
     for s in settings::own(m) {
         if let Some(v) = settings::value(set, &s.field).or(s.field.default) {

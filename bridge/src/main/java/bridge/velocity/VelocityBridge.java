@@ -4,10 +4,11 @@ import bridge.core.Json;
 import bridge.core.Link;
 import bridge.core.Messages;
 import bridge.core.Messages.LiveInstance;
-import bridge.core.Messages.ModeEntry;
+import bridge.core.Messages.ModuleEntry;
 import bridge.core.Messages.ProblemKind;
 import bridge.core.Messages.Registry;
 import bridge.velocity.Routing.Candidate;
+import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 import com.velocitypowered.api.command.CommandManager;
 import com.velocitypowered.api.command.SimpleCommand;
@@ -55,19 +56,19 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.slf4j.Logger;
 
 /**
- * The bridge in Velocity. It keeps Velocity's servers in step with the core's registry: every game mode is a server
- * name of its own, and so is every live instance, under its UUID. A player sent to a game mode's name goes to the
- * fullest instance of that mode that is ready, accepts players and has room. Players join in a lobby, /lobby takes
+ * The bridge in Velocity. It keeps Velocity's servers in step with the core's registry: every module is a server
+ * name of its own, and so is every live instance, under its UUID. A player sent to a module's name goes to the
+ * fullest instance of that module that is ready, accepts players and has room. Players join in a lobby, /lobby takes
  * them back, and so does a kick or the end of the server they are on. None of this waits for the core: the bridge
  * decides from its own copy of the registry, which it keeps on disk and loads before Velocity opens its port. It
  * tells the core who is online and where, and moves, messages and kicks players for the panel.
  *
  * <p>Lifted from the earlier project's ProxyPlugin (update, onPreConnect, pick, onKicked) and VelocityBase (failed,
- * recovered, the ten second check), without waiting for a mode to start, and with a readiness ping for servers
+ * recovered, the ten second check), without waiting for a server to start, and with a readiness ping for servers
  * without a bridge, the registry on disk and a block on connecting straight to an instance.
  */
 public final class VelocityBridge {
-    /** A game mode's own server name never gets a connection, since routing replaces it with an instance. */
+    /** A module's own server name never gets a connection, since routing replaces it with an instance. */
     private static final InetSocketAddress NOWHERE = new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
     private static final Component NO_ROOM = Component.text("No game is free right now. Try again in a moment.", NamedTextColor.RED);
     private static final long SENT_FOR_MS = 15_000;
@@ -107,7 +108,7 @@ public final class VelocityBridge {
         proxy.getChannelRegistrar().register(menuChannel);
         // The saved registry first, so players can be placed right after a restart, before the core answers.
         loadSaved().ifPresent(saved -> {
-            log.info("Loaded the saved registry: {} instances of {} game modes", saved.instances().size(), saved.modes().size());
+            log.info("Loaded the saved registry: {} instances of {} modules", saved.instances().size(), saved.modules().size());
             apply(saved, true);
         });
         CommandManager commands = proxy.getCommandManager();
@@ -158,7 +159,7 @@ public final class VelocityBridge {
     // ------------------------------------------------------------------ the link to the core
 
     private void onConnect() {
-        link.send(new Messages.Hello(Messages.PROTOCOL, settings.instance(), version(), settings.gameMode(), settings.slots()));
+        link.send(new Messages.Hello(Messages.PROTOCOL, settings.instance(), version(), settings.module(), settings.slots()));
         reportState();
         reportOnline();
         // Notices are worked out from the current state, so a core that restarted hears every open problem again.
@@ -218,7 +219,7 @@ public final class VelocityBridge {
             case MESSAGE -> player.sendMessage(text);
             case KICK -> player.disconnect(act.text() == null || act.text().isBlank() ? Component.text("You were kicked from the network.") : text);
             case LOBBY -> {
-                if (where(player).filter(i -> i.gameMode().equals(registry.lobby())).isPresent()) {
+                if (where(player).filter(i -> i.module().equals(registry.lobby())).isPresent()) {
                     return CompletableFuture.completedFuture(player.getUsername() + " is in the lobby already");
                 }
                 return lobby(player, null).map(to -> move(player, to))
@@ -265,13 +266,13 @@ public final class VelocityBridge {
     // ------------------------------------------------------------------ the registry
 
     /**
-     * Velocity's servers become the registry's game modes and instances. A player on an instance that leaves the
+     * Velocity's servers become the registry's modules and instances. A player on an instance that leaves the
      * registry stays there until it ends. Until the core's list has settled after a restart, nothing is removed.
      */
     private synchronized void apply(Registry next, boolean fromDisk) {
         Map<String, ServerInfo> wanted = new HashMap<>();
-        for (ModeEntry mode : next.modes()) {
-            wanted.put(mode.name(), new ServerInfo(mode.name(), NOWHERE));
+        for (ModuleEntry module : next.modules()) {
+            wanted.put(module.name(), new ServerInfo(module.name(), NOWHERE));
         }
         for (LiveInstance instance : next.instances()) {
             wanted.put(instance.id().toString(), new ServerInfo(instance.id().toString(), address(instance.address())));
@@ -299,7 +300,7 @@ public final class VelocityBridge {
             Map<UUID, LiveInstance> all = new HashMap<>();
             registry.instances().forEach(i -> all.put(i.id(), i));
             next.instances().forEach(i -> all.put(i.id(), i));
-            merged = new Registry(next.version(), false, next.lobby() != null ? next.lobby() : registry.lobby(), next.modes().isEmpty() ? registry.modes() : next.modes(), List.copyOf(all.values()));
+            merged = new Registry(next.version(), false, next.lobby() != null ? next.lobby() : registry.lobby(), next.modules().isEmpty() ? registry.modules() : next.modules(), List.copyOf(all.values()));
         }
         registry = merged;
         byName = merged.instances().stream().collect(Collectors.toMap(i -> i.id().toString(), i -> i, (a, b) -> b));
@@ -342,8 +343,8 @@ public final class VelocityBridge {
         }
     }
 
-    private Optional<ModeEntry> mode(String name) {
-        return registry.modes().stream().filter(m -> m.name().equals(name)).findFirst();
+    private Optional<ModuleEntry> module(String name) {
+        return registry.modules().stream().filter(m -> m.name().equals(name)).findFirst();
     }
 
     private Optional<LiveInstance> instance(String serverName) {
@@ -363,10 +364,10 @@ public final class VelocityBridge {
         return new Candidate(i, answering.contains(i.id()), players);
     }
 
-    private Optional<RegisteredServer> pick(String modeName, UUID except) {
-        boolean closing = mode(modeName).map(ModeEntry::closing).orElse(true);
-        boolean isLobby = modeName.equals(registry.lobby());
-        List<Candidate> candidates = registry.instances().stream().filter(i -> i.gameMode().equals(modeName)).map(this::candidate).toList();
+    private Optional<RegisteredServer> pick(String module, UUID except) {
+        boolean closing = module(module).map(ModuleEntry::closing).orElse(true);
+        boolean isLobby = module.equals(registry.lobby());
+        List<Candidate> candidates = registry.instances().stream().filter(i -> i.module().equals(module)).map(this::candidate).toList();
         return Routing.pick(candidates, !isLobby, closing, except).flatMap(c -> proxy.getServer(c.instance().id().toString()));
     }
 
@@ -397,7 +398,7 @@ public final class VelocityBridge {
     }
 
     /**
-     * A player sent to a game mode's name, by the lobby menu, a plugin or /server, goes to one of its instances,
+     * A player sent to a module's name, by the lobby menu, a plugin or /server, goes to one of its instances,
      * through a request of its own. A player may not enter an instance by its name unless the bridge sent them,
      * since /server is open to everyone and would otherwise let anyone jump into any match.
      */
@@ -405,7 +406,7 @@ public final class VelocityBridge {
     public void onPreConnect(ServerPreConnectEvent event) {
         Player player = event.getPlayer();
         String name = event.getOriginalServer().getServerInfo().getName();
-        if (mode(name).isPresent()) {
+        if (module(name).isPresent()) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
             pick(name, null).ifPresentOrElse(to -> send(player, to), () -> player.sendMessage(NO_ROOM));
             return;
@@ -415,7 +416,7 @@ public final class VelocityBridge {
             Sent s = sent.get(player.getUniqueId());
             if (s == null || !s.instance().equals(target.get().id()) || System.currentTimeMillis() - s.at() >= SENT_FOR_MS) {
                 event.setResult(ServerPreConnectEvent.ServerResult.denied());
-                player.sendMessage(Component.text("Use the game mode's name instead.", NamedTextColor.RED));
+                player.sendMessage(Component.text("That server cannot be entered directly.", NamedTextColor.RED));
             }
         }
     }
@@ -432,7 +433,7 @@ public final class VelocityBridge {
         moved.set(true);
         Player player = event.getPlayer();
         player.getCurrentServer().ifPresent(conn -> instance(conn.getServerInfo().getName())
-            .filter(i -> i.gameMode().equals(registry.lobby()))
+            .filter(i -> i.module().equals(registry.lobby()))
             .ifPresent(i -> conn.sendPluginMessage(menuChannel, menuBytes())));
     }
 
@@ -444,7 +445,7 @@ public final class VelocityBridge {
 
     /**
      * A player whose server ends or kicks them goes to a lobby, or to another lobby when it was a lobby. A join an
-     * instance refused, as when its match had just started, tries the next instance of the mode, since the instance
+     * instance refused, as when its match had just started, tries the next instance of the module, since the instance
      * has the last word. A kick without a reason is a connection that failed; one with a reason from a server the
      * player was not on yet is a refused login, such as for a wrong forwarding secret.
      */
@@ -461,7 +462,7 @@ public final class VelocityBridge {
                 problem(new Messages.Problem(inst.get().id(), ProblemKind.LOGIN_REFUSED,
                     PlainTextComponentSerializer.plainText().serialize(event.getServerKickReason().get())));
             }
-            Optional<RegisteredServer> next = pick(inst.get().gameMode(), inst.get().id());
+            Optional<RegisteredServer> next = pick(inst.get().module(), inst.get().id());
             if (next.isEmpty() && player.getCurrentServer().isEmpty()) {
                 next = lobby(player, server);
             }
@@ -490,7 +491,9 @@ public final class VelocityBridge {
     // ------------------------------------------------------------------ the lobby menu
 
     private byte[] menuBytes() {
-        return Json.GSON.toJson(Routing.menu(registry, this::candidate)).getBytes(StandardCharsets.UTF_8);
+        JsonObject menu = Json.GSON.toJsonTree(Routing.menu(registry, this::candidate)).getAsJsonObject();
+        menu.add("modes", menu.get("modules")); // the name a lobby knows whose plugin is from before the rename
+        return menu.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     /** Every player standing in a lobby gets the current list, so the menu shows changes without a rejoin. */
@@ -501,7 +504,7 @@ public final class VelocityBridge {
         }
         byte[] data = menuBytes();
         for (LiveInstance i : registry.instances()) {
-            if (!i.gameMode().equals(lobby)) {
+            if (!i.module().equals(lobby)) {
                 continue;
             }
             proxy.getServer(i.id().toString()).ifPresent(server -> server.getPlayersConnected()

@@ -12,7 +12,7 @@ import type { Module } from "~/lib/types";
 // click; a persistent server takes it at its next restart.
 export function ModuleVersions({ module }: { module: Module }) {
   const activate = useMutation({
-    mutationFn: (version: string) => request("POST", `/api/game-modes/${module.name}/activate`, { version }),
+    mutationFn: (version: string) => request("POST", `/api/modules/${module.name}/activate`, { version }),
     onSuccess: () => {
       void invalidateAll();
       toast.add({ type: "success", title: `Switched ${module.name} to another version`, description: "A running server takes it at its next restart." });

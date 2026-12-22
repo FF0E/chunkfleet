@@ -50,12 +50,12 @@ export type Setting = FieldSpec & {
   live: boolean; // it reaches a running server without a restart
   value: string | null; // what the owner set; never for a secret
   has_value: boolean;
-  problem: string | null; // why the package no longer allows what is set
+  problem: string | null; // why the module no longer allows what is set
 };
 
 export type Version = { sha256: string; origin: string; uploaded_at: string; active: boolean };
 
-// A module: an uploaded package, such as a game mode, Velocity or a shared layer.
+// A module: something Chunkfleet can run, such as a game or Velocity, or a shared layer.
 export type Module = {
   name: string;
   layer: boolean;
@@ -89,7 +89,7 @@ export type LiveState = "starting" | "ready" | "ending" | "unknown";
 
 export type RunningInstance = {
   id: string;
-  game_mode: string | null;
+  module: string | null;
   node: string;
   node_name: string | null;
   state: AgentState;
@@ -124,7 +124,7 @@ export type Control = {
 
 export type InstanceDetail = {
   id: string;
-  game_mode: string;
+  module: string;
   label: string | null;
   platform: string | null;
   running: RunningInstance | null;
@@ -137,7 +137,7 @@ export type InstanceEvent = { at: string; kind: string; detail: string };
 
 export type HistoryEntry = {
   id: string;
-  game_mode: string;
+  module: string;
   node_name: string | null;
   persistent: boolean;
   created_at: string;

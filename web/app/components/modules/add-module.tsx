@@ -27,7 +27,7 @@ export function UploadModule() {
     mutationFn: (file: File) => {
       const form = new FormData();
       form.append("file", file);
-      return request<Added>("POST", "/api/game-modes/upload", form);
+      return request<Added>("POST", "/api/modules/upload", form);
     },
     onSuccess: added,
     onError: (error) => toast.add({ type: "error", title: "The module was refused", description: sentence(error), timeout: 15_000 }),
@@ -61,7 +61,7 @@ export function ImportModule() {
   const [url, setUrl] = useState("");
   const [problem, setProblem] = useState<string>();
   const importing = useMutation({
-    mutationFn: (url: string) => request<Added>("POST", "/api/game-modes/import", { url }),
+    mutationFn: (url: string) => request<Added>("POST", "/api/modules/import", { url }),
     onSuccess: (a) => {
       added(a);
       setOpen(false);

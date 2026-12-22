@@ -2,7 +2,7 @@
 //! inputs of a control alike. The panel draws its forms from these and knows no module by name, and the
 //! core checks every value against the same description.
 
-use crate::packages::size_mb;
+use crate::modules::size_mb;
 use serde::Serialize;
 use uuid::Uuid;
 

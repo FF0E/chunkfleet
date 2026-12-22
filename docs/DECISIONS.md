@@ -18,7 +18,7 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | Choice | Decision |
 |---|---|
 | One repository for the program | Every part of Chunkfleet lives here, each in its own folder. They share message formats, the name and one build, and the core carries the agent and the bridge inside, so two repositories would have to be released in step. |
-| Another for the modules | [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules), one folder per module. Its two branches keep the official files and our changes apart, and its zips are published a minute after a push, without a build of the program. Modules that only one network needs can live anywhere, private repositories included, because the panel takes any package as an upload or a link. |
+| Another for the modules | [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules), one folder per module. Its two branches keep the official files and our changes apart, and its zips are published a minute after a push, without a build of the program. Modules that only one network needs can live anywhere, private repositories included, because the panel takes any module as an upload or a link. |
 | Releases | Every push to `main` builds everything and replaces the release `test`. A version such as `v1.0.0` is published by hand from the Actions page and stays. |
 | Test builds | Compiled without link time optimization, which takes well under half the time once the libraries are cached. |
 | The install script | Part of each release. It downloads the core from the release it came from and checks it against that release's `SHA256SUMS`. |
@@ -28,25 +28,34 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | The first version | Its agent's service has the same name as the new one, so the install scripts refuse a machine that still has it. |
 | No licence | None was chosen, so none is stated. Others may read the code but not reuse it. |
 
+## Names and versions
+
+| Choice | Decision |
+|---|---|
+| One name | What Chunkfleet runs is a module, in the code, the database, the addresses, the messages and the documents (the owner's decision, 22 December 2026). Before, it was also called a game mode or a package. Its description is `module.toml`. |
+| The old names | A Velocity, a lobby and an agent run on with their earlier programs until they are restarted or updated. The core and the bridge therefore still send the old names next to the new ones and read both, and a module may still use `${GAME_MODE}` for `${MODULE}`. A zip with `gamemode.toml` is refused, and the answer says what to rename. |
+| Always the newest versions | The network moves to the newest Minecraft version, server programs and plugins as soon as every server program in use has a stable build (the owner's decision, 22 December 2026). On that day Minecraft 26.4 was not possible yet: Paper had only alpha builds for it and Folia none. |
+
 ## The agent
 
 | Choice | Decision |
 |---|---|
 | Store layout | `store/files/<sha256>` for plain files and programs, `store/unpacked/<sha256>/` for archives, which are unpacked once and then read in place. The archive itself is removed after unpacking. |
-| Kinds of store file | `file`, `program` (gets mode 755), `zip` (packages, layers) and `tar_gz` (Java, prepared Paper and Folia folders). The list states each file's kind. |
+| Kinds of store file | `file`, `program` (gets mode 755), `zip` (modules) and `tar_gz` (Java, prepared Paper and Folia folders). The list states each file's kind. |
 | Folder modes | `store` 755, `instances` and `persistent` 711, `trash` 700, `agent` 711 (so `mc` can run the agent binary as the helper), `agent/env` 700. Every file the agent writes there is 600. An instance folder is owned by `mc` with mode 700. |
 | Work as `mc` | The agent runs itself again as `mc` (`agent helper`) with a job on standard input for every file operation inside an instance folder: copying, filling placeholders, the profile's edits, clearing a folder. Root only creates the empty folder, renames it into the trash and removes the empty folder at the end. |
 | Environment files | `agent/env/<uuid>.env`, root only. systemd reads them as root when it starts the unit, so `mc` never needs to read them. |
 | Unit names | `mc-<uuid>.service`, as the design shows. The description carries the restart number the unit started with, so an agent that restarts adopts running units with it. |
-| Ports | One table in `agent/state.json`. An instance takes its game port and, except Velocity, a management port, both from the node's range; extra ports also come from it. A fixed port from the package is used as it is and counts as taken. A persistent server keeps its ports while its folder exists. |
-| Readiness | Listening exactly on its address and port, and answering a Minecraft status request there, which a server does only once it has loaded. The management protocol's `server/status` was the first choice, but every method fails on Folia. A server that listens elsewhere is stopped at once; one not ready within the game mode's start timeout is stopped and counts as a failed start. |
+| Ports | One table in `agent/state.json`. An instance takes its game port and, except Velocity, a management port, both from the node's range; extra ports also come from it. A fixed port from the module is used as it is and counts as taken. A persistent server keeps its ports while its folder exists. |
+| Readiness | Listening exactly on its address and port, and answering a Minecraft status request there, which a server does only once it has loaded. The management protocol's `server/status` was the first choice, but every method fails on Folia. A server that listens elsewhere is stopped at once; one not ready within the module's start timeout is stopped and counts as a failed start. |
 | Crash of a persistent server | systemd restarts it (`Restart=on-failure`). The agent reads the crash's result while the unit waits in `auto-restart` and reports it as the instance's last exit. If systemd gives up, or the server exits by itself, the agent starts it again after a wait that doubles from 1 second to 5 minutes; a run of 10 minutes forgets earlier crashes. |
-| Placeholders the agent fills | `PORT`, `ADDRESS` (the game address), `INSTANCE_ID`, `GAME_MODE`, `SLOTS` and `PORT_<NAME>` for each extra port. They win over values of the same name from the list. |
+| Placeholders the agent fills | `PORT`, `ADDRESS` (the game address), `INSTANCE_ID`, `MODULE`, `SLOTS` and `PORT_<NAME>` for each extra port. They win over values of the same name from the list. |
 | Prepared Paper and Folia | The launcher is stored in the prepared folder as `launcher.jar`; instances start with `-DbundlerRepoDir=<folder> -jar <folder>/launcher.jar --nogui`. |
 | Java flags | `-Xms` and `-Xmx` both set to the heap, then the flags from the list. |
 | Java's memory beside the heap | `MALLOC_ARENA_MAX=2` for every Java server. Paper with a heap of 1.5 GB and two players used 443 MB beside its heap without it and 399 MB with it. The reserve is therefore at least 640 MB from 2 GB of memory on, and 512 MB below. |
 | Priority and core limit | `CPUWeight` and `CPUQuota`, set at every start and changed on a running server with `systemctl set-property --runtime` when the list changes. The quota's period is 20 ms: in a test with a busy server at its limit, the longest pause was 18 ms, against 58 ms with systemd's 100 ms. |
 | When a restart is due | The agent keeps a fingerprint of what each server last started with, leaving out what reaches it while it runs, and reports `stale` when the list says something else. It also keeps the player limit the server started with, which counts until the restart. |
+| A new version while a server runs | As long as the core still waits for something the new version needs, the list names the server under `hold`, and the agent goes on with what the last list said about it. Then the agent fetches the files at once, and a restart waits until all of them are there. The files the server started with stay until it restarts. |
 | Log lines | The journal's machine and program names are left out, since they are the same on every line. systemd's own lines keep their time. |
 | Velocity's address | Velocity binds to `0.0.0.0`, since it is the one public entry point. Every other server binds to the node's game address. |
 | Trash | `trash/<unix time>-<p or d>-<uuid>`. Persistent servers stay a week, disposable instances a day. One expired entry is removed per loop, only while the core answers. |
@@ -58,10 +67,10 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 
 | Choice | Decision |
 |---|---|
-| Environment | `BRIDGE_CORE_URL`, `BRIDGE_TOKEN`, `BRIDGE_INSTANCE`, `BRIDGE_GAME_MODE`, `BRIDGE_SLOTS`, `BRIDGE_NETWORK`. The WebSocket address is the core URL with `ws` or `wss` and `/api/bridge`. |
+| Environment | `BRIDGE_CORE_URL`, `BRIDGE_TOKEN`, `BRIDGE_INSTANCE`, `BRIDGE_MODULE`, `BRIDGE_SLOTS`, `BRIDGE_NETWORK`. The WebSocket address is the core URL with `ws` or `wss` and `/api/bridge`. |
 | Saved registry | `plugins/bridge/registry.json`, written on every change and loaded in `ProxyInitializeEvent`, before Velocity opens its port. |
-| Lobby choice | The emptiest ready lobby instance, so lobbies share the load (as in the earlier project). Game modes take the fullest. |
-| Link version | 2, since Velocity reports who is online and not only how many. Each side ignores a message it does not know, so an older bridge keeps routing players until Velocity restarts, and a notice says that it should. |
+| Lobby choice | The emptiest ready lobby instance, so lobbies share the load (as in the earlier project). Every other module takes the fullest. |
+| Link version | 3. It was 1 until Velocity reported who is online and not only how many, and 2 until modules had one name. Each side ignores a message it does not know, so an older bridge keeps routing players until Velocity restarts, and a notice says that it should. |
 | Who is online | The full list, on connect and then at most once a second after a change. |
 | Moves from the panel | A request without Velocity's usual messages, so a refusal comes back with its reason instead of sending the player to another instance. The core waits up to 35 seconds, since Velocity gives a server 30. |
 | Counting players | Velocity's own count, plus players the bridge has sent in the last 15 seconds who have not arrived. |
@@ -75,39 +84,40 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | Configuration | `/etc/<name>/core.toml`, readable by the core's own user only: `listen` (default `127.0.0.1:8740`), `data` (default `/var/lib/<name>`) and `database`, the panel database's address. Everything else lives in the database and on the Settings page. |
 | Admin password | As in the earlier project: a random UUID made by `core init` and shown once, stored as a SHA-256 only. `core reset-password` makes a new one and signs every browser out. Scripts may send it as `Authorization: Bearer`. |
 | Session | The password itself in an HttpOnly, SameSite=Lax cookie (Secure behind Cloudflare), checked at every request. Writes are refused when the browser says another site sent them (`Sec-Fetch-Site`, else `Origin` against `Host`). |
-| Settings | The Settings page holds the two public addresses, the lobby module, the forwarding secret and "network values": placeholders every package can use. `core init` fills in `PG_HOST`, `PG_PORT`, `LUCKPERMS_DB`, `LUCKPERMS_DB_USER` and `LUCKPERMS_DB_PASSWORD`. A package's own settings win over network values; the agent's values win over both. |
-| A module's settings | One description of a field (`fields.rs`) serves settings and the inputs of controls, and the panel draws its forms from it. The standard settings are a list in `settings.rs`: `memory`, `cpus`, `cpu_weight`, `slots`, `menu`, `label`, `icon`, `order` and `start_timeout`. The owner's values lie with the module, under these names or the placeholders' names, and replace the package's values wherever a module is used. |
+| Settings | The Settings page holds the two public addresses, the lobby module, the forwarding secret and "network values": placeholders every module can use. `core init` fills in `PG_HOST`, `PG_PORT`, `LUCKPERMS_DB`, `LUCKPERMS_DB_USER` and `LUCKPERMS_DB_PASSWORD`. A module's own settings win over network values; the agent's values win over both. |
+| A module's settings | One description of a field (`fields.rs`) serves settings and the inputs of controls, and the panel draws its forms from it. The standard settings are a list in `settings.rs`: `memory`, `cpus`, `cpu_weight`, `slots`, `menu`, `label`, `icon`, `order` and `start_timeout`. The owner's values lie with the module, under these names or the placeholders' names, and replace the values in `module.toml` wherever the module is used. |
 | Controls | A list per instance (`controls.rs`), run through one route that checks the inputs against the same description. |
 | Names on an allowlist | The core looks up the account behind a name at Mojang. A server behind Velocity asks nobody and would put a made up ID on its list for a name it has not seen. |
-| Agents of another build | A notice names every node whose agent is not of the core's build, with the command that updates it. |
-| Placeholder check at upload | Every placeholder in a package's files with placeholders must be a setting of the package or of a layer it names, a network value, or one the agent fills. Otherwise the upload is refused and names the placeholder. |
-| Layers | `layer = true` in `gamemode.toml`. A layer may have `render`, `managed`, `files` and `settings`; an instance gets the union of its layers' and its package's. A layer must be uploaded before the game modes that name it. |
+| Agents of another build | A notice names every node whose agent is not of the core's build, with the command that updates it. An agent with another link version gets no list, and its servers stay as they are, but its reports count, so the panel and Velocity keep knowing them. |
+| Placeholder check at upload | Every placeholder in a module's files with placeholders must be a setting of the module or of a layer it names, a network value, or one the agent fills. Otherwise the upload is refused and names the placeholder. |
+| Layers | `layer = true` in `module.toml`. A layer may have `render`, `managed`, `files` and `settings`; an instance gets the union of its layers' and its module's. A layer must be uploaded before the modules that name it. |
 | Version of a list | A fingerprint of the list's content, so the core tracks no changes: the agent receives the list whenever its fingerprint differs from the one it holds. |
-| Pinning | At its first activation a package version is pinned to one exact build, the one its `build` names or the newest: Paper, Folia and Velocity to PaperMC's newest stable build with its minimum Java and recommended flags; Fabric to the newest stable loader and installer, whose jar the core fingerprints; Pumpkin to a release tag. Java is fetched per architecture as the newest Adoptium runtime of that feature version, once. |
+| Pinning | At its first activation a version of a module is pinned to one exact build, the one its `build` names or the newest: Paper, Folia and Velocity to PaperMC's newest stable build with its minimum Java and recommended flags; Fabric to the newest stable loader and installer, whose jar the core fingerprints; Pumpkin to a release tag. Java is fetched per architecture as the newest Adoptium runtime of that feature version, once. |
 | Preparing | The core runs the Paper or Folia launcher with `-Dpaperclip.patchonly=true` using its own copy of Java, and stores the folder as a gzip tar. |
 | Trust for downloads | The core uses the system's certificate store, so an owner's own authorities work; the agent, a static program, carries Mozilla's list. |
 | Bridge tokens | Created when a persistent server first switches on, kept in the panel database (like the other secrets there) so lists can carry them, and withdrawn when the server is removed. |
 | Changing a persistent server's node | Only while it is switched off. The old folder stays on the old node; the new node starts a fresh world under a new UUID, since moving worlds is left out. |
-| Velocity in the registry | Velocity's own game mode and instance are not in the registry: they are not servers to send players to. |
+| Velocity in the registry | Velocity's own module and instance are not in the registry: they are not servers to send players to. |
 | Questions to the database | An agent's call asks each question once for all servers, over one connection, since the database may be on another machine. |
-| Pumpkin's memory | Pumpkin 0.2.2 never frees a player who left. The core restarts a Pumpkin server that has used half of its memory while nobody is on it, checked every 30 seconds. This goes once the network runs on Minecraft 26.4. |
+| Cleaning up the store | At least once a minute, and only when nothing an active version needs is missing. The zips of all versions, and the files they name by address, stay as long as their module exists. Server programs and Java stay for the active versions. The rest goes, except files younger than an hour, since an upload is in the store a moment before its version is known. |
 | Settling | The registry says "settled" 15 seconds after the core starts; until then bridges remove nothing they know. A live instance becomes unknown after 20 seconds without news. |
 | Velocity as the witness | An instance leaves the live list when its agent reports it ended, when its bridge says goodbye, or when it is unknown (its node said nothing for 20 seconds) and Velocity reports it cannot reach it, as when a node dies. Removing a node in the panel drops its instances at once. |
 | Memory budget | Persistent servers run where the owner puts them; a notice says when a node's switched on servers need more memory than its budget. Placement by budget belongs to the scheduler of stage two. |
 | Install paths | The core: `/opt/<name>/core/core`, configuration `/etc/<name>/core.toml`, data `/var/lib/<name>`, service `<name>-core`, user `<name>`. A node: `/opt/<name>/`, service `<name>-agent`. The core's machine may be a node as well. |
 | Firewall rule | Not built. Section 10 says the agent can add one firewall rule for instance ports on public addresses when the owner switches it on, but its list of built in protections leaves that rule out and stage one does not name it, so the network between machines stays the owner's job. |
 
-## Packages
+## Modules
 
 | Choice | Decision |
 |---|---|
-| Official values | A package keeps the official value of everything that needs no change. The first version of the packages changed more, such as `kick-existing-players` in Velocity or the Nether and the End in the lobby. One of those changes was a mistake: with LuckPerms' `auto-op: true`, a player whom the panel had made an operator lost it again. |
+| Official values | A module keeps the official value of everything that needs no change. The first modules changed more, such as `kick-existing-players` in Velocity or the Nether and the End in the lobby. One of those changes was a mistake: with LuckPerms' `auto-op: true`, a player whom the panel had made an operator lost it again. |
 | Usage statistics | Off in Velocity, the lobby, Paper and Folia (the owner's decision, 22 December 2026). Their files are managed, so this reaches servers that already exist. The SMP on Pumpkin still sends them, because its settings file is made on the server. |
 | Jars in Git | Plugins and mods lie in their module's folder as jars. The `[[files]]` entries, which let the core download a file, remain for files that are too large or may not be passed on. |
-| Pumpkin versions | Pumpkin's download page finds builds through GitHub's release API. A package that names the build, as ours do, is downloaded directly and works without the API. |
-| The allowlist | Minecraft 26.3 turns the allowlist on by default, so every SMP package states `white-list` in its `server.properties`, from its setting. |
-| Settings of the SMPs | Difficulty, allowlist, view and simulation distance and the seed, on Paper, Folia and Fabric. Their `server.properties` is therefore filled in at every start, and the panel is the place to change it. The SMP on Pumpkin has only the standard settings: Pumpkin keeps the world's seed in `pumpkin.toml`, so filling that file in again would break an existing world, and a copy in the package would give every world the same seed. |
+| Pumpkin versions | Pumpkin's download page finds builds through GitHub's release API. A module that names the build, as ours do, is downloaded directly and works without the API. |
+| The allowlist | Minecraft 26.3 turns the allowlist on by default, so every SMP states `white-list` in its `server.properties`, from its setting. |
+| Settings of the SMPs | Difficulty, allowlist, view and simulation distance and the seed, on Paper, Folia and Fabric. Their `server.properties` is therefore filled in at every start, and the panel is the place to change it. The SMP on Pumpkin has only the standard settings: Pumpkin keeps the world's seed in `pumpkin.toml`, so filling that file in again would break an existing world, and a copy in the module would give every world the same seed. |
 | LuckPerms on Fabric | Left out of the first content: LuckPerms has a Fabric build for 26.3 (5.5.85), but its configuration differs from the Bukkit one, so it would need a second layer. The design asks for one LuckPerms layer for the servers that can run it; Paper and Folia share it. |
 | Folia | A test module only (the owner's decision, 21 December 2026). Saving, the allowlist and operators are not among its controls, because its management protocol fails, and RCON is not added for it. Moving, messaging and kicking players work, since Velocity does that. This can change if a Folia server is ever maintained for real. |
 | Managed paths | The jars in `plugins/` or `mods/`, by pattern, so a jar put on a server by hand is gone after its next start: plugins belong in the module. Folders in `plugins/` stay, such as `plugins/bridge/` with Velocity's saved registry. LuckPerms' configuration is refreshed at every start as a file with placeholders. The lobby manages `pumpkin.toml` and its plugin. |
+| Memory of the lobby | 1 GB, and nothing is done about Pumpkin's leak (the owner's decision, 22 December 2026). Pumpkin 0.2.2 keeps about 1 MB for every visit, so this lobby is killed after some 930 visits and is back after about twelve seconds. More memory makes that rarer. Pumpkin's versions for Minecraft 26.4 have it corrected. |
 | Memory of the SMPs | 3 GB for 20 players on Paper. Folia and Fabric are for trying out and take 10 players with 1536 MB. `ANALYSIS.md` has the tests behind this. The owner raises both in the panel. |

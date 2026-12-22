@@ -1,5 +1,5 @@
 //! The core: one program and one process with the web panel, the store, the link to the agents and
-//! the link to the bridges. The panel side (api, agents, lists, resolve, upkeep, notices) and the game
+//! the link to the bridges. The panel side (api, agents, lists, resolve, cleanup, notices) and the game
 //! side (game) are separate modules with a narrow interface, `game::Handle`, so they can be split
 //! into two processes later if that is ever needed.
 //!
@@ -14,18 +14,18 @@ mod agents;
 mod api;
 mod app;
 mod auth;
+mod cleanup;
 mod controls;
 mod db;
 mod fields;
 mod game;
 mod lists;
+mod modules;
 mod notices;
-mod packages;
 mod resolve;
 mod settings;
 mod software;
 mod store;
-mod upkeep;
 mod web;
 
 use anyhow::{Context, Result};
@@ -34,7 +34,7 @@ use axum::extract::{State, WebSocketUpgrade};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use db::keys;
-use messages::bridge::ModeEntry;
+use messages::bridge::ModuleEntry;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -97,13 +97,12 @@ async fn serve(config: Config) -> Result<()> {
         config: config.clone(),
     });
     tokio::spawn(resolve::run(app.clone()));
-    tokio::spawn(upkeep::run(app.clone()));
     let pusher = app.clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(10));
         loop {
             every.tick().await;
-            push_modes(&pusher).await;
+            push_modules(&pusher).await;
         }
     });
     let router = axum::Router::new()
@@ -132,28 +131,28 @@ async fn bridge(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUp
     }
 }
 
-/// Hands the game side the game modes for the registry: label, icon, order and whether one is
-/// closing, the lobby, and the modes Velocity itself runs.
-pub async fn push_modes(app: &App) {
+/// Hands the game side the modules for the registry: label, icon, order and whether one is
+/// closing, the lobby, and the modules Velocity itself runs.
+pub async fn push_modules(app: &App) {
     let rows: Result<Vec<(String, bool, bool, serde_json::Value, serde_json::Value)>, _> =
-        sqlx::query_as("SELECT g.name, g.layer, g.closing, v.manifest, g.setting_values FROM game_modes g JOIN package_versions v ON v.sha256 = g.active").fetch_all(&app.pool).await;
+        sqlx::query_as("SELECT m.name, m.layer, m.closing, v.manifest, m.setting_values FROM modules m JOIN module_versions v ON v.sha256 = m.active").fetch_all(&app.pool).await;
     let Ok(rows) = rows else { return };
-    let mut modes = Vec::new();
+    let mut modules = Vec::new();
     let mut hidden = HashSet::new();
     for (name, layer, closing, manifest, values) in rows {
         if layer {
             continue;
         }
-        let Ok(m) = serde_json::from_value::<packages::Manifest>(manifest) else { continue };
+        let Ok(m) = serde_json::from_value::<modules::Manifest>(manifest) else { continue };
         let m = settings::applied(&m, &values);
         if m.platform() == Some(messages::agent::Platform::Velocity) {
             hidden.insert(name.clone());
         }
         let label = if m.menu == Some(false) { None } else { m.label.or_else(|| m.menu.map(|_| name.clone())) };
-        modes.push(ModeEntry { name, label, icon: m.icon, order: m.order, closing, players: 0 });
+        modules.push(ModuleEntry { name, label, icon: m.icon, order: m.order, closing, players: 0 });
     }
     let lobby = db::setting(&app.pool, keys::LOBBY).await.ok().flatten();
-    app.game.modes(modes, lobby, hidden);
+    app.game.modules(modules, lobby, hidden);
 }
 
 /// The command that makes a new admin password, as the install script lays things out.

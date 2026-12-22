@@ -21,8 +21,8 @@ pub fn unit_name(id: Uuid) -> String {
 
 /// The unit's description carries the restart number it started with, so an agent that
 /// restarts can adopt the unit with it.
-pub fn description(game_mode: &str, id: Uuid, restart: u64) -> String {
-    format!("{} instance {id} of {game_mode} (restart {restart})", messages::NAME)
+pub fn description(module: &str, id: Uuid, restart: u64) -> String {
+    format!("{} instance {id} of {module} (restart {restart})", messages::NAME)
 }
 
 pub fn restart_from_description(description: &str) -> Option<u64> {
@@ -66,7 +66,7 @@ pub fn set_cpu(id: Uuid, cpu: Cpu) -> Result<()> {
 /// What `start` needs.
 pub struct Start<'a> {
     pub id: Uuid,
-    pub game_mode: &'a str,
+    pub module: &'a str,
     pub restart: u64,
     pub dir: &'a Path,
     pub env_file: &'a Path,
@@ -103,7 +103,7 @@ pub fn start(s: &Start) -> Result<()> {
     free_unit(&name)?;
     let mut args = vec![
         format!("--unit={name}"),
-        format!("--description={}", description(s.game_mode, s.id, s.restart)),
+        format!("--description={}", description(s.module, s.id, s.restart)),
         "--service-type=exec".to_string(),
         "--quiet".to_string(),
         format!("--uid={INSTANCE_USER}"),
@@ -328,7 +328,7 @@ mod tests {
         let id = Uuid::nil();
         let s = Start {
             id,
-            game_mode: "smp",
+            module: "smp",
             restart: 0,
             dir: Path::new("/d"),
             env_file: Path::new("/e.env"),

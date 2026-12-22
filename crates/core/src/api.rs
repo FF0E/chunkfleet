@@ -1,4 +1,4 @@
-//! The panel's API, which the pages use: sign in, nodes, game modes, instances, settings and
+//! The panel's API, which the pages use: sign in, nodes, modules, instances, settings and
 //! notices. Every route but signing in needs the admin password, and writes sent from another
 //! site's page are refused.
 
@@ -10,7 +10,7 @@ use crate::fields::Kind;
 use crate::game::Snapshot;
 use crate::lists::{NODE_COLUMNS, NodeRow};
 use crate::notices;
-use crate::packages::{self, Manifest};
+use crate::modules::{self, Manifest};
 use crate::resolve::Pin;
 use crate::settings;
 use crate::web::bad;
@@ -56,14 +56,14 @@ pub fn routes(app: Arc<App>) -> axum::Router<Arc<App>> {
         .route("/api/nodes", get(nodes).post(add_node))
         .route("/api/nodes/{id}", axum::routing::patch(edit_node).delete(remove_node))
         .route("/api/nodes/{id}/install", post(install_command))
-        .route("/api/game-modes", get(game_modes))
-        .route("/api/game-modes/upload", post(upload).layer(DefaultBodyLimit::max(1 << 30)))
-        .route("/api/game-modes/import", post(import))
-        .route("/api/game-modes/{name}", axum::routing::patch(edit_mode).delete(remove_mode))
-        .route("/api/game-modes/{name}/activate", post(activate))
-        .route("/api/game-modes/{name}/switch", post(switch))
-        .route("/api/game-modes/{name}/restart", post(restart))
-        .route("/api/game-modes/{name}/close", post(close))
+        .route("/api/modules", get(modules))
+        .route("/api/modules/upload", post(upload).layer(DefaultBodyLimit::max(1 << 30)))
+        .route("/api/modules/import", post(import))
+        .route("/api/modules/{name}", axum::routing::patch(edit_module).delete(remove_module))
+        .route("/api/modules/{name}/activate", post(activate))
+        .route("/api/modules/{name}/switch", post(switch))
+        .route("/api/modules/{name}/restart", post(restart))
+        .route("/api/modules/{name}/close", post(close))
         .route("/api/instances", get(instances))
         .route("/api/instances/{id}", get(instance))
         .route("/api/instances/{id}/log", get(log))
@@ -125,7 +125,7 @@ async fn nodes(State(app): State<Arc<App>>) -> Out {
     let rows: Vec<NodeRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT {NODE_COLUMNS} FROM nodes ORDER BY name"))).fetch_all(&app.pool).await?;
     let extra: HashMap<Uuid, (bool, Option<Value>)> =
         sqlx::query_as::<_, (Uuid, bool, Option<Value>)>("SELECT id, token_hash IS NOT NULL, facts FROM nodes").fetch_all(&app.pool).await?.into_iter().map(|(id, e, f)| (id, (e, f))).collect();
-    let accepts: Vec<(Uuid, String)> = sqlx::query_as("SELECT node, game_mode FROM node_modes ORDER BY game_mode").fetch_all(&app.pool).await?;
+    let accepts: Vec<(Uuid, String)> = sqlx::query_as("SELECT node, module FROM accepted_modules ORDER BY module").fetch_all(&app.pool).await?;
     let budget = used_memory(&app).await?;
     let seen = app.seen.lock().unwrap();
     let list: Vec<Value> = rows
@@ -155,7 +155,7 @@ async fn nodes(State(app): State<Arc<App>>) -> Out {
 /// The memory each node's switched on servers take from its budget.
 async fn used_memory(app: &App) -> anyhow::Result<HashMap<Uuid, i64>> {
     let rows: Vec<(Uuid, Value, Value)> = sqlx::query_as(
-        "SELECT g.persistent_node, v.manifest, g.setting_values FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.switched_on AND g.persistent_node IS NOT NULL",
+        "SELECT m.persistent_node, v.manifest, m.setting_values FROM modules m JOIN module_versions v ON v.sha256 = m.active WHERE m.switched_on AND m.persistent_node IS NOT NULL",
     )
     .fetch_all(&app.pool)
     .await?;
@@ -175,7 +175,7 @@ struct NewNode {
 
 async fn add_node(State(app): State<Arc<App>>, headers: HeaderMap, Json(n): Json<NewNode>) -> Out {
     let name = n.name.trim().to_lowercase();
-    if !packages::valid_name(&name) {
+    if !modules::valid_name(&name) {
         return Err(refuse("a node's name is lowercase words joined by hyphens, such as node-1"));
     }
     let id = Uuid::new_v4();
@@ -215,7 +215,7 @@ struct NodeEdit {
 async fn edit_node(State(app): State<Arc<App>>, Path(id): Path<Uuid>, Json(e): Json<NodeEdit>) -> Out {
     let mut tx = app.pool.begin().await?;
     if let Some(name) = &e.name {
-        if !packages::valid_name(name) {
+        if !modules::valid_name(name) {
             return Err(refuse("a node's name is lowercase words joined by hyphens"));
         }
         sqlx::query("UPDATE nodes SET name = $1 WHERE id = $2").bind(name).bind(id).execute(&mut *tx).await?;
@@ -248,9 +248,9 @@ async fn edit_node(State(app): State<Arc<App>>, Path(id): Path<Uuid>, Json(e): J
         sqlx::query("UPDATE nodes SET compression = $1 WHERE id = $2").bind(c).bind(id).execute(&mut *tx).await?;
     }
     if let Some(list) = &e.accepts {
-        sqlx::query("DELETE FROM node_modes WHERE node = $1").bind(id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM accepted_modules WHERE node = $1").bind(id).execute(&mut *tx).await?;
         for m in list {
-            sqlx::query("INSERT INTO node_modes (node, game_mode) SELECT $1, name FROM game_modes WHERE name = $2 AND NOT layer").bind(id).bind(m).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO accepted_modules (node, module) SELECT $1, name FROM modules WHERE name = $2 AND NOT layer").bind(id).bind(m).execute(&mut *tx).await?;
         }
     }
     tx.commit().await?;
@@ -260,7 +260,7 @@ async fn edit_node(State(app): State<Arc<App>>, Path(id): Path<Uuid>, Json(e): J
 
 /// Removing a node revokes its token: its agent stops its servers and keeps their folders.
 async fn remove_node(State(app): State<Arc<App>>, Path(id): Path<Uuid>) -> Out {
-    sqlx::query("UPDATE game_modes SET switched_on = FALSE WHERE persistent_node = $1").bind(id).execute(&app.pool).await?;
+    sqlx::query("UPDATE modules SET switched_on = FALSE WHERE persistent_node = $1").bind(id).execute(&app.pool).await?;
     sqlx::query("DELETE FROM nodes WHERE id = $1").bind(id).execute(&app.pool).await?;
     app.seen.lock().unwrap().remove(&id);
     app.waiting.lock().unwrap().remove(&id);
@@ -268,38 +268,38 @@ async fn remove_node(State(app): State<Arc<App>>, Path(id): Path<Uuid>) -> Out {
     Ok(Json(json!({"ok": true})))
 }
 
-// ------------------------------------------------------------------------------------ game modes
+// ------------------------------------------------------------------------------------ modules
 
-async fn game_modes(State(app): State<Arc<App>>) -> Out {
+async fn modules(State(app): State<Arc<App>>) -> Out {
     let rows: Vec<(String, bool, Option<String>, Value, bool, Option<Uuid>, bool, i64, Option<Uuid>)> =
-        sqlx::query_as("SELECT name, layer, active, setting_values, closing, persistent_node, switched_on, restart, instance FROM game_modes ORDER BY layer, name").fetch_all(&app.pool).await?;
+        sqlx::query_as("SELECT name, layer, active, setting_values, closing, persistent_node, switched_on, restart, instance FROM modules ORDER BY layer, name").fetch_all(&app.pool).await?;
     let versions: Vec<(String, String, Value, Option<Value>, String, chrono::DateTime<chrono::Utc>)> =
-        sqlx::query_as("SELECT sha256, game_mode, manifest, pinned, origin, uploaded_at FROM package_versions ORDER BY uploaded_at DESC").fetch_all(&app.pool).await?;
-    let accepts: Vec<(Uuid, String)> = sqlx::query_as("SELECT node, game_mode FROM node_modes").fetch_all(&app.pool).await?;
+        sqlx::query_as("SELECT sha256, module, manifest, pinned, origin, uploaded_at FROM module_versions ORDER BY uploaded_at DESC").fetch_all(&app.pool).await?;
+    let accepts: Vec<(Uuid, String)> = sqlx::query_as("SELECT node, module FROM accepted_modules").fetch_all(&app.pool).await?;
     let network: BTreeSet<String> = sqlx::query_scalar::<_, String>("SELECT name FROM network_values").fetch_all(&app.pool).await?.into_iter().collect();
     let mut out = Vec::new();
     for (name, layer, active, values, closing, node, on, restart, instance) in rows {
         let mine: Vec<&(String, String, Value, Option<Value>, String, chrono::DateTime<chrono::Utc>)> = versions.iter().filter(|v| v.1 == name).collect();
         let current = mine.iter().find(|v| Some(&v.0) == active.as_ref());
-        let package: Option<Manifest> = current.and_then(|v| serde_json::from_value(v.2.clone()).ok());
+        let described_by: Option<Manifest> = current.and_then(|v| serde_json::from_value(v.2.clone()).ok());
         let pin: Option<Pin> = current.and_then(|v| v.3.clone()).and_then(|p| serde_json::from_value(p).ok());
         let mut described = Vec::new();
         let mut missing = Vec::new();
-        for s in package.iter().flat_map(settings::all) {
+        for s in described_by.iter().flat_map(settings::all) {
             let set = values.get(&s.field.name).and_then(Value::as_str).unwrap_or("");
-            if settings::value(&values, &s.field).is_none() && s.field.default.is_none() && package.as_ref().is_some_and(|m| m.settings.contains_key(&s.field.name)) && !network.contains(&s.field.name) {
+            if settings::value(&values, &s.field).is_none() && s.field.default.is_none() && described_by.as_ref().is_some_and(|m| m.settings.contains_key(&s.field.name)) && !network.contains(&s.field.name) {
                 missing.push(s.field.name.clone());
             }
             let secret = s.field.kind == Kind::Secret;
             let mut d = serde_json::to_value(&s)?;
             d["value"] = if secret || set.is_empty() { Value::Null } else { json!(set) };
             d["has_value"] = json!(!set.is_empty());
-            // A new version of the package may no longer allow what is set; its default counts then.
+            // A new version may no longer allow what is set; its default counts then.
             d["problem"] = json!(s.field.check(set).err());
             described.push(d);
         }
-        // What the module runs with: the package's description with the owner's settings.
-        let manifest = package.map(|m| settings::applied(&m, &values));
+        // What it runs with: its own description with the owner's settings.
+        let manifest = described_by.map(|m| settings::applied(&m, &values));
         out.push(json!({
             "name": name, "layer": layer, "active": active,
             "label": manifest.as_ref().and_then(|m| m.label.clone()), "icon": manifest.as_ref().and_then(|m| m.icon.clone()),
@@ -317,23 +317,23 @@ async fn game_modes(State(app): State<Arc<App>>) -> Out {
     Ok(Json(json!(out)))
 }
 
-/// Takes a package from a file in the store's temporary folder: checks it, stores it, and adds it
-/// as a new version of its game mode. The first version of a game mode becomes its active one.
-async fn take_package(app: &Arc<App>, tmp: &std::path::Path, origin: &str) -> Out {
+/// Takes a module's zip from the store's temporary folder: checks it, stores it, and adds it as a new
+/// version of its module. The first version of a module becomes its active one.
+async fn add_version(app: &Arc<App>, tmp: &std::path::Path, origin: &str) -> Out {
     let path = tmp.to_path_buf();
-    let inspected = tokio::task::spawn_blocking(move || packages::inspect(&path)).await?.map_err(|e| refuse(format!("{e:#}")))?;
+    let inspected = tokio::task::spawn_blocking(move || modules::inspect(&path)).await?.map_err(|e| refuse(format!("{e:#}")))?;
     let m = &inspected.manifest;
     // Every placeholder needs a setting, an address or a value the agent fills behind it.
     let mut declared: BTreeSet<String> = m.settings.keys().cloned().collect();
     for b in &m.base {
-        let lm: Option<Value> = sqlx::query_scalar("SELECT v.manifest FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.name = $1 AND g.layer").bind(b).fetch_optional(&app.pool).await?;
+        let lm: Option<Value> = sqlx::query_scalar("SELECT v.manifest FROM modules m JOIN module_versions v ON v.sha256 = m.active WHERE m.name = $1 AND m.layer").bind(b).fetch_optional(&app.pool).await?;
         match lm.and_then(|v| serde_json::from_value::<Manifest>(v).ok()) {
             Some(lm) => declared.extend(lm.settings.keys().cloned()),
             None => return Err(refuse(format!("{} names the shared layer {b}, which has not been uploaded yet: upload the layer first", m.name))),
         }
     }
     let network: BTreeSet<String> = sqlx::query_scalar::<_, String>("SELECT name FROM network_values").fetch_all(&app.pool).await?.into_iter().collect();
-    let unbacked = packages::unbacked(&inspected.placeholders, &declared, &network, &m.extra_ports());
+    let unbacked = modules::unbacked(&inspected.placeholders, &declared, &network, &m.extra_ports());
     if !unbacked.is_empty() {
         return Err(refuse(format!(
             "these placeholders have no setting or address behind them: {}. Declare them under [settings] or add them on the Settings page.",
@@ -342,24 +342,24 @@ async fn take_package(app: &Arc<App>, tmp: &std::path::Path, origin: &str) -> Ou
     }
     let (sha, size) = crate::store::hash_file(tmp).await?;
     app.store.adopt(tmp, &sha, size, FileKind::Zip, origin).await?;
-    let existing: Option<bool> = sqlx::query_scalar("SELECT layer FROM game_modes WHERE name = $1").bind(&m.name).fetch_optional(&app.pool).await?;
+    let existing: Option<bool> = sqlx::query_scalar("SELECT layer FROM modules WHERE name = $1").bind(&m.name).fetch_optional(&app.pool).await?;
     if existing.is_some_and(|l| l != m.layer) {
         return Err(refuse(format!("{} exists already as a {}, and a new version cannot change that", m.name, if m.layer { "module that runs" } else { "shared layer" })));
     }
     let mut tx = app.pool.begin().await?;
-    sqlx::query("INSERT INTO game_modes (name, layer) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING").bind(&m.name).bind(m.layer).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO package_versions (sha256, game_mode, manifest, origin) VALUES ($1, $2, $3, $4) ON CONFLICT (sha256) DO NOTHING")
+    sqlx::query("INSERT INTO modules (name, layer) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING").bind(&m.name).bind(m.layer).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO module_versions (sha256, module, manifest, origin) VALUES ($1, $2, $3, $4) ON CONFLICT (sha256) DO NOTHING")
         .bind(&sha)
         .bind(&m.name)
         .bind(serde_json::to_value(m)?)
         .bind(origin)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE game_modes SET active = $1 WHERE name = $2 AND active IS NULL").bind(&sha).bind(&m.name).execute(&mut *tx).await?;
+    sqlx::query("UPDATE modules SET active = $1 WHERE name = $2 AND active IS NULL").bind(&sha).bind(&m.name).execute(&mut *tx).await?;
     tx.commit().await?;
     app.resolve.notify_one();
-    crate::push_modes(app).await;
-    tracing::info!("package {} version {sha} added from {origin}", m.name);
+    crate::push_modules(app).await;
+    tracing::info!("module {} version {sha} added from {origin}", m.name);
     Ok(Json(json!({"name": m.name, "sha256": sha})))
 }
 
@@ -376,7 +376,7 @@ async fn upload(State(app): State<Arc<App>>, mut form: Multipart) -> Out {
                 out.write_all(&chunk).await?;
             }
             out.sync_all().await?;
-            take_package(&app, &tmp, &format!("upload {name}")).await
+            add_version(&app, &tmp, &format!("upload {name}")).await
         }
         .await;
         // Also when the upload broke off half way.
@@ -391,7 +391,7 @@ struct Import {
     url: String,
 }
 
-/// Imports a package from an address, for zips beyond Cloudflare's upload limit. The core
+/// Imports a module from an address, for zips beyond Cloudflare's upload limit. The core
 /// downloads it itself; it is checked as strictly as an upload.
 async fn import(State(app): State<Arc<App>>, Json(i): Json<Import>) -> Out {
     if !i.url.starts_with("https://") && !i.url.starts_with("http://") {
@@ -400,24 +400,24 @@ async fn import(State(app): State<Arc<App>>, Json(i): Json<Import>) -> Out {
     let sha = app.store.download(&i.url, None, FileKind::Zip, 4 << 30).await.map_err(|e| refuse(format!("{e:#}")))?;
     let tmp = app.store.tmp_dir().join(format!("import-{}", Uuid::new_v4()));
     tokio::fs::copy(app.store.path(&sha), &tmp).await?;
-    let result = take_package(&app, &tmp, &i.url).await;
+    let result = add_version(&app, &tmp, &i.url).await;
     let _ = tokio::fs::remove_file(&tmp).await;
     result
 }
 
 #[derive(Deserialize)]
-struct ModeEdit {
-    /// Settings by name. One without a value goes back to the package's default.
+struct ModuleEdit {
+    /// Settings by name. One without a value goes back to the module's default.
     values: Option<BTreeMap<String, Option<String>>>,
     nodes: Option<Vec<Uuid>>,
     /// The node a persistent server runs on. Changing it leaves the old world where it is.
     node: Option<Option<Uuid>>,
 }
 
-async fn edit_mode(State(app): State<Arc<App>>, Path(name): Path<String>, Json(e): Json<ModeEdit>) -> Out {
+async fn edit_module(State(app): State<Arc<App>>, Path(name): Path<String>, Json(e): Json<ModuleEdit>) -> Out {
     let mut tx = app.pool.begin().await?;
     let row: Option<(Value, Option<Uuid>, Option<Uuid>, bool, Option<Value>)> = sqlx::query_as(
-        "SELECT g.setting_values, g.persistent_node, g.instance, g.switched_on, v.manifest FROM game_modes g LEFT JOIN package_versions v ON v.sha256 = g.active WHERE g.name = $1 FOR UPDATE OF g",
+        "SELECT m.setting_values, m.persistent_node, m.instance, m.switched_on, v.manifest FROM modules m LEFT JOIN module_versions v ON v.sha256 = m.active WHERE m.name = $1 FOR UPDATE OF m",
     )
     .bind(&name)
     .fetch_optional(&mut *tx)
@@ -433,12 +433,12 @@ async fn edit_mode(State(app): State<Arc<App>>, Path(name): Path<String>, Json(e
                 v => set.insert(k, json!(v)),
             };
         }
-        sqlx::query("UPDATE game_modes SET setting_values = $1 WHERE name = $2").bind(&values).bind(&name).execute(&mut *tx).await?;
+        sqlx::query("UPDATE modules SET setting_values = $1 WHERE name = $2").bind(&values).bind(&name).execute(&mut *tx).await?;
     }
     if let Some(nodes) = e.nodes {
-        sqlx::query("DELETE FROM node_modes WHERE game_mode = $1").bind(&name).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM accepted_modules WHERE module = $1").bind(&name).execute(&mut *tx).await?;
         for n in nodes {
-            sqlx::query("INSERT INTO node_modes (node, game_mode) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(n).bind(&name).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO accepted_modules (node, module) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(n).bind(&name).execute(&mut *tx).await?;
         }
     }
     if let Some(node) = e.node
@@ -451,16 +451,16 @@ async fn edit_mode(State(app): State<Arc<App>>, Path(name): Path<String>, Json(e
             // Moving a world between nodes is left out: the old folder stays on its node, and the
             // new node starts a fresh one under a new UUID.
             sqlx::query("UPDATE instances SET ended_at = now(), end_reason = 'moved to another node; its folder stays on the old node' WHERE id = $1").bind(old).execute(&mut *tx).await?;
-            sqlx::query("UPDATE game_modes SET instance = NULL WHERE name = $1").bind(&name).execute(&mut *tx).await?;
+            sqlx::query("UPDATE modules SET instance = NULL WHERE name = $1").bind(&name).execute(&mut *tx).await?;
         }
-        sqlx::query("UPDATE game_modes SET persistent_node = $1 WHERE name = $2").bind(node).bind(&name).execute(&mut *tx).await?;
+        sqlx::query("UPDATE modules SET persistent_node = $1 WHERE name = $2").bind(node).bind(&name).execute(&mut *tx).await?;
         if let Some(n) = node {
-            sqlx::query("INSERT INTO node_modes (node, game_mode) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(n).bind(&name).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO accepted_modules (node, module) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(n).bind(&name).execute(&mut *tx).await?;
         }
     }
     tx.commit().await?;
     app.resolve.notify_one();
-    crate::push_modes(&app).await;
+    crate::push_modules(&app).await;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -471,7 +471,7 @@ struct Activate {
 
 /// Switches the active version. A persistent server takes it at its next restart.
 async fn activate(State(app): State<Arc<App>>, Path(name): Path<String>, Json(a): Json<Activate>) -> Out {
-    let r = sqlx::query("UPDATE game_modes SET active = $1 WHERE name = $2 AND EXISTS (SELECT 1 FROM package_versions WHERE sha256 = $1 AND game_mode = $2)")
+    let r = sqlx::query("UPDATE modules SET active = $1 WHERE name = $2 AND EXISTS (SELECT 1 FROM module_versions WHERE sha256 = $1 AND module = $2)")
         .bind(&a.version)
         .bind(&name)
         .execute(&app.pool)
@@ -480,7 +480,7 @@ async fn activate(State(app): State<Arc<App>>, Path(name): Path<String>, Json(a)
         return Err(refuse("that version does not belong to this module"));
     }
     app.resolve.notify_one();
-    crate::push_modes(&app).await;
+    crate::push_modules(&app).await;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -493,14 +493,14 @@ struct Switch {
 /// keeps for good. Off stops it and leaves its folder alone.
 async fn switch(State(app): State<Arc<App>>, Path(name): Path<String>, Json(s): Json<Switch>) -> Out {
     let mut tx = app.pool.begin().await?;
-    let row: Option<(bool, Option<String>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as("SELECT layer, active, persistent_node, instance FROM game_modes WHERE name = $1 FOR UPDATE").bind(&name).fetch_optional(&mut *tx).await?;
+    let row: Option<(bool, Option<String>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as("SELECT layer, active, persistent_node, instance FROM modules WHERE name = $1 FOR UPDATE").bind(&name).fetch_optional(&mut *tx).await?;
     let Some((layer, active, node, instance)) = row else { return Err(ApiError(StatusCode::NOT_FOUND, format!("there is no module {name}"))) };
     if layer {
         return Err(refuse("a shared layer cannot run by itself"));
     }
     if s.on {
         let Some(active) = active else { return Err(refuse("upload the module's zip first")) };
-        let manifest: Value = sqlx::query_scalar("SELECT manifest FROM package_versions WHERE sha256 = $1").bind(&active).fetch_one(&mut *tx).await?;
+        let manifest: Value = sqlx::query_scalar("SELECT manifest FROM module_versions WHERE sha256 = $1").bind(&active).fetch_one(&mut *tx).await?;
         let m: Manifest = serde_json::from_value(manifest)?;
         if !m.persistent() {
             return Err(refuse("modules that start fresh servers need the scheduler, which comes with stage two"));
@@ -509,7 +509,7 @@ async fn switch(State(app): State<Arc<App>>, Path(name): Path<String>, Json(s): 
         if instance.is_none() {
             let id = Uuid::new_v4();
             let token = m.bridge.then(auth::new_token);
-            sqlx::query("INSERT INTO instances (id, game_mode, node, version, persistent, bridge_token) VALUES ($1, $2, $3, $4, TRUE, $5)")
+            sqlx::query("INSERT INTO instances (id, module, node, version, persistent, bridge_token) VALUES ($1, $2, $3, $4, TRUE, $5)")
                 .bind(id)
                 .bind(&name)
                 .bind(node)
@@ -517,35 +517,35 @@ async fn switch(State(app): State<Arc<App>>, Path(name): Path<String>, Json(s): 
                 .bind(token)
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("UPDATE game_modes SET instance = $1 WHERE name = $2").bind(id).bind(&name).execute(&mut *tx).await?;
+            sqlx::query("UPDATE modules SET instance = $1 WHERE name = $2").bind(id).bind(&name).execute(&mut *tx).await?;
         }
     }
-    sqlx::query("UPDATE game_modes SET switched_on = $1 WHERE name = $2").bind(s.on).bind(&name).execute(&mut *tx).await?;
+    sqlx::query("UPDATE modules SET switched_on = $1 WHERE name = $2").bind(s.on).bind(&name).execute(&mut *tx).await?;
     tx.commit().await?;
     app.resolve.notify_one();
-    crate::push_modes(&app).await;
+    crate::push_modules(&app).await;
     Ok(Json(json!({"ok": true})))
 }
 
 /// Restarting is part of the list too: the agent restarts a server once when it sees a higher
 /// restart number.
 async fn restart(State(app): State<Arc<App>>, Path(name): Path<String>) -> Out {
-    sqlx::query("UPDATE game_modes SET restart = restart + 1 WHERE name = $1").bind(&name).execute(&app.pool).await?;
+    sqlx::query("UPDATE modules SET restart = restart + 1 WHERE name = $1").bind(&name).execute(&app.pool).await?;
     Ok(Json(json!({"ok": true})))
 }
 
-/// Closing a game mode: running matches finish, no new instance starts, nobody is sent to it.
+/// Closing a module: running matches finish, no new instance starts, nobody is sent to it.
 async fn close(State(app): State<Arc<App>>, Path(name): Path<String>) -> Out {
-    sqlx::query("UPDATE game_modes SET closing = NOT closing WHERE name = $1").bind(&name).execute(&app.pool).await?;
-    crate::push_modes(&app).await;
+    sqlx::query("UPDATE modules SET closing = NOT closing WHERE name = $1").bind(&name).execute(&app.pool).await?;
+    crate::push_modules(&app).await;
     Ok(Json(json!({"ok": true})))
 }
 
-/// Removes a game mode. A persistent server's folder moves to the trash on its node and stays
+/// Removes a module. A persistent server's folder moves to the trash on its node and stays
 /// there for a week; its files leave the nodes.
-async fn remove_mode(State(app): State<Arc<App>>, Path(name): Path<String>) -> Out {
+async fn remove_module(State(app): State<Arc<App>>, Path(name): Path<String>) -> Out {
     let used_by: Vec<String> = sqlx::query_scalar(
-        "SELECT g.name FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE v.manifest->'base' ? $1",
+        "SELECT m.name FROM modules m JOIN module_versions v ON v.sha256 = m.active WHERE v.manifest->'base' ? $1",
     )
     .bind(&name)
     .fetch_all(&app.pool)
@@ -554,15 +554,17 @@ async fn remove_mode(State(app): State<Arc<App>>, Path(name): Path<String>) -> O
         return Err(refuse(format!("{} still use this shared layer", used_by.join(", "))));
     }
     let mut tx = app.pool.begin().await?;
-    if let Some(Some(instance)) = sqlx::query_scalar::<_, Option<Uuid>>("SELECT instance FROM game_modes WHERE name = $1").bind(&name).fetch_optional(&mut *tx).await? {
+    if let Some(Some(instance)) = sqlx::query_scalar::<_, Option<Uuid>>("SELECT instance FROM modules WHERE name = $1").bind(&name).fetch_optional(&mut *tx).await? {
         sqlx::query("UPDATE instances SET deleted_at = now(), ended_at = COALESCE(ended_at, now()), end_reason = COALESCE(end_reason, 'removed in the panel'), bridge_token = NULL WHERE id = $1")
             .bind(instance)
             .execute(&mut *tx)
             .await?;
     }
-    sqlx::query("DELETE FROM game_modes WHERE name = $1").bind(&name).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM modules WHERE name = $1").bind(&name).execute(&mut *tx).await?;
     tx.commit().await?;
-    crate::push_modes(&app).await;
+    // The resolver's next round also deletes the files only this module used.
+    app.resolve.notify_one();
+    crate::push_modules(&app).await;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -572,7 +574,7 @@ async fn remove_mode(State(app): State<Arc<App>>, Path(name): Path<String>) -> O
 fn running(i: &InstanceReport, module: Option<&String>, node: (Uuid, Option<&String>), silent: bool, live: &Snapshot) -> Value {
     let l = live.instances.iter().find(|(x, _)| x.id == i.id).map(|(x, _)| x);
     json!({
-        "id": i.id, "game_mode": module, "node": node.0, "node_name": node.1,
+        "id": i.id, "module": module, "node": node.0, "node_name": node.1,
         "state": i.state, "ready": i.ready, "port": i.port, "since": i.since, "restart": i.restart, "stale": i.stale,
         "last_exit": i.last_exit, "error": i.error, "cpu": i.cpu, "memory_mb": i.memory_mb,
         "players": l.map(|l| l.players), "slots": l.map(|l| l.slots), "live_state": l.map(|l| l.state), "address": l.map(|l| l.address.clone()),
@@ -585,23 +587,23 @@ async fn instances(State(app): State<Arc<App>>) -> Out {
     let node_names: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT id, name FROM nodes").fetch_all(&app.pool).await?.into_iter().collect();
     // Only the ones that run: the table keeps every instance there ever was.
     let ids: Vec<Uuid> = app.seen.lock().unwrap().values().flat_map(|s| s.report.instances.iter().map(|i| i.id)).collect();
-    let modes: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT id, game_mode FROM instances WHERE id = ANY($1)").bind(&ids).fetch_all(&app.pool).await?.into_iter().collect();
+    let modules: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT id, module FROM instances WHERE id = ANY($1)").bind(&ids).fetch_all(&app.pool).await?.into_iter().collect();
     let running: Vec<Value> = {
         let seen = app.seen.lock().unwrap();
         seen.iter()
             .flat_map(|(node, s)| s.report.instances.iter().map(move |i| (node, s, i)))
-            .map(|(node, s, i)| running(i, modes.get(&i.id), (*node, node_names.get(node)), s.at.elapsed() >= crate::app::SILENT, &live))
+            .map(|(node, s, i)| running(i, modules.get(&i.id), (*node, node_names.get(node)), s.at.elapsed() >= crate::app::SILENT, &live))
             .collect()
     };
     let history: Vec<(Uuid, String, Option<Uuid>, bool, chrono::DateTime<chrono::Utc>, Option<chrono::DateTime<chrono::Utc>>, Option<String>)> =
-        sqlx::query_as("SELECT id, game_mode, node, persistent, created_at, ended_at, end_reason FROM instances ORDER BY created_at DESC LIMIT 200").fetch_all(&app.pool).await?;
+        sqlx::query_as("SELECT id, module, node, persistent, created_at, ended_at, end_reason FROM instances ORDER BY created_at DESC LIMIT 200").fetch_all(&app.pool).await?;
     let events: Vec<(Uuid, chrono::DateTime<chrono::Utc>, String, String)> =
         sqlx::query_as("SELECT instance, at, kind, detail FROM instance_events WHERE instance = ANY($1) ORDER BY at DESC LIMIT 500").bind(history.iter().map(|h| h.0).collect::<Vec<_>>()).fetch_all(&app.pool).await?;
     let history: Vec<Value> = history
         .into_iter()
-        .map(|(id, mode, node, persistent, created, ended, reason)| {
+        .map(|(id, module, node, persistent, created, ended, reason)| {
             json!({
-                "id": id, "game_mode": mode, "node_name": node.and_then(|n| node_names.get(&n).cloned()), "persistent": persistent,
+                "id": id, "module": module, "node_name": node.and_then(|n| node_names.get(&n).cloned()), "persistent": persistent,
                 "created_at": created, "ended_at": ended, "end_reason": reason,
                 "events": events.iter().filter(|e| e.0 == id).take(20).map(|e| json!({"at": e.1, "kind": e.2, "detail": e.3})).collect::<Vec<_>>(),
             })
@@ -613,7 +615,7 @@ async fn instances(State(app): State<Arc<App>>) -> Out {
 /// The module an instance runs, with the owner's settings.
 async fn module_of(app: &App, instance: Uuid) -> anyhow::Result<Option<(String, Manifest)>> {
     let row: Option<(String, Value, Value)> =
-        sqlx::query_as("SELECT g.name, v.manifest, g.setting_values FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.instance = $1").bind(instance).fetch_optional(&app.pool).await?;
+        sqlx::query_as("SELECT m.name, v.manifest, m.setting_values FROM modules m JOIN module_versions v ON v.sha256 = m.active WHERE m.instance = $1").bind(instance).fetch_optional(&app.pool).await?;
     Ok(match row {
         Some((name, m, values)) => Some((name, settings::applied(&serde_json::from_value(m)?, &values))),
         None => None,
@@ -644,7 +646,7 @@ async fn instance(State(app): State<Arc<App>>, Path(id): Path<Uuid>) -> Out {
     let mut here: Vec<_> = live.online.iter().filter(|p| velocity || p.instance == Some(id)).collect();
     here.sort_by_key(|p| p.name.to_lowercase());
     Ok(Json(json!({
-        "id": id, "game_mode": name, "label": m.label, "platform": m.platform, "running": report,
+        "id": id, "module": name, "label": m.label, "platform": m.platform, "running": report,
         "limits": {"memory_mb": m.memory_mb(), "cpus": m.cpus, "cpu_weight": m.cpu_weight.unwrap_or(100), "slots": m.slots},
         "players": here, "controls": controls,
     })))
@@ -745,7 +747,7 @@ async fn edit_settings(State(app): State<Arc<App>>, Json(e): Json<SettingsEdit>)
         db::set_setting(&app.pool, keys::FORWARDING_SECRET, &s).await?;
     }
     for v in e.values.unwrap_or_default() {
-        if !packages::valid_setting(&v.name) {
+        if !modules::valid_setting(&v.name) {
             return Err(refuse(format!("{} must be capital letters, digits and underscores, as its placeholder is", v.name)));
         }
         match v.value {
@@ -765,7 +767,7 @@ async fn edit_settings(State(app): State<Arc<App>>, Json(e): Json<SettingsEdit>)
     for name in e.remove_values.unwrap_or_default() {
         sqlx::query("DELETE FROM network_values WHERE name = $1").bind(name).execute(&app.pool).await?;
     }
-    crate::push_modes(&app).await;
+    crate::push_modules(&app).await;
     Ok(Json(json!({"ok": true})))
 }
 

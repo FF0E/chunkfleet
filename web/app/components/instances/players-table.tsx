@@ -34,7 +34,7 @@ export function PlayersTable({ instance }: { instance: InstanceDetail }) {
               <DataTableCell label="Server">
                 {p.instance ? (
                   <Link to={`/instances/${p.instance}`} className="underline-offset-4 hover:underline">
-                    {running.find((i) => i.id === p.instance)?.game_mode ?? "Unknown"}
+                    {running.find((i) => i.id === p.instance)?.module ?? "Unknown"}
                   </Link>
                 ) : (
                   "Connecting"

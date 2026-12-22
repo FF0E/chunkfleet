@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 /// The version of this link. A bridge keeps running with a newer core until its server restarts: each side
 /// ignores what it does not know, and the panel says that Velocity should restart.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// From a bridge to the core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -21,7 +21,9 @@ pub enum FromBridge {
         protocol: u32,
         instance: Uuid,
         version: String,
-        game_mode: String,
+        /// A bridge of link version 2 calls it `game_mode`.
+        #[serde(alias = "game_mode")]
+        module: String,
         slots: u32,
     },
     /// Sent on every change and every few seconds, from the server's own tick, so a server that
@@ -81,7 +83,7 @@ pub enum ProblemKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToBridge {
-    /// The full list of live instances and of game modes: on connect, then after every change.
+    /// The full list of live instances and of modules: on connect, then after every change.
     /// Sent to Velocity and to lobbies.
     Registry(Registry),
     /// Run this console command. Used for Velocity, which has no management interface.
@@ -104,6 +106,22 @@ pub enum ToBridge {
     },
 }
 
+impl ToBridge {
+    /// The message as it goes over the socket. A bridge of link version 2 runs on in Velocity until that
+    /// restarts, and it knows modules as game modes, so the registry says everything under both names.
+    /// The old names can go once no Velocity runs that was started before 22 December 2026.
+    pub fn to_text(&self) -> String {
+        let mut v = serde_json::to_value(self).unwrap_or_default();
+        if matches!(self, ToBridge::Registry(_)) {
+            v["modes"] = v["modules"].clone();
+            for i in v["instances"].as_array_mut().into_iter().flatten() {
+                i["game_mode"] = i["module"].clone();
+            }
+        }
+        v.to_string()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
@@ -122,19 +140,19 @@ pub struct Registry {
     /// False while the live list rebuilds after a start of the core. Until then a bridge
     /// removes nothing it already knows.
     pub settled: bool,
-    /// The game mode players join in and return to.
+    /// The module players join in and return to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lobby: Option<String>,
     #[serde(default)]
-    pub modes: Vec<ModeEntry>,
+    pub modules: Vec<ModuleEntry>,
     #[serde(default)]
     pub instances: Vec<LiveInstance>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ModeEntry {
+pub struct ModuleEntry {
     pub name: String,
-    /// How the lobby menu shows it. A mode without a label is not in the menu.
+    /// How the lobby menu shows it. A module without a label is not in the menu.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -151,7 +169,7 @@ pub struct ModeEntry {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LiveInstance {
     pub id: Uuid,
-    pub game_mode: String,
+    pub module: String,
     /// host:port, where Velocity reaches it.
     pub address: String,
     pub slots: u32,

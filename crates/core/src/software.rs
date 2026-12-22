@@ -23,7 +23,7 @@ async fn json(store: &Store, url: &str) -> Result<Value> {
     resp.json().await.with_context(|| format!("{url} sent something other than JSON"))
 }
 
-/// A build from PaperMC's service, pinned when a package version is activated.
+/// A build from PaperMC's service, pinned when a version of a module is activated.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PaperBuild {
     pub build: u64,
@@ -33,7 +33,7 @@ pub struct PaperBuild {
     pub flags: Vec<String>,
 }
 
-/// One build of a PaperMC project version: the one a package names, or the newest stable one. Of its own
+/// One build of a PaperMC project version: the one a module names, or the newest stable one. Of its own
 /// accord the core takes only builds marked as stable: Paper 26.4.1, for one, has only alpha builds.
 pub async fn paper_build(store: &Store, project: &str, version: &str, build: Option<&str>) -> Result<PaperBuild> {
     let of_version = format!("{FILL}/{project}/versions/{version}");
@@ -81,7 +81,7 @@ pub async fn java(store: &Store, feature: u32, arch: &str) -> Result<String> {
 }
 
 /// The exact versions of Fabric for a Minecraft version, as the software's key `fabric/GAME/LOADER/INSTALLER`:
-/// the loader and the installer the package names, or the newest stable ones.
+/// the loader and the installer the module names, or the newest stable ones.
 pub async fn fabric_key(store: &Store, game: &str, build: Option<&str>) -> Result<String> {
     let mut named = build.unwrap_or_default().split_whitespace();
     let loader = match named.next() {

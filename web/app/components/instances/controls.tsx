@@ -45,7 +45,7 @@ export function Controls({ instance, children }: { instance: InstanceDetail; chi
     if (control.fields.length === 0 && !control.confirm) run.mutate({ control, player, values: {} });
     else setAsked({ control, player });
   };
-  const name = instance.label ?? instance.game_mode;
+  const name = instance.label ?? instance.module;
   const target = asked?.player ? `${asked.player.name}, on ${name}` : name;
   return (
     <StartContext value={start}>

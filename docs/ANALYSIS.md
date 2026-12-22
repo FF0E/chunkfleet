@@ -2,13 +2,13 @@
 
 ## The short answer
 
-**The structure is sound.** The two repositories, the parts and their folders are easy to tell apart, and somebody who had never seen the project agreed. The one real weakness is that a module goes by three names in the code and the documents.
+**The structure is sound.** The two repositories, the parts and their folders are easy to tell apart, and somebody who had never seen the project agreed. The one real weakness was that a module went by three names in the code and the documents. Since then it has one.
 
 **Chunkfleet itself is very light.** With 45 servers on one machine, the core and the agent together use less than 3 percent of one processor core and about 30 MB of memory. 500 players make no difference to them.
 
-**Three serious problems came up.** All three would have thrown players out or slowed the whole system down. Two are fixed, and for the third, a fault in Pumpkin itself, Chunkfleet now works around it:
+**Three serious problems came up.** All three would have thrown players out or slowed the whole system down. Two are fixed. The first one is a fault in Pumpkin itself, which Pumpkin has corrected in its versions for Minecraft 26.4, so it ends when the network moves there:
 
-1. The Pumpkin lobby lost about 1 MB for every visit and was killed after some 930 visits. While it is down, nobody can join.
+1. The Pumpkin lobby loses about 1 MB for every visit and is killed after some 930 visits. While it is down, for about twelve seconds, nobody can join.
 2. The survival worlds allowed 50 players with 1.5 GB of memory. With 10 players who all explored new land, a world froze after about two minutes.
 3. With the database on another machine, the core needed almost a second for something it does every two seconds, with only 7 servers.
 
@@ -29,11 +29,10 @@ The layout of both repositories, which part uses which, the size of files and fu
 
 * `tools/thin-path` is gone. It was a helper for the first day and could only run on the machine it was written on.
 * Two texts no longer matched the code: the help for the memory setting and a comment in the lobby plugin.
-* The panel and its messages now say "module" everywhere, where some still said "package" or "game mode".
+* A module had three names: the panel said module, the code said package, and the addresses, the database and half of the documents said game mode. Everything says module now, and its description is called `module.toml`.
 
 ### What remains
 
-* **Three names for one thing.** The panel says module, the code says package, and the addresses, the database and half of the documents say game mode. This costs every newcomer time, and it is cheapest to change before the minigames are built on it.
 * **Long files.** `crates/agent/src/agent.rs` has about 1,000 lines and holds the whole life of a server. It should be split when the minigames add to it.
 * **Folders by ID.** A world lies in `/opt/chunkfleet/persistent/<ID>`. Somebody who looks for it by hand has to look the ID up in the panel first.
 
@@ -60,7 +59,7 @@ On one machine with 4 cores and 16 GB, with everything on it: core, database, ag
 
 ### The three serious problems
 
-**The lobby's memory.** In Pumpkin 0.2.2 a player and their connection hold each other, so neither is ever freed. The survival world on Pumpkin loses even more, about 2.5 MB for each visit. Pumpkin has corrected this, but only in versions for Minecraft 26.4, and 0.2.2 is the last one for 26.3. The core therefore restarts a Pumpkin server when it has used half of its memory and Velocity confirms that nobody is on it (`crates/core/src/upkeep.rs`). In the test that took six seconds. A lobby that is never empty can still reach its limit, so a busy network should move to 26.4 or run a second lobby once the minigames bring that.
+**The lobby's memory.** In Pumpkin 0.2.2 a player and their connection hold each other, so neither is ever freed. The survival world on Pumpkin loses even more, about 2.5 MB for each visit. Pumpkin has corrected this, but only in versions for Minecraft 26.4, and 0.2.2 is the last one for 26.3. The owner decided to wait for 26.4 and to do nothing special until then. A lobby that has used up its memory is killed and is back after about twelve seconds, and more memory, set in the panel, makes that rarer.
 
 **The memory of survival worlds.** Making new land is the hardest work a Minecraft server does. A player who explores needs far more memory than one who stays at home, because the land around is prepared too.
 
@@ -80,10 +79,12 @@ The world on Paper now comes with 3 GB for 20 players. Those on Folia and Fabric
 * The agent wrote its state to the disk every two seconds and waited for the disk each time. It now writes only when something has changed.
 * The core counted all players once for each server at every message, and Velocity's bridge searched all servers for each player. Both now look them up directly.
 * An upload that broke off could leave its half file in the store.
+* The core's store only grew, and the file of a removed module stayed on the disk for good. The core now deletes what no module uses any more.
+* Making a version active stopped its server when that version needed another build of the server program. The server came back only after the core had fetched the build, half a minute later in the test. It now keeps running until its restart, and the agent fetches everything before that restart instead of during it.
 
 ### What to know for later
 
-* **The core's store only grows.** The file of a removed module stays on the disk for good. With large maps this will matter. A cleanup deletes files, so it is the owner's decision.
+* **Every version of a module keeps its zip** until the module is removed, so that going back always works. With large maps and many versions this can add up.
 * **The panel cannot see a slow world.** It says "running" while a world is frozen, until Velocity reports, after a minute or two, that it cannot reach it. The tick rate on the instance's page would be the most useful addition.
 * **A frozen world is slow to restart.** The panel's Restart waits up to five minutes for it to save.
 * **Starts are two at a time**, as the design says. On a large machine with many servers this makes a reboot longer than it has to be.

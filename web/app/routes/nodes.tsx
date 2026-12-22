@@ -13,7 +13,7 @@ export function clientLoader() {
 
 export default function Nodes() {
   const nodes = useSuspenseQuery({ ...nodesQuery, refetchInterval: 5_000 }).data;
-  const modes = useSuspenseQuery(modulesQuery).data;
+  const modules = useSuspenseQuery(modulesQuery).data;
   return (
     <>
       <title>Nodes</title>
@@ -37,7 +37,7 @@ export default function Nodes() {
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           {nodes.map((node) => (
-            <NodeCard key={node.id} node={node} modes={modes} />
+            <NodeCard key={node.id} node={node} modules={modules} />
           ))}
         </div>
       )}

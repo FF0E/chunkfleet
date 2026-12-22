@@ -16,7 +16,7 @@ import type { Module, NodeInfo } from "~/lib/types";
 
 // EditNode sets a node's memory budget, game address, port range, core address, compression and the
 // modules it accepts.
-export function EditNode({ node, modes }: { node: NodeInfo; modes: Module[] }) {
+export function EditNode({ node, modules }: { node: NodeInfo; modules: Module[] }) {
   const [open, setOpen] = useState(false);
   const initial = () => ({
     memory: String(node.memory_mb),
@@ -62,7 +62,7 @@ export function EditNode({ node, modes }: { node: NodeInfo; modes: Module[] }) {
     if (ids.some(Boolean)) return focusFirst(ids);
     save.mutate();
   }
-  const runnable = modes.filter((m) => !m.layer);
+  const runnable = modules.filter((m) => !m.layer);
   const field = (key: keyof typeof problems, label: string, description: string, input: React.ReactNode) => (
     <Field data-invalid={shown(key) ? true : undefined}>
       <FieldLabel htmlFor={`node-${key}`}>{label}</FieldLabel>

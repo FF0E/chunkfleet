@@ -1,1 +1,1 @@
-{"type": "hello", "protocol": 2, "instance": "3f9a1c2e-7b4d-4c1e-9a52-0d6e8f1b2a47", "version": "0.1.0", "game_mode": "velocity", "slots": 500}
+{"type": "hello", "protocol": 3, "instance": "3f9a1c2e-7b4d-4c1e-9a52-0d6e8f1b2a47", "version": "0.1.0", "module": "velocity", "slots": 500}

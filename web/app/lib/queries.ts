@@ -25,7 +25,7 @@ export const nodesQuery = queryOptions({
 
 export const modulesQuery = queryOptions({
   queryKey: ["modules"],
-  queryFn: () => request<Module[]>("GET", "/api/game-modes"),
+  queryFn: () => request<Module[]>("GET", "/api/modules"),
 });
 
 export const instancesQuery = queryOptions({

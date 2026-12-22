@@ -70,7 +70,7 @@ pub fn command(spec: &InstanceSpec, paths: &Paths) -> Result<Vec<String>> {
         Ok(c)
     };
     if !spec.start.is_empty() {
-        // A start command from the package, such as Forge's argument files. A first word of
+        // A start command from the module, such as Forge's argument files. A first word of
         // "java" means the pooled Java.
         let mut c = spec.start.clone();
         if c[0] == "java" {
@@ -119,7 +119,7 @@ pub fn environment(spec: &InstanceSpec, dir: &Path, node: &NodeSettings) -> Vec<
             ("BRIDGE_CORE_URL".to_string(), node.core.clone()),
             ("BRIDGE_TOKEN".to_string(), b.token.clone()),
             ("BRIDGE_INSTANCE".to_string(), spec.id.to_string()),
-            ("BRIDGE_GAME_MODE".to_string(), spec.game_mode.clone()),
+            ("BRIDGE_MODULE".to_string(), spec.module.clone()),
             ("BRIDGE_SLOTS".to_string(), spec.slots.to_string()),
             ("BRIDGE_NETWORK".to_string(), messages::NAME.to_string()),
         ]);
@@ -259,7 +259,7 @@ mod tests {
     fn spec(platform: Platform) -> InstanceSpec {
         InstanceSpec {
             id: Uuid::nil(),
-            game_mode: "smp".into(),
+            module: "smp".into(),
             platform,
             persistent: true,
             restart: 0,
@@ -270,7 +270,7 @@ mod tests {
             java: None,
             software: "b".repeat(64),
             layers: vec![],
-            package: "c".repeat(64),
+            zip: "c".repeat(64),
             files: vec![],
             render: vec![],
             managed: vec![],
@@ -347,7 +347,7 @@ mod tests {
         apply(&Params { platform: Platform::Velocity, address: "0.0.0.0".into(), port: 25565, management: None, ..pumpkin }, &dir).unwrap();
         let v: toml_edit::DocumentMut = std::fs::read_to_string(dir.join("velocity.toml")).unwrap().parse().unwrap();
         assert_eq!(v["bind"].as_str(), Some("0.0.0.0:25565"));
-        assert_eq!(v["online-mode"].as_bool(), Some(false), "the package's own keys stay");
+        assert_eq!(v["online-mode"].as_bool(), Some(false), "the module's own keys stay");
         assert_eq!(v["config-version"].as_str(), Some("2.9"));
         assert_eq!(v["servers"].as_table().unwrap().len(), 1, "only try is left in [servers]");
         assert!(v["forced-hosts"].as_table().unwrap().is_empty());

@@ -30,7 +30,7 @@ export default function ModulePage({ params }: Route.ComponentProps) {
   const nodes = useSuspenseQuery(nodesQuery).data;
   const navigate = useNavigate();
   const remove = useMutation({
-    mutationFn: () => request("DELETE", `/api/game-modes/${params.name}`),
+    mutationFn: () => request("DELETE", `/api/modules/${params.name}`),
     onSuccess: () => {
       void navigate("/modules");
       void invalidateAll();
@@ -39,7 +39,7 @@ export default function ModulePage({ params }: Route.ComponentProps) {
     onError: (error) => toast.add({ type: "error", title: "Could not remove it", description: sentence(error) }),
   });
   const restart = useMutation({
-    mutationFn: () => request("POST", `/api/game-modes/${params.name}/restart`),
+    mutationFn: () => request("POST", `/api/modules/${params.name}/restart`),
     onSuccess: () => void invalidateAll(),
     onError: (error) => toast.add({ type: "error", title: "Could not restart it", description: sentence(error) }),
   });

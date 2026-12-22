@@ -7,7 +7,7 @@ use crate::db::{self, keys};
 use messages::agent::{ExitKind, State};
 use messages::bridge::ProblemKind;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -28,7 +28,7 @@ fn n(text: String, link: &str) -> Notice {
 pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
     let mut out = Vec::new();
     let nodes: Vec<(Uuid, String, bool)> = sqlx::query_as("SELECT id, name, token_hash IS NOT NULL FROM nodes ORDER BY name").fetch_all(&app.pool).await?;
-    let names: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT instance, name FROM game_modes WHERE instance IS NOT NULL").fetch_all(&app.pool).await?.into_iter().collect();
+    let names: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT instance, name FROM modules WHERE instance IS NOT NULL").fetch_all(&app.pool).await?.into_iter().collect();
     let label = |id: &Uuid| names.get(id).map(|m| format!("{m} ({})", short(id))).unwrap_or_else(|| short(id));
     let now = unix_now();
     let machines = db::setting(&app.pool, keys::MACHINES_URL).await?.unwrap_or_else(|| "CORE".into());
@@ -44,14 +44,12 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
                 _ => {}
             }
             let Some(s) = seen.get(id) else { continue };
-            if s.unsupported {
-                out.push(n(format!("The agent on node {name} speaks a link version this core does not support. Install the agent again from the Nodes page."), "/nodes"));
-                continue;
-            }
             if s.at.elapsed() >= SILENT {
                 continue;
             }
-            if s.report.version != messages::BUILD {
+            if s.unsupported {
+                out.push(n(format!("The agent on node {name} is too old for this core. Its servers run on, but nothing changes there until you update it on that machine with: curl -fsSL {machines}/install-agent.sh | sudo bash"), "/nodes"));
+            } else if s.report.version != messages::BUILD {
                 out.push(n(format!("The agent on node {name} is build {}, and the core is {}. Update it on that machine with: curl -fsSL {machines}/install-agent.sh | sudo bash", s.report.version, messages::BUILD), "/nodes"));
             }
             for i in &s.report.instances {
@@ -82,25 +80,28 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
         out.push(n(text, "/instances"));
     }
     for id in &live.old_bridges {
-        out.push(n(format!("{} still runs the bridge of another version of the core. Restart it, so the panel can see, move and message players.", label(id)), "/modules"));
+        out.push(n(format!("{} still runs the bridge of another version of the core. Players notice nothing, but the panel may not be able to do everything until you restart it.", label(id)), "/modules"));
     }
     for text in app.resolving.lock().unwrap().values() {
         out.push(n(text.clone(), "/modules"));
     }
-    for waiting in app.waiting.lock().unwrap().values() {
-        for (mode, why) in waiting {
-            out.push(n(format!("{mode} is switched on but not running yet: {why}."), "/modules"));
-        }
+    let running: HashSet<&String> = {
+        let seen = app.seen.lock().unwrap();
+        seen.values().flat_map(|s| &s.report.instances).filter(|i| matches!(i.state, State::Running | State::Starting)).filter_map(|i| names.get(&i.id)).collect()
+    };
+    for (module, why) in app.waiting.lock().unwrap().values().flatten() {
+        let how = if running.contains(module) { "keeps running as it is until its new version is ready" } else { "is switched on but not running yet" };
+        out.push(n(format!("{module} {how}: {why}."), "/modules"));
     }
-    let modes: Vec<(String, bool, Option<Uuid>, bool)> = sqlx::query_as("SELECT name, switched_on, persistent_node, layer FROM game_modes ORDER BY name").fetch_all(&app.pool).await?;
-    for (name, on, node, layer) in &modes {
+    let modules: Vec<(String, bool, Option<Uuid>, bool)> = sqlx::query_as("SELECT name, switched_on, persistent_node, layer FROM modules ORDER BY name").fetch_all(&app.pool).await?;
+    for (name, on, node, layer) in &modules {
         if *on && node.is_none() && !layer {
             out.push(n(format!("{name} is switched on, but no node is chosen for it."), "/modules"));
         }
     }
     // A node's switched on servers against its memory budget.
     let planned: Vec<(String, i64, serde_json::Value, serde_json::Value)> = sqlx::query_as(
-        "SELECT n.name, n.memory_mb, v.manifest, g.setting_values FROM game_modes g JOIN nodes n ON n.id = g.persistent_node JOIN package_versions v ON v.sha256 = g.active WHERE g.switched_on",
+        "SELECT n.name, n.memory_mb, v.manifest, m.setting_values FROM modules m JOIN nodes n ON n.id = m.persistent_node JOIN module_versions v ON v.sha256 = m.active WHERE m.switched_on",
     )
     .fetch_all(&app.pool)
     .await?;
@@ -115,7 +116,7 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
             out.push(n(format!("The servers switched on for node {node} need {used} MB, more than its memory budget of {budget} MB."), "/nodes"));
         }
     }
-    if modes.iter().any(|m| !m.3) && db::setting(&app.pool, keys::LOBBY).await?.is_none() {
+    if modules.iter().any(|m| !m.3) && db::setting(&app.pool, keys::LOBBY).await?.is_none() {
         out.push(n("No module is chosen as the lobby, so Velocity has nowhere to put players who join. Choose one on the Settings page.".into(), "/settings"));
     }
     if !live.settled {

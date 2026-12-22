@@ -33,6 +33,9 @@ pub struct Saved {
     pub launched: Option<String>,
     #[serde(default)]
     pub slots: Option<u32>,
+    /// The store files it last started with, which stay as long as it runs.
+    #[serde(default)]
+    pub uses: Vec<String>,
 }
 
 impl State {
@@ -91,7 +94,7 @@ mod tests {
     #[test]
     fn ports() {
         let mut s = State::default();
-        s.instances.insert(Uuid::nil(), Saved { persistent: true, port: 30000, management: Some((30001, "x".into())), extra: BTreeMap::new(), started: true, launched: None, slots: None });
+        s.instances.insert(Uuid::nil(), Saved { persistent: true, port: 30000, management: Some((30001, "x".into())), extra: BTreeMap::new(), started: true, launched: None, slots: None, uses: vec![] });
         let taken = s.ports();
         assert_eq!(free_port(&taken, 30000, 30999), Some(30002));
         assert_eq!(free_port(&taken, 30000, 30001), None);
@@ -99,13 +102,13 @@ mod tests {
 
     #[test]
     fn saves_only_what_changed() {
-        let path = std::env::temp_dir().join(format!("state-{}.json", Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("agent-state-{}.json", std::process::id()));
         let (mut s, mut saved) = (State::default(), Vec::new());
         s.save(&path, &mut saved).unwrap();
         std::fs::remove_file(&path).unwrap();
         s.save(&path, &mut saved).unwrap();
         assert!(!path.exists(), "nothing changed, so nothing is written");
-        s.instances.insert(Uuid::nil(), Saved { persistent: true, port: 30000, management: None, extra: BTreeMap::new(), started: true, launched: None, slots: None });
+        s.instances.insert(Uuid::nil(), Saved { persistent: true, port: 30000, management: None, extra: BTreeMap::new(), started: true, launched: None, slots: None, uses: vec![] });
         s.save(&path, &mut saved).unwrap();
         assert_eq!(State::load(&path).instances.len(), 1);
         std::fs::remove_file(&path).unwrap();

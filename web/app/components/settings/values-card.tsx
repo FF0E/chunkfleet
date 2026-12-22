@@ -16,7 +16,7 @@ import { placeholderProblem } from "~/lib/checks";
 import { invalidateAll } from "~/lib/queries";
 import type { NetworkValue } from "~/lib/types";
 
-// ValuesCard holds the values every package can use as placeholders, such as PostgreSQL's address and
+// ValuesCard holds the values every module can use as placeholders, such as PostgreSQL's address and
 // LuckPerms's password. A secret is never shown again. Setting a name again replaces its value.
 export function ValuesCard({ values }: { values: NetworkValue[] }) {
   const [name, setName] = useState("");
@@ -63,7 +63,7 @@ export function ValuesCard({ values }: { values: NetworkValue[] }) {
                   <TableCell className="text-right">
                     <Confirm
                       title={`Remove ${v.name}?`}
-                      description="Packages that use it can no longer start until it has a value again."
+                      description="Modules that use it can no longer start until it has a value again."
                       action="Remove"
                       onConfirm={() => change.mutate({ remove_values: [v.name] })}
                     >

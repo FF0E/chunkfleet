@@ -22,7 +22,7 @@ export function HistoryTable({ rows }: { rows: HistoryEntry[] }) {
         {rows.map((h) => (
           <DataTableRow key={h.id}>
             <DataTableCell label="Instance">
-              <span className="font-medium">{h.game_mode}</span> <code className="text-muted-foreground">{short(h.id)}</code>
+              <span className="font-medium">{h.module}</span> <code className="text-muted-foreground">{short(h.id)}</code>
             </DataTableCell>
             <DataTableCell label="Node">{h.node_name ?? ""}</DataTableCell>
             <DataTableCell label="Created">{clock(h.created_at)}</DataTableCell>

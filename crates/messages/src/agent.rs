@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 /// The version of this link. The core gives no list to an agent with another version, because
 /// an agent that misreads a list could remove things it should keep.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// HTTP status with which the core refuses an agent whose [`PROTOCOL`] it does not support.
 pub const STATUS_UNSUPPORTED: u16 = 426;
@@ -31,9 +31,6 @@ pub struct Sync {
     pub usage: Usage,
     #[serde(default)]
     pub instances: Vec<InstanceReport>,
-    /// Store files the node holds, by SHA-256.
-    #[serde(default)]
-    pub files: Vec<String>,
     /// Answers to requests the core sent with earlier answers.
     #[serde(default)]
     pub answers: Vec<Answer>,
@@ -76,8 +73,8 @@ pub struct InstanceReport {
     /// The server said it has finished starting: through the management protocol, or for
     /// Velocity, which has none, by listening on its port.
     pub ready: bool,
-    /// It runs with earlier settings or an earlier package than the list now holds. A restart brings
-    /// the new ones.
+    /// It runs with earlier settings or an earlier version of its module than the list now holds. A
+    /// restart brings the new ones.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stale: bool,
     /// The player limit it started with.
@@ -159,8 +156,12 @@ pub struct List {
     /// The instances that should run, in the order they should start.
     #[serde(default)]
     pub instances: Vec<InstanceSpec>,
+    /// Switched on servers whose module got a new version that is not ready yet, since the core still
+    /// fetches what it needs. The agent goes on with what the last list said about them.
+    #[serde(default)]
+    pub hold: Vec<Uuid>,
     /// Persistent servers removed in the panel. Their folders move to the trash. A persistent
-    /// server that is merely missing from `instances` only stops.
+    /// server that is merely missing from `instances` and `hold` only stops.
     #[serde(default)]
     pub delete: Vec<Uuid>,
 }
@@ -193,18 +194,20 @@ pub enum FileKind {
     File,
     /// A program, such as Pumpkin, kept as it is with its executable bits set.
     Program,
-    /// A package or shared layer, unpacked once on the node.
+    /// A module or shared layer, unpacked once on the node.
     Zip,
     /// Java, or a prepared Paper or Folia folder, unpacked once on the node.
     TarGz,
 }
 
-/// One instance, with everything resolved: the agent knows nothing about packages,
+/// One instance, with everything resolved: the agent knows nothing about modules,
 /// settings or download services.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstanceSpec {
     pub id: Uuid,
-    pub game_mode: String,
+    /// The name of the module it runs. Lists saved before 22 December 2026 have it as `game_mode`.
+    #[serde(alias = "game_mode")]
+    pub module: String,
     pub platform: Platform,
     pub persistent: bool,
     /// Raised by the restart button: the agent restarts a running server once when it sees
@@ -212,7 +215,7 @@ pub struct InstanceSpec {
     pub restart: u64,
     /// The memory limit, and the instance's cost in the node's budget.
     pub memory_mb: u64,
-    /// Java's heap: the memory minus a reserve, unless the package sets it.
+    /// Java's heap: the memory minus a reserve, unless the module sets it.
     pub heap_mb: u64,
     /// Its share when the processor is busy, against 100 for a server without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -228,9 +231,10 @@ pub struct InstanceSpec {
     /// Shared layers, copied first, in this order.
     #[serde(default)]
     pub layers: Vec<String>,
-    /// The package, copied after the layers.
-    pub package: String,
-    /// Third party files the package names by address and fingerprint.
+    /// The module's zip, copied after the layers. In lists saved before 22 December 2026: `package`.
+    #[serde(alias = "package")]
+    pub zip: String,
+    /// Third party files the module names by address and fingerprint.
     #[serde(default)]
     pub files: Vec<PinnedFile>,
     /// Files in which placeholders are filled in.
@@ -242,7 +246,7 @@ pub struct InstanceSpec {
     /// Values for the placeholders.
     #[serde(default)]
     pub values: BTreeMap<String, String>,
-    /// Java's start flags, as PaperMC recommends them or as the package sets them.
+    /// Java's start flags, as PaperMC recommends them or as the module sets them.
     #[serde(default)]
     pub flags: Vec<String>,
     /// A start command that replaces the platform's own.
@@ -258,7 +262,7 @@ pub struct InstanceSpec {
     pub slots: u32,
     /// Velocity's modern forwarding secret.
     pub forwarding_secret: String,
-    /// The bridge, for Velocity and for game modes that report about games.
+    /// The bridge, for Velocity and for modules that report about games.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bridge: Option<BridgeSpec>,
     /// Seconds a start may take before it counts as failed.

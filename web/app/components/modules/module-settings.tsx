@@ -20,14 +20,14 @@ function grouped(settings: Setting[]) {
 }
 
 // ModuleSettings is the form for everything the owner can change about a module: the settings every
-// module has and those its package declares. The package's values are the defaults; what is set here
-// wins and stays when a new version of the package comes.
+// module has and those its module.toml declares. The values in the file are the defaults; what is set
+// here wins and stays when a new version of the module comes.
 export function ModuleSettings({ module }: { module: Module }) {
   // Only what was touched: a new value, or an empty one to go back to the default.
   const [edits, setEdits] = useState<Record<string, string>>({});
   const save = useMutation({
     mutationFn: () =>
-      request("PATCH", `/api/game-modes/${module.name}`, { values: Object.fromEntries(Object.entries(edits).map(([name, v]) => [name, v.trim() === "" ? null : v.trim()])) }),
+      request("PATCH", `/api/modules/${module.name}`, { values: Object.fromEntries(Object.entries(edits).map(([name, v]) => [name, v.trim() === "" ? null : v.trim()])) }),
     onSuccess: () => {
       const waits = module.switched_on && module.settings.some((s) => s.name in edits && !s.live);
       void invalidateAll();

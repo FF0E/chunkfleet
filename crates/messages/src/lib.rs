@@ -15,7 +15,7 @@ pub mod agent;
 pub mod bridge;
 pub mod menu;
 
-/// The plugin channel on which Velocity's bridge passes the list of game modes to the lobby.
+/// The plugin channel on which Velocity's bridge passes the list of modules to the lobby.
 pub fn menu_channel() -> String {
     format!("{NAME}:menu")
 }
@@ -52,6 +52,24 @@ mod tests {
     fn round<T: serde::de::DeserializeOwned + serde::Serialize>(text: &str) -> serde_json::Value {
         let value: T = serde_json::from_str(text).unwrap();
         serde_json::to_value(&value).unwrap()
+    }
+
+    /// A Velocity, a lobby and an agent's saved list from before modules had one name everywhere.
+    #[test]
+    fn older_parts_understand_and_are_understood() {
+        let example = |name: &str| std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/messages").join(name)).unwrap();
+        let registry: crate::bridge::ToBridge = serde_json::from_str(&example("bridge-to.registry.json")).unwrap();
+        let sent: serde_json::Value = serde_json::from_str(&registry.to_text()).unwrap();
+        assert_eq!((&sent["modes"], &sent["instances"][0]["game_mode"]), (&sent["modules"], &sent["instances"][0]["module"]));
+        assert_eq!(sent["modes"][1]["name"], "smp-paper");
+        assert_eq!(serde_json::from_value::<crate::bridge::ToBridge>(sent).unwrap(), registry);
+
+        let old = |name: &str, new: &str, old: &str| example(name).replace(&format!("\"{new}\""), &format!("\"{old}\""));
+        assert_eq!(serde_json::from_str::<crate::bridge::FromBridge>(&old("bridge-from.hello.json", "module", "game_mode")).unwrap(), serde_json::from_str(&example("bridge-from.hello.json")).unwrap());
+        assert_eq!(crate::menu::Menu::from_bytes(old("menu.json", "modules", "modes").as_bytes()), crate::menu::Menu::from_bytes(example("menu.json").as_bytes()));
+        assert_eq!(crate::menu::Menu::from_bytes(example("menu.json").as_bytes()).unwrap().modules.len(), 2);
+        let saved = example("agent-answer.json").replace("\"module\"", "\"game_mode\"").replace("\"zip\":", "\"package\":");
+        assert_eq!(serde_json::from_str::<crate::agent::SyncAnswer>(&saved).unwrap(), serde_json::from_str(&example("agent-answer.json")).unwrap());
     }
 
     #[test]

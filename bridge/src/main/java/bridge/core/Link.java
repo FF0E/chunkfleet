@@ -166,7 +166,7 @@ public final class Link implements WebSocket.Listener {
     }
 
     /** What the agent passes in the environment. */
-    public record Settings(URI bridgeUri, String token, java.util.UUID instance, String gameMode, int slots, String network) {
+    public record Settings(URI bridgeUri, String token, java.util.UUID instance, String module, int slots, String network) {
         /** Null when the server was started without the agent, as in a test. */
         public static Settings fromEnvironment() {
             String core = System.getenv("BRIDGE_CORE_URL");
@@ -177,7 +177,7 @@ public final class Link implements WebSocket.Listener {
             }
             String ws = core.replaceFirst("^https://", "wss://").replaceFirst("^http://", "ws://").replaceAll("/+$", "");
             return new Settings(URI.create(ws + "/api/bridge"), token, java.util.UUID.fromString(instance),
-                System.getenv().getOrDefault("BRIDGE_GAME_MODE", ""),
+                System.getenv().getOrDefault("BRIDGE_MODULE", ""),
                 Integer.parseInt(System.getenv().getOrDefault("BRIDGE_SLOTS", "0")),
                 System.getenv().getOrDefault("BRIDGE_NETWORK", "network"));
         }

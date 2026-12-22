@@ -10,7 +10,7 @@
 
 use crate::app::App;
 use crate::fields::{Field, Kind};
-use crate::packages::Manifest;
+use crate::modules::Manifest;
 use messages::agent::{Platform, RequestKind};
 use messages::bridge::{Action, OnlinePlayer};
 use serde::Serialize;
@@ -126,8 +126,8 @@ pub async fn run(app: &App, instance: Uuid, controls: &[Control], name: &str, pl
         "op_add" => manage(app, instance, "minecraft:operators/add", json!([[{"player": profile(target), "permissionLevel": 4, "bypassesPlayerLimit": false}]])).await?,
         "op_remove" => manage(app, instance, "minecraft:operators/remove", json!([[profile(target)]])).await?,
         // Part of the list, like every start and stop: the agent makes the node match it.
-        "restart" => change(app, "UPDATE game_modes SET restart = restart + 1 WHERE instance = $1", instance).await?,
-        "stop" => change(app, "UPDATE game_modes SET switched_on = FALSE WHERE instance = $1", instance).await?,
+        "restart" => change(app, "UPDATE modules SET restart = restart + 1 WHERE instance = $1", instance).await?,
+        "stop" => change(app, "UPDATE modules SET switched_on = FALSE WHERE instance = $1", instance).await?,
         other => return Err(format!("the control {other} does nothing yet")),
     };
     let who = target.map(|p| p.name.as_str()).unwrap_or("everyone");
@@ -182,7 +182,7 @@ mod tests {
 
     fn names(platform: &str, lobby: bool) -> Vec<&'static str> {
         let bridge = if platform == "velocity" { "bridge = true\n" } else { "" };
-        let m = crate::packages::parse(&format!("name = \"x\"\nplatform = \"{platform}\"\nversion = \"1\"\nmemory = \"1G\"\nslots = 1\npersistent = true\n{bridge}")).unwrap();
+        let m = crate::modules::parse(&format!("name = \"x\"\nplatform = \"{platform}\"\nversion = \"1\"\nmemory = \"1G\"\nslots = 1\npersistent = true\n{bridge}")).unwrap();
         of(&m, lobby).iter().map(|c| c.name).collect()
     }
 

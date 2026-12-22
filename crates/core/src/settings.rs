@@ -1,15 +1,15 @@
 //! The settings of a module: the standard ones, which every module has whatever it runs, and its own,
-//! which its package declares. What the package says is the default. What the owner sets in the panel
-//! wins, stays across new versions of the package, and can be taken back. A new standard setting is one
-//! entry in `standard` and one line in `applied`; the panel needs no change for it.
+//! which its `module.toml` declares. What that file says is the default. What the owner sets in the panel
+//! wins, stays when a new version comes, and can be taken back. A new standard setting is one entry in
+//! `standard` and one line in `applied`; the panel needs no change for it.
 
 use crate::fields::{Field, Kind};
-use crate::packages::Manifest;
+use crate::modules::Manifest;
 use messages::agent::Platform;
 use serde::Serialize;
 use serde_json::Value;
 
-/// Seconds a start may take, unless the package or the owner says otherwise.
+/// Seconds a start may take, unless the module or the owner says otherwise.
 pub const START_TIMEOUT: u32 = 300;
 
 #[derive(Debug, Clone, Serialize)]
@@ -53,7 +53,7 @@ pub fn standard(m: &Manifest) -> Vec<Setting> {
     out
 }
 
-/// The settings the package declares for itself, each a placeholder in its files.
+/// The settings the module declares for itself, each a placeholder in its files.
 pub fn own(m: &Manifest) -> Vec<Setting> {
     m.settings.iter().map(|(name, s)| Setting { group: if m.layer { "Settings" } else { "This module" }, live: false, field: s.field(name) }).collect()
 }
@@ -65,12 +65,12 @@ pub fn all(m: &Manifest) -> Vec<Setting> {
     out
 }
 
-/// The owner's value of a field, if one is set and the package still allows it.
+/// The owner's value of a field, if one is set and the module still allows it.
 pub fn value(values: &Value, field: &Field) -> Option<String> {
     field.check(values.get(&field.name)?.as_str()?).ok().filter(|v| !v.is_empty())
 }
 
-/// The package's description with the owner's standard settings in place of its own.
+/// The module as `module.toml` describes it, with the owner's standard settings in place of its own.
 pub fn applied(m: &Manifest, values: &Value) -> Manifest {
     let mut out = m.clone();
     for s in standard(m) {
@@ -78,7 +78,7 @@ pub fn applied(m: &Manifest, values: &Value) -> Manifest {
         match s.field.name.as_str() {
             "memory" => {
                 out.memory = Some(v);
-                // A heap the package chose belongs to the package's memory.
+                // A heap the module chose belongs to the memory it chose.
                 out.heap = None;
             }
             "cpus" => out.cpus = v.parse().ok(),
@@ -98,7 +98,7 @@ pub fn applied(m: &Manifest, values: &Value) -> Manifest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::packages::parse;
+    use crate::modules::parse;
     use serde_json::json;
 
     const PVP: &str = r#"
@@ -117,7 +117,7 @@ default = "desert"
 "#;
 
     #[test]
-    fn the_owners_values_win_and_the_packages_are_the_defaults() {
+    fn the_owners_values_win_and_the_modules_are_the_defaults() {
         let m = parse(PVP).unwrap();
         let same = applied(&m, &json!({}));
         assert_eq!((same.memory_mb(), same.heap_mb(), same.slots, same.cpus, same.start_timeout), (1024, 600, 16, None, None));

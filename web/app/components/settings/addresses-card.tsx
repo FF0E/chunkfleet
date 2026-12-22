@@ -14,7 +14,7 @@ import { invalidateAll } from "~/lib/queries";
 import type { Module, Settings } from "~/lib/types";
 
 // AddressesCard sets the two public names the Cloudflare Tunnel publishes and the lobby module.
-export function AddressesCard({ settings, modes }: { settings: Settings; modes: Module[] }) {
+export function AddressesCard({ settings, modules }: { settings: Settings; modules: Module[] }) {
   const [panel, setPanel] = useState(settings.panel_url ?? "");
   const [machines, setMachines] = useState(settings.machines_url ?? "");
   const [lobby, setLobby] = useState<string | null>(settings.lobby);
@@ -28,7 +28,7 @@ export function AddressesCard({ settings, modes }: { settings: Settings; modes: 
     },
     onError: (error) => toast.add({ type: "error", title: "Could not save", description: sentence(error) }),
   });
-  const lobbies = modes.filter((m) => !m.layer && m.platform !== "velocity").map((m) => ({ value: m.name, label: m.label ?? m.name }));
+  const lobbies = modules.filter((m) => !m.layer && m.platform !== "velocity").map((m) => ({ value: m.name, label: m.label ?? m.name }));
   return (
     <Card>
       <CardHeader>
