@@ -344,7 +344,7 @@ async fn take_package(app: &Arc<App>, tmp: &std::path::Path, origin: &str) -> Ou
     app.store.adopt(tmp, &sha, size, FileKind::Zip, origin).await?;
     let existing: Option<bool> = sqlx::query_scalar("SELECT layer FROM game_modes WHERE name = $1").bind(&m.name).fetch_optional(&app.pool).await?;
     if existing.is_some_and(|l| l != m.layer) {
-        return Err(refuse(format!("{} exists already as a {}, and a package cannot change that", m.name, if m.layer { "game mode" } else { "shared layer" })));
+        return Err(refuse(format!("{} exists already as a {}, and a new version cannot change that", m.name, if m.layer { "module that runs" } else { "shared layer" })));
     }
     let mut tx = app.pool.begin().await?;
     sqlx::query("INSERT INTO game_modes (name, layer) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING").bind(&m.name).bind(m.layer).execute(&mut *tx).await?;
@@ -369,13 +369,17 @@ async fn upload(State(app): State<Arc<App>>, mut form: Multipart) -> Out {
             continue;
         }
         let tmp = app.store.tmp_dir().join(format!("upload-{}", Uuid::new_v4()));
-        let mut out = tokio::fs::File::create(&tmp).await?;
-        while let Some(chunk) = field.chunk().await.map_err(|e| refuse(e.to_string()))? {
-            out.write_all(&chunk).await?;
-        }
-        out.sync_all().await?;
         let name = field.file_name().unwrap_or("upload.zip").to_string();
-        let result = take_package(&app, &tmp, &format!("upload {name}")).await;
+        let result = async {
+            let mut out = tokio::fs::File::create(&tmp).await?;
+            while let Some(chunk) = field.chunk().await.map_err(|e| refuse(e.to_string()))? {
+                out.write_all(&chunk).await?;
+            }
+            out.sync_all().await?;
+            take_package(&app, &tmp, &format!("upload {name}")).await
+        }
+        .await;
+        // Also when the upload broke off half way.
         let _ = tokio::fs::remove_file(&tmp).await;
         return result;
     }
@@ -473,7 +477,7 @@ async fn activate(State(app): State<Arc<App>>, Path(name): Path<String>, Json(a)
         .execute(&app.pool)
         .await?;
     if r.rows_affected() == 0 {
-        return Err(refuse("that version does not belong to this game mode"));
+        return Err(refuse("that version does not belong to this module"));
     }
     app.resolve.notify_one();
     crate::push_modes(&app).await;
@@ -490,16 +494,16 @@ struct Switch {
 async fn switch(State(app): State<Arc<App>>, Path(name): Path<String>, Json(s): Json<Switch>) -> Out {
     let mut tx = app.pool.begin().await?;
     let row: Option<(bool, Option<String>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as("SELECT layer, active, persistent_node, instance FROM game_modes WHERE name = $1 FOR UPDATE").bind(&name).fetch_optional(&mut *tx).await?;
-    let Some((layer, active, node, instance)) = row else { return Err(ApiError(StatusCode::NOT_FOUND, format!("there is no game mode {name}"))) };
+    let Some((layer, active, node, instance)) = row else { return Err(ApiError(StatusCode::NOT_FOUND, format!("there is no module {name}"))) };
     if layer {
         return Err(refuse("a shared layer cannot run by itself"));
     }
     if s.on {
-        let Some(active) = active else { return Err(refuse("upload a package first")) };
+        let Some(active) = active else { return Err(refuse("upload the module's zip first")) };
         let manifest: Value = sqlx::query_scalar("SELECT manifest FROM package_versions WHERE sha256 = $1").bind(&active).fetch_one(&mut *tx).await?;
         let m: Manifest = serde_json::from_value(manifest)?;
         if !m.persistent() {
-            return Err(refuse("disposable game modes are started by the scheduler, which comes with stage two"));
+            return Err(refuse("modules that start fresh servers need the scheduler, which comes with stage two"));
         }
         let Some(node) = node else { return Err(refuse("choose the node it runs on first")) };
         if instance.is_none() {
@@ -579,7 +583,9 @@ fn running(i: &InstanceReport, module: Option<&String>, node: (Uuid, Option<&Str
 async fn instances(State(app): State<Arc<App>>) -> Out {
     let live = app.game.snapshot().await;
     let node_names: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT id, name FROM nodes").fetch_all(&app.pool).await?.into_iter().collect();
-    let modes: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT id, game_mode FROM instances").fetch_all(&app.pool).await?.into_iter().collect();
+    // Only the ones that run: the table keeps every instance there ever was.
+    let ids: Vec<Uuid> = app.seen.lock().unwrap().values().flat_map(|s| s.report.instances.iter().map(|i| i.id)).collect();
+    let modes: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT id, game_mode FROM instances WHERE id = ANY($1)").bind(&ids).fetch_all(&app.pool).await?.into_iter().collect();
     let running: Vec<Value> = {
         let seen = app.seen.lock().unwrap();
         seen.iter()
@@ -590,7 +596,7 @@ async fn instances(State(app): State<Arc<App>>) -> Out {
     let history: Vec<(Uuid, String, Option<Uuid>, bool, chrono::DateTime<chrono::Utc>, Option<chrono::DateTime<chrono::Utc>>, Option<String>)> =
         sqlx::query_as("SELECT id, game_mode, node, persistent, created_at, ended_at, end_reason FROM instances ORDER BY created_at DESC LIMIT 200").fetch_all(&app.pool).await?;
     let events: Vec<(Uuid, chrono::DateTime<chrono::Utc>, String, String)> =
-        sqlx::query_as("SELECT instance, at, kind, detail FROM instance_events ORDER BY at DESC LIMIT 500").fetch_all(&app.pool).await?;
+        sqlx::query_as("SELECT instance, at, kind, detail FROM instance_events WHERE instance = ANY($1) ORDER BY at DESC LIMIT 500").bind(history.iter().map(|h| h.0).collect::<Vec<_>>()).fetch_all(&app.pool).await?;
     let history: Vec<Value> = history
         .into_iter()
         .map(|(id, mode, node, persistent, created, ended, reason)| {

@@ -99,6 +99,8 @@ pub struct Agent {
     insts: BTreeMap<Uuid, Inst>,
     deletes: Vec<Uuid>,
     state: State,
+    /// The state as it was last written to the disk.
+    saved: Vec<u8>,
     answers: Vec<Answer>,
     cpu: Cpu,
     mc: (u32, u32),
@@ -129,6 +131,7 @@ impl Agent {
             tried_core: None,
             insts: BTreeMap::new(),
             deletes: Vec::new(),
+            saved: Vec::new(),
             answers: Vec::new(),
             cpu: Cpu::default(),
             mc,
@@ -160,7 +163,7 @@ impl Agent {
             if self.contact && !self.fixed {
                 self.clean();
             }
-            if let Err(e) = self.state.save(&self.paths.state()) {
+            if let Err(e) = self.state.save(&self.paths.state(), &mut self.saved) {
                 eprintln!("cannot save the agent's state: {e:#}");
             }
             next += TICK;
@@ -728,12 +731,12 @@ impl Agent {
         let mut missing = std::collections::BTreeSet::new();
         for rel in &spec.render {
             let Some(text) = sources.iter().rev().find_map(|s| std::fs::read_to_string(s.join(rel)).ok()) else {
-                bail!("the package names {rel} for placeholders, but holds no such text file");
+                bail!("the module names {rel} for placeholders, but holds no such text file");
             };
             missing.extend(render::names(&text).into_iter().filter(|n| !values.contains_key(n)));
         }
         if !missing.is_empty() {
-            bail!("no value for {}: fill it in on the game mode's page", missing.into_iter().map(|n| format!("${{{n}}}")).collect::<Vec<_>>().join(", "));
+            bail!("no value for {}: fill it in on the module's page", missing.into_iter().map(|n| format!("${{{n}}}")).collect::<Vec<_>>().join(", "));
         }
 
         // The folder: made by root, empty, handed to mc, and open to mc alone.

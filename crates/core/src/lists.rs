@@ -8,15 +8,15 @@
 //! two.
 
 use crate::app::App;
-use crate::db::{self, keys};
+use crate::db::keys;
 use crate::packages::Manifest;
-use crate::resolve::{Pin, software_key, software_sha};
+use crate::resolve::{Pin, software_key};
 use crate::settings;
 use anyhow::Result;
 use messages::agent::{BridgeSpec, FileKind, InstanceSpec, List, NodeSettings, PinnedFile, Platform, StoreFile};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -37,31 +37,40 @@ pub const NODE_COLUMNS: &str = "id, name, memory_mb, game_address, port_min, por
 /// Why a switched on game mode is not in its node's list yet, by game mode, for notices.
 pub type Waiting = BTreeMap<String, String>;
 
+/// This runs every two seconds for every node, and the database may be on another machine. So each question
+/// is asked once for all servers, over one connection, since the pool tests a connection each time it hands
+/// one out.
 pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
-    let pool = &app.pool;
-    let forwarding = db::setting(pool, keys::FORWARDING_SECRET).await?.unwrap_or_default();
-    let lobby = db::setting(pool, keys::LOBBY).await?;
-    let machines = db::setting(pool, keys::MACHINES_URL).await?.unwrap_or_default();
-    let network: BTreeMap<String, String> = sqlx::query_as::<_, (String, String)>("SELECT name, value FROM network_values").fetch_all(pool).await?.into_iter().collect();
-    let modes: Vec<(String, String, Value, i64, Uuid)> = sqlx::query_as(
-        "SELECT name, active, setting_values, restart, instance FROM game_modes \
-         WHERE NOT layer AND switched_on AND persistent_node = $1 AND active IS NOT NULL AND instance IS NOT NULL",
+    let mut db = app.pool.acquire().await?;
+    let chosen: HashMap<String, String> = pairs(&mut db, "SELECT name, value FROM settings").await?.into_iter().collect();
+    let forwarding = chosen.get(keys::FORWARDING_SECRET).cloned().unwrap_or_default();
+    let lobby = chosen.get(keys::LOBBY);
+    let machines = chosen.get(keys::MACHINES_URL).cloned().unwrap_or_default();
+    let network: BTreeMap<String, String> = pairs(&mut db, "SELECT name, value FROM network_values").await?.into_iter().collect();
+    let software_shas: HashMap<String, String> = pairs(&mut db, "SELECT key, sha256 FROM software WHERE sha256 IS NOT NULL").await?.into_iter().collect();
+    let rows: Vec<(String, String, Value, Value)> =
+        sqlx::query_as("SELECT g.name, v.sha256, v.manifest, g.setting_values FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.layer").fetch_all(&mut *db).await?;
+    let mut known_layers: HashMap<String, (String, Manifest, Value)> = HashMap::new();
+    for (name, sha, manifest, values) in rows {
+        known_layers.insert(name, (sha, serde_json::from_value(manifest)?, values));
+    }
+    let modes: Vec<(String, String, Value, i64, Uuid, Value, Option<Value>, Option<String>)> = sqlx::query_as(
+        "SELECT g.name, v.sha256, g.setting_values, g.restart, g.instance, v.manifest, v.pinned, i.bridge_token \
+         FROM game_modes g JOIN package_versions v ON v.sha256 = g.active LEFT JOIN instances i ON i.id = g.instance \
+         WHERE NOT g.layer AND g.switched_on AND g.persistent_node = $1 AND g.instance IS NOT NULL",
     )
     .bind(node.id)
-    .fetch_all(pool)
+    .fetch_all(&mut *db)
     .await?;
     let bridge_jar = app.bridge_jar.lock().unwrap().clone();
     let mut waiting = Waiting::new();
     let mut specs = Vec::new();
     let mut used: BTreeMap<String, FileKind> = BTreeMap::new();
-    for (mode, active, mode_values, restart, instance) in modes {
-        let Some((manifest, pinned)): Option<(Value, Option<Value>)> = sqlx::query_as("SELECT manifest, pinned FROM package_versions WHERE sha256 = $1").bind(&active).fetch_optional(pool).await? else {
-            continue;
-        };
+    for (mode, active, mode_values, restart, instance, manifest, pinned, bridge_token) in modes {
         let m = settings::applied(&serde_json::from_value(manifest)?, &mode_values);
         let Some(platform) = m.platform() else { continue };
         if !m.persistent() {
-            waiting.insert(mode, "disposable game modes run once the scheduler of stage two exists".into());
+            waiting.insert(mode, "modules that start fresh servers need the scheduler, which comes with stage two".into());
             continue;
         }
         let Some(pin) = pinned.and_then(|p| serde_json::from_value::<Pin>(p).ok()) else {
@@ -73,27 +82,14 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
             continue;
         };
         // Shared layers, copied first, with their own settings.
-        let mut layers: Vec<(String, Manifest, Value)> = Vec::new();
-        let mut missing_layer = None;
-        for b in &m.base {
-            let row: Option<(Option<String>, Option<Value>, Value)> = sqlx::query_as(
-                "SELECT g.active, v.manifest, g.setting_values FROM game_modes g LEFT JOIN package_versions v ON v.sha256 = g.active WHERE g.name = $1 AND g.layer",
-            )
-            .bind(b)
-            .fetch_optional(pool)
-            .await?;
-            match row {
-                Some((Some(sha), Some(lm), values)) => layers.push((sha, serde_json::from_value(lm)?, values)),
-                _ => missing_layer = Some(b.clone()),
-            }
-        }
-        if let Some(b) = missing_layer {
+        if let Some(b) = m.base.iter().find(|b| !known_layers.contains_key(*b)) {
             waiting.insert(mode, format!("it needs the shared layer {b}, which has not been uploaded"));
             continue;
         }
+        let layers: Vec<&(String, Manifest, Value)> = m.base.iter().map(|b| &known_layers[b]).collect();
         let software = match software_key(platform, &pin, &arch) {
-            Some(key) => match software_sha(app, &key).await? {
-                Some(sha) => sha,
+            Some(key) => match software_shas.get(&key) {
+                Some(sha) => sha.clone(),
                 None => {
                     waiting.insert(mode, format!("waiting for {} for {arch}", pin.build));
                     continue;
@@ -102,8 +98,8 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
             None => active.clone(),
         };
         let java = match pin.java {
-            Some(feature) => match software_sha(app, &format!("java/{feature}/{arch}")).await? {
-                Some(sha) => Some(sha),
+            Some(feature) => match software_shas.get(&format!("java/{feature}/{arch}")) {
+                Some(sha) => Some(sha.clone()),
                 None => {
                     waiting.insert(mode, format!("waiting for Java {feature} for {arch}"));
                     continue;
@@ -131,8 +127,7 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
         managed.sort();
         managed.dedup();
         let bridge = if m.bridge {
-            let token: Option<String> = sqlx::query_scalar("SELECT bridge_token FROM instances WHERE id = $1").bind(instance).fetch_optional(pool).await?.flatten();
-            match (bridge_jar.clone(), token) {
+            match (bridge_jar.clone(), bridge_token) {
                 (Some(jar), Some(token)) => Some(BridgeSpec { jar, token }),
                 _ => {
                     waiting.insert(mode, "waiting for the bridge jar and the instance's token".into());
@@ -195,13 +190,11 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
     }
     // Velocity first, then the lobby, then the rest: after a cold start the agent starts them in
     // this order.
-    specs.sort_by_key(|s| (s.platform != Platform::Velocity, Some(&s.game_mode) != lobby.as_ref(), s.game_mode.clone()));
-    let mut files = Vec::new();
-    for (sha, kind) in used {
-        let size: Option<i64> = sqlx::query_scalar("SELECT size FROM files WHERE sha256 = $1").bind(&sha).fetch_optional(pool).await?;
-        files.push(StoreFile { sha256: sha, size: size.unwrap_or(0) as u64, kind });
-    }
-    let delete: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM instances WHERE node = $1 AND persistent AND deleted_at > now() - interval '7 days'").bind(node.id).fetch_all(pool).await?;
+    specs.sort_by_key(|s| (s.platform != Platform::Velocity, Some(&s.game_mode) != lobby, s.game_mode.clone()));
+    let sizes: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>("SELECT sha256, size FROM files WHERE sha256 = ANY($1)").bind(used.keys().collect::<Vec<_>>()).fetch_all(&mut *db).await?.into_iter().collect();
+    let files = used.into_iter().map(|(sha, kind)| StoreFile { size: sizes.get(&sha).copied().unwrap_or(0) as u64, sha256: sha, kind }).collect();
+    // Named for a week, so an agent that was away for days hears of it too.
+    let delete: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM instances WHERE node = $1 AND persistent AND deleted_at > now() - interval '7 days'").bind(node.id).fetch_all(&mut *db).await?;
     let node_settings = NodeSettings {
         game_address: node.game_address.clone(),
         port_min: node.port_min as u16,
@@ -212,6 +205,10 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
     let mut list = List { version: 0, node: node_settings, files, instances: specs, delete };
     list.version = fingerprint(&list);
     Ok((list, waiting))
+}
+
+async fn pairs(db: &mut sqlx::PgConnection, sql: &'static str) -> Result<Vec<(String, String)>> {
+    Ok(sqlx::query_as(sql).fetch_all(db).await?)
 }
 
 /// Settings declared by a package, with the owner's values or their defaults.

@@ -55,6 +55,8 @@ pub struct Snapshot {
     /// Connected bridges of another version, which their server loads anew when it restarts.
     pub old_bridges: Vec<Uuid>,
     pub online: Vec<OnlinePlayer>,
+    /// Velocity is connected, so `online` is true right now and not what it said last.
+    pub watched: bool,
     pub settled: bool,
 }
 
@@ -400,13 +402,14 @@ impl World {
         }
     }
 
-    /// Players on an instance: Velocity's word, or the instance's own count for a server Velocity does
-    /// not send players to, as Velocity itself.
-    fn players(&self, id: &Uuid, e: &Entry) -> u32 {
-        match self.online.iter().filter(|p| p.instance.as_ref() == Some(id)).count() {
-            0 => e.players,
-            n => n as u32,
+    /// How many players Velocity has on each instance, counted once for the whole list, since every message
+    /// works the list out afresh.
+    fn counts(&self) -> HashMap<Uuid, u32> {
+        let mut out = HashMap::new();
+        for id in self.online.iter().filter_map(|p| p.instance) {
+            *out.entry(id).or_insert(0) += 1;
         }
+        out
     }
 
     /// Velocity is the witness for a node that went quiet: a server it cannot reach, whose agent has
@@ -426,15 +429,16 @@ impl World {
     }
 
     fn registry(&self, settled: bool) -> Registry {
-        let instances = self
+        let counts = self.counts();
+        let instances: Vec<LiveInstance> = self
             .entries
             .iter()
             .filter(|(_, e)| !self.hidden.contains(&e.game_mode))
-            .map(|(id, e)| self.live(*id, e))
+            .map(|(id, e)| self.live(*id, e, &counts))
             .collect();
         let mut modes: Vec<ModeEntry> = self.modes.iter().filter(|m| !self.hidden.contains(&m.name)).cloned().collect();
         for m in &mut modes {
-            m.players = self.entries.iter().filter(|(_, e)| e.game_mode == m.name).map(|(id, e)| self.players(id, e)).sum();
+            m.players = instances.iter().filter(|i| i.game_mode == m.name).map(|i| i.players).sum();
         }
         Registry { version: 0, settled, lobby: self.lobby.clone(), modes, instances }
     }
@@ -444,17 +448,21 @@ impl World {
     }
 
     fn snapshot(&self, settled: bool) -> Snapshot {
+        let counts = self.counts();
         Snapshot {
-            instances: self.entries.iter().map(|(id, e)| (self.live(*id, e), e.node)).collect(),
+            instances: self.entries.iter().map(|(id, e)| (self.live(*id, e, &counts), e.node)).collect(),
             problems: self.problems.values().cloned().collect(),
             bridges: self.sessions.keys().copied().collect(),
             old_bridges: self.sessions.iter().filter(|(_, s)| s.protocol.is_some_and(|p| p != bridge::PROTOCOL)).map(|(id, _)| *id).collect(),
             online: self.online.clone(),
+            watched: self.proxy.is_some_and(|p| self.sessions.contains_key(&p)),
             settled,
         }
     }
 
-    fn live(&self, id: Uuid, e: &Entry) -> LiveInstance {
+    /// Its players are Velocity's word, or its own count for a server Velocity does not send players to, as
+    /// Velocity itself.
+    fn live(&self, id: Uuid, e: &Entry, counts: &HashMap<Uuid, u32>) -> LiveInstance {
         LiveInstance {
             id,
             game_mode: e.game_mode.clone(),
@@ -464,7 +472,7 @@ impl World {
             state: e.state,
             accepting: e.accepting,
             closing: self.closing(&e.game_mode),
-            players: self.players(&id, e),
+            players: counts.get(&id).copied().unwrap_or(e.players),
         }
     }
 }

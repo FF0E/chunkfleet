@@ -1,5 +1,5 @@
 //! The core: one program and one process with the web panel, the store, the link to the agents and
-//! the link to the bridges. The panel side (api, agents, lists, resolve, notices) and the game
+//! the link to the bridges. The panel side (api, agents, lists, resolve, upkeep, notices) and the game
 //! side (game) are separate modules with a narrow interface, `game::Handle`, so they can be split
 //! into two processes later if that is ever needed.
 //!
@@ -25,6 +25,7 @@ mod resolve;
 mod settings;
 mod software;
 mod store;
+mod upkeep;
 mod web;
 
 use anyhow::{Context, Result};
@@ -96,6 +97,7 @@ async fn serve(config: Config) -> Result<()> {
         config: config.clone(),
     });
     tokio::spawn(resolve::run(app.clone()));
+    tokio::spawn(upkeep::run(app.clone()));
     let pusher = app.clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(10));

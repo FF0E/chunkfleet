@@ -48,6 +48,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -78,6 +79,8 @@ public final class VelocityBridge {
     private Link link;
     private MinecraftChannelIdentifier menuChannel;
     private volatile Registry registry = Registry.empty();
+    /** The registry's instances by their server names: every join, move and report looks up where players are. */
+    private volatile Map<String, LiveInstance> byName = Map.of();
     private volatile boolean bound;
     /** Instances that answered the last status request. */
     private final Set<UUID> answering = ConcurrentHashMap.newKeySet();
@@ -299,6 +302,7 @@ public final class VelocityBridge {
             merged = new Registry(next.version(), false, next.lobby() != null ? next.lobby() : registry.lobby(), next.modes().isEmpty() ? registry.modes() : next.modes(), List.copyOf(all.values()));
         }
         registry = merged;
+        byName = merged.instances().stream().collect(Collectors.toMap(i -> i.id().toString(), i -> i, (a, b) -> b));
         if (!fromDisk) {
             save(next.settled() ? next : merged);
         }
@@ -343,7 +347,7 @@ public final class VelocityBridge {
     }
 
     private Optional<LiveInstance> instance(String serverName) {
-        return registry.instances().stream().filter(i -> i.id().toString().equals(serverName)).findFirst();
+        return Optional.ofNullable(byName.get(serverName));
     }
 
     /** The instance a player is on. */

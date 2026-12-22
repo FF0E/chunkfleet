@@ -40,8 +40,15 @@ impl State {
         std::fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
     }
 
-    pub fn save(&self, path: &Path) -> Result<()> {
-        write_private(path, &serde_json::to_vec_pretty(self)?)
+    /// Writes the state if it differs from what was saved last. The loop calls this every two seconds,
+    /// and each write waits for the disk.
+    pub fn save(&self, path: &Path, saved: &mut Vec<u8>) -> Result<()> {
+        let now = serde_json::to_vec_pretty(self)?;
+        if now != *saved {
+            write_private(path, &now)?;
+            *saved = now;
+        }
+        Ok(())
     }
 
     /// Every port held by an instance the agent remembers.
@@ -88,5 +95,19 @@ mod tests {
         let taken = s.ports();
         assert_eq!(free_port(&taken, 30000, 30999), Some(30002));
         assert_eq!(free_port(&taken, 30000, 30001), None);
+    }
+
+    #[test]
+    fn saves_only_what_changed() {
+        let path = std::env::temp_dir().join(format!("state-{}.json", Uuid::new_v4()));
+        let (mut s, mut saved) = (State::default(), Vec::new());
+        s.save(&path, &mut saved).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        s.save(&path, &mut saved).unwrap();
+        assert!(!path.exists(), "nothing changed, so nothing is written");
+        s.instances.insert(Uuid::nil(), Saved { persistent: true, port: 30000, management: None, extra: BTreeMap::new(), started: true, launched: None, slots: None });
+        s.save(&path, &mut saved).unwrap();
+        assert_eq!(State::load(&path).instances.len(), 1);
+        std::fs::remove_file(&path).unwrap();
     }
 }
