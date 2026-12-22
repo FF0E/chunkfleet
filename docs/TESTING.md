@@ -2,7 +2,7 @@
 
 Section 12 of the design says stage one is done when seven checks pass on a real machine. This is the list for the owner, in order, with what to look for. The build sandbox ran most of them already (see the last section); what it could not do is marked **owner only**.
 
-What is needed: a machine with a current Debian or Ubuntu (4 CPUs and 8 GB hold a test build's first content; a release's needs 16 GB), a domain on Cloudflare, a Minecraft account, and for check 7 a second machine.
+What is needed: a machine with a current Debian or Ubuntu (4 CPUs and 8 GB hold all modules as they come), a domain on Cloudflare, a Minecraft account, and for check 7 a second machine.
 
 ## Before the checks
 
@@ -18,9 +18,9 @@ Look for: the admin password printed once; `systemctl status chunkfleet-core` ac
 
 **Owner only:** the Cloudflare Tunnel, and signing in through it.
 
-## 2. The packages start without hand edits
+## 2. The modules start without hand edits
 
-Download the packages from [the test release](https://github.com/FF0E/chunkfleet/releases/tag/test). On Modules, upload `common-paper.zip` first, then `velocity.zip`, `lobby.zip` and the four `smp-*.zip`. On each module's page choose `node-1` and switch it on. On Settings choose `lobby` as the lobby module. Look for: within a few minutes (Paper and Folia are prepared once, which takes about a minute each) every server shows Running on Instances, and the notices are gone. Nothing is edited on the node by hand.
+On Modules, import `common-paper` first, from its link in [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules), then `velocity`, `lobby` and the four SMPs. On each module's page choose `node-1` and switch it on. On Settings choose `lobby` as the lobby module. Look for: within a few minutes (Paper and Folia are prepared once, which takes about a minute each) every server shows Running on Instances, and the notices are gone. Nothing is edited on the node by hand.
 
 ## 3. A real account joins and moves around
 
@@ -40,7 +40,7 @@ Also try `sudo systemctl stop chunkfleet-agent`: players notice nothing, and the
 
 On the Paper SMP build something, then:
 1. Press Restart on its page. Look for: after it is back, the build is there.
-2. Upload a changed `smp-paper.zip`, make it active, and Restart. Look for: the build is there. A new version replaces only the managed paths and the files with placeholders, so change one of those to see it arrive (the LuckPerms layer's configuration, for one); a change elsewhere, such as the motd in `server.properties`, does not reach an existing world, by design.
+2. Upload a changed `smp-paper.zip` (`./zip.sh smp-paper` in chunkfleet-modules makes one), make it active, and Restart. Look for: the build is there. A new version replaces only the managed paths and the files with placeholders, so change one of those to see it arrive (the LuckPerms layer's configuration, for one); a change elsewhere, such as the motd in `server.properties`, does not reach an existing world, by design.
 3. Switch it off, then on. Look for: the build is there.
 
 ## 6. The panel shows what runs, and why something ended

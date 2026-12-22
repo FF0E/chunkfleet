@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds a release into dist/: the core for x86 and ARM, each a single static file that carries the
-# panel's pages, the agent for both processors and the bridge; the packages of the first content; and the
-# core's install script. The workflow in .github/workflows runs it and publishes the result.
+# panel's pages, the agent for both processors and the bridge; the core's install script; and the lobby's
+# plugin, which the lobby module in the repository chunkfleet-modules carries. The workflow in .github/workflows
+# runs it and publishes the result.
 #
 # BUILD names the build (a version such as v1.0.0), and RELEASE_URL is where the release's files will be, for
 # the install script. Without them the script takes the program that lies next to it.
@@ -36,8 +37,9 @@ echo "== the core, x86 and ARM, with everything above inside"
 cargo zigbuild --release -p core-server "${TARGETS[@]}"
 for arch in x86_64 aarch64; do cp "target/$arch-unknown-linux-musl/release/core" "dist/$NAME-core-$arch"; done
 
-echo "== the packages"
-scripts/build-packages.sh
+echo "== the lobby's plugin"
+cargo build --release -p lobby --target wasm32-wasip2
+cp target/wasm32-wasip2/release/lobby.wasm dist/lobby.wasm
 
 sed "s|__NAME__|$NAME|; s|__RELEASE__|${RELEASE_URL:-}|" scripts/install-core.sh > dist/install-core.sh
 (cd dist && sha256sum "$NAME"-core-* > SHA256SUMS)

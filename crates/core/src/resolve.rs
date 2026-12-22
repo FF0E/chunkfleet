@@ -7,7 +7,7 @@
 use crate::app::App;
 use crate::packages::{Manifest, platform_of};
 use crate::software::{self, DEFAULT_JAVA, PaperBuild};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use messages::agent::{FileKind, Platform};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -113,11 +113,12 @@ async fn ensure_bridge(app: &App) -> Result<()> {
 async fn resolve_pin(app: &App, m: &Manifest) -> Result<Pin> {
     let platform = m.platform().context("no platform")?;
     let version = m.version.clone().unwrap_or_default();
+    let build = m.build.as_deref();
     let store = &app.store;
     Ok(match platform {
         Platform::Paper | Platform::Folia | Platform::Velocity => {
             let project = platform.name();
-            let b = software::paper_build(store, project, &version).await?;
+            let b = software::paper_build(store, project, &version, build).await?;
             Pin {
                 key: format!("{project}/{version}/{}", b.build),
                 java: Some(m.java.unwrap_or(b.java)),
@@ -128,11 +129,12 @@ async fn resolve_pin(app: &App, m: &Manifest) -> Result<Pin> {
             }
         }
         Platform::Fabric => {
-            let (key, sha) = software::fabric(store, &version).await?;
-            set_software(app, &key, &sha).await?;
+            let key = software::fabric_key(store, &version, build).await?;
             Pin { build: key.replace('/', " "), key, java: Some(m.java.unwrap_or(DEFAULT_JAVA)), flags: m.flags.clone(), paper: None, tag: None }
         }
         Platform::Pumpkin => {
+            // Pumpkin writes a build behind the version, as in 0.2.2+26.3-26.60.
+            let version = build.map_or(version.clone(), |b| format!("{version}+{b}"));
             let tag = software::pumpkin_tag(store, &version).await?;
             Pin { key: format!("pumpkin/{tag}"), java: None, flags: vec![], build: format!("pumpkin {tag}"), paper: None, tag: Some(tag) }
         }
@@ -182,14 +184,7 @@ async fn ensure_software(app: &App, m: &Manifest, pin: &Pin, arch: &str) -> Resu
             software::prepare_paper(&app.store, &app.config.data, b, &home).await?
         }
         Platform::Velocity => software::plain(&app.store, pin.paper.as_ref().context("no pinned build")?).await?,
-        Platform::Fabric => {
-            let version = m.version.as_deref().unwrap_or_default();
-            let (k, sha) = software::fabric(&app.store, version).await?;
-            if k != key {
-                bail!("Fabric's service now offers {k} instead of the pinned {key}");
-            }
-            sha
-        }
+        Platform::Fabric => software::fabric(&app.store, &key).await?,
         Platform::Pumpkin => software::pumpkin(&app.store, pin.tag.as_deref().context("no tag")?, arch).await?,
         Platform::Forge | Platform::Neoforge => return Ok(()),
     };

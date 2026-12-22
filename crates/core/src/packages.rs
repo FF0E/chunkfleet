@@ -39,6 +39,11 @@ pub struct Manifest {
     pub platform: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The exact build of that version: a number for Paper, Folia and Velocity, the versions of the loader
+    /// and the installer for Fabric, what follows the plus sign for Pumpkin. Without it the core takes the
+    /// newest stable one when a version of the package first becomes active.
+    #[serde(default, deserialize_with = "text_or_number", skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
     #[serde(default)]
@@ -78,6 +83,20 @@ pub struct Manifest {
     /// Extra ports such as `"VOICE/udp"`; the agent assigns them and fills `${PORT_VOICE}`.
     #[serde(default)]
     pub ports: Vec<String>,
+}
+
+/// `build = 277` reads as well as `build = "277"`.
+fn text_or_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Either {
+        Number(u64),
+        Text(String),
+    }
+    Ok(Option::<Either>::deserialize(d)?.map(|e| match e {
+        Either::Number(n) => n.to_string(),
+        Either::Text(s) => s,
+    }))
 }
 
 /// A setting of the module's own. What it is follows from what the package writes: options make a choice,
@@ -241,6 +260,11 @@ fn check(m: &Manifest) -> Result<()> {
             bail!("{FILE}: the path {p:?} would leave the instance folder");
         }
     }
+    for p in &m.managed {
+        if p.trim_end_matches('/').rsplit_once('/').is_some_and(|(folder, _)| folder.contains('*')) {
+            bail!("{FILE}: in the managed path {p:?} only the file name may have a *, as in \"plugins/*.jar\"");
+        }
+    }
     for f in &m.files {
         if !f.url.starts_with("https://") && !f.url.starts_with("http://") {
             bail!("{FILE}: the file {} needs an http or https address", f.path);
@@ -285,6 +309,16 @@ fn check(m: &Manifest) -> Result<()> {
     let platform = platform_of(platform).with_context(|| format!("{FILE}: unknown platform {platform:?}: paper, folia, fabric, forge, neoforge, pumpkin or velocity"))?;
     if m.version.as_deref().is_none_or(|v| v.trim().is_empty()) {
         bail!("{FILE}: version is missing: Minecraft's version for the Java servers, the program's own for Velocity and Pumpkin");
+    }
+    if let Some(build) = &m.build {
+        if matches!(platform, Platform::Forge | Platform::Neoforge) {
+            bail!("{FILE}: Forge and NeoForge come with the zip, so there is no build to name");
+        }
+        let most = if platform == Platform::Fabric { 2 } else { 1 };
+        let versions: Vec<&str> = build.split(' ').collect();
+        if versions.len() > most || versions.iter().any(|v| v.is_empty() || !v.chars().all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))) {
+            bail!("{FILE}: the build {build:?} must be a build's number or version, such as 277, or Fabric's loader and installer, such as \"0.20.1 2.0.1\"");
+        }
     }
     if m.persistent.is_none() {
         bail!("{FILE}: persistent is missing: true keeps one folder for good, false starts every instance from a fresh copy");
@@ -420,7 +454,9 @@ managed    = ["plugins/"]
     fn reads_the_designs_examples() {
         let m = parse(SMP).unwrap();
         assert_eq!((m.memory_mb(), m.heap_mb(), m.platform()), (8192, 6144, Some(Platform::Paper)));
+        assert_eq!((&m.build, parse(&format!("{SMP}build = 277\n")).unwrap().build.as_deref()), (&None, Some("277")));
         assert_eq!(["1536M", "2G", "4G"].map(|size| parse(&SMP.replace("8G", size)).unwrap().heap_mb()), [1024, 1408, 3072]);
+        assert!(parse(&format!("{SMP}build = \"0.20.1 2.0.1\"\n").replace("\"paper\"", "\"fabric\"")).is_ok());
         let v = parse("name = \"velocity\"\nplatform = \"velocity\"\nversion = \"4.4.1\"\nmemory = \"1G\"\nslots = 500\npersistent = true\nbridge = true\nport = 25565\ncpu_weight = 400\n").unwrap();
         assert_eq!(v.heap_mb(), 512);
         let bw = r#"
@@ -455,6 +491,9 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
             (SMP.replace("plugins/\"]", "../plugins/\"]"), "would leave"),
             (SMP.replace("bridge     = false", "bridge = true"), "only Velocity"),
             (SMP.replace("smp-paper", "SMP Paper"), "lowercase words"),
+            (SMP.replace("plugins/\"]", "*/x.jar\"]"), "only the file name"),
+            (format!("{SMP}build = \"../277\"\n"), "must be a build's number"),
+            (format!("{SMP}build = \"0.20.1 2.0.1\"\n"), "must be a build's number"),
             (format!("{SMP}cpus = 0\n"), "Core limit: use a number from 0.1"),
             (format!("{SMP}cpu_weight = 20000\n"), "Priority: use a number from 1 to 10000"),
             (format!("{SMP}[settings.MAP]\nlabel = \"Map\"\noptions = [\"desert\"]\ndefault = \"castle\"\n"), "choose one of desert"),
@@ -486,24 +525,6 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
         let network = BTreeSet::from(["PG_HOST".to_string()]);
         let ports = vec![ExtraPort { name: "VOICE".into(), udp: true }];
         assert_eq!(unbacked(&found, &declared, &network, &ports), vec!["MISSING".to_string()]);
-    }
-
-    /// The packages in this repository, so a mistake in one shows before it is uploaded.
-    #[test]
-    fn the_first_content_is_valid() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages");
-        let read = |name: &str| parse(&std::fs::read_to_string(dir.join(name).join(FILE)).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let network = ["PG_HOST", "PG_PORT", "LUCKPERMS_DB", "LUCKPERMS_DB_USER", "LUCKPERMS_DB_PASSWORD"].map(String::from).into();
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let name = entry.unwrap().file_name().into_string().unwrap();
-            let m = read(&name);
-            assert_eq!(m.name, name);
-            let declared = m.settings.keys().cloned().chain(m.base.iter().flat_map(|b| read(b).settings.into_keys())).collect();
-            for file in &m.render {
-                let used = names(&std::fs::read_to_string(dir.join(&name).join(file)).unwrap());
-                assert_eq!(unbacked(&used, &declared, &network, &m.extra_ports()), Vec::<String>::new(), "{name}/{file}");
-            }
-        }
     }
 
     #[test]

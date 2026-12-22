@@ -12,7 +12,7 @@ It is under construction. The SMP network, stage one of [the design](docs/DESIGN
 | Bridge | `bridge/` | The Java plugin in Velocity: routes players to game modes, the lobby, `/lobby`, the lobby menu, and reports to the core. |
 | Lobby plugin | `crates/lobby` | The Pumpkin lobby's own plugin: a void platform, a compass and a chest menu of the game modes. |
 | Panel pages | `web/` | The React pages the core serves: Instances, Modules, Nodes, Settings. They draw every module's settings and controls from its own description. |
-| First content | `packages/` | Velocity, the Pumpkin lobby, the SMP on Paper, Folia, Fabric and Pumpkin, and the LuckPerms layer for Paper and Folia. |
+| Modules | [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules) | A repository of their own: Velocity, the lobby, and the SMP on Paper, Folia, Fabric and Pumpkin. Each is a folder with the official files and few changes. |
 | Records | `docs/` | `DESIGN.md`: what is built and why. `DECISIONS.md`: every choice the design left open. `OPEN-POINTS.md`: the design's open points and what the tests showed. `TESTING.md`: the tests on a real machine. |
 
 ## Installing
@@ -26,7 +26,7 @@ You need a machine with a current Debian or Ubuntu, a domain on Cloudflare, and 
    ```
    It downloads the core, installs PostgreSQL with the three databases (or uses a hosted one with `--hosted-db`, see the script's top), starts the core, and prints the admin password once. `sudo -u chunkfleet /opt/chunkfleet/core/core reset-password` makes a new one.
 3. **A node.** Sign in, open Nodes, add a node, and paste the command it shows on the machine that should run servers. The core's own machine can be a node too; give that node the core address `http://127.0.0.1:8740` in its settings, so it does not depend on Cloudflare.
-4. **The content.** Download the packages from [the release](https://github.com/FF0E/chunkfleet/releases/tag/test). On Modules, upload `common-paper.zip` first, then the others, or give the panel their links. On each module's page choose the node, change its settings if you like, and switch it on. On Settings, choose `lobby` as the lobby module.
+4. **The modules.** [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules) lists a link for each one. On Modules, import `common-paper` from its link first, then the others. On each module's page choose the node, change its settings if you like, and switch it on. On Settings, choose `lobby` as the lobby module.
 5. **Players** connect to the node that runs Velocity, on port 25565. That is the only port that must be open to the internet.
 
 Between machines, Velocity must reach the game servers directly, and servers with LuckPerms must reach PostgreSQL; a WireGuard link is the easy way when the machines share no private network.
@@ -47,11 +47,11 @@ curl -fsSL https://machines.example.net/install-agent.sh | sudo bash
 
 Game servers keep running through both, and players stay online. When a server should restart to take something new in, such as a newer bridge in Velocity, the panel says so.
 
-New versions of the packages are uploaded like the first ones. Make a new version active on the module's page and restart it; your settings and the world stay.
+A new version of a module is imported like the first one, from the same link. Make it active on the module's page and restart it; your settings and the world stay. Update Chunkfleet before the modules, since they may use something an older core does not know.
 
 ## Test builds and releases
 
-Every push to `main` builds everything and replaces the release `test`, which the commands above use. A test build compiles faster and runs a little slower than a release, and its SMP packages give each server 1.5 GB of memory, so the whole network fits on a machine with 8 GB.
+Every push to `main` builds everything and replaces the release `test`, which the commands above use. A test build compiles faster and runs a little slower than a release.
 
 A version is published by hand: on the Actions page run `build` with a version such as `v1.0.0`. It stays, and the same commands then work with `releases/latest/download` in place of `releases/download/test`.
 
@@ -63,7 +63,7 @@ On Linux with Rust (and the targets `x86_64-unknown-linux-musl`, `aarch64-unknow
 scripts/build.sh
 ```
 
-It puts into `dist/` what a release holds: the core for x86 and ARM, each a single static file that carries the panel's pages, the agent for both processors and the bridge; `install-core.sh`, which uses the core that lies next to it; and `packages/`, one zip per package.
+It puts into `dist/` what a release holds: the core for x86 and ARM, each a single static file that carries the panel's pages, the agent for both processors and the bridge; `install-core.sh`, which uses the core that lies next to it; and `lobby.wasm`, the lobby's plugin, which the lobby module carries.
 
 For work on a part alone: `cargo test` for the Rust crates, `mvn package` in `bridge/`, and `npm run typecheck`, `npm run lint` and `npm run dev` in `web/` (the dev server passes `/api` to a core on 127.0.0.1:8740).
 

@@ -109,6 +109,10 @@ fn prepare(p: &Prepare) -> Result<()> {
         paths.sort();
         paths.dedup();
         for rel in paths {
+            if rel.contains('*') {
+                replace_matching(p, rel)?;
+                continue;
+            }
             let rel_clean = rel.trim_end_matches('/');
             let target = p.dir.join(rel_clean);
             remove(&target)?;
@@ -136,6 +140,49 @@ fn prepare(p: &Prepare) -> Result<()> {
         }
     }
     profile::apply(&p.profile, &p.dir)
+}
+
+/// Makes the files a pattern such as `plugins/*.jar` names the package's own: those the server has go, the
+/// package's come. A plugin that a new version updates, renames or drops never stays behind this way,
+/// while what plugins keep in folders of their own is left alone.
+fn replace_matching(p: &Prepare, pattern: &str) -> Result<()> {
+    let (folder, name) = pattern.rsplit_once('/').unwrap_or(("", pattern));
+    if folder.contains('*') {
+        bail!("only the file name of a managed path may have a *, not {pattern:?}");
+    }
+    let named = |dir: &Path| -> Vec<std::ffi::OsString> {
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        entries.filter(|e| e.file_type().is_ok_and(|t| !t.is_dir())).map(|e| e.file_name()).filter(|n| n.to_str().is_some_and(|n| matches(name, n))).collect()
+    };
+    let target = p.dir.join(folder);
+    for old in named(&target) {
+        remove(&target.join(old))?;
+    }
+    for source in &p.sources {
+        for new in named(&source.join(folder)) {
+            copy_file(&source.join(folder).join(&new), &target.join(&new))?;
+        }
+    }
+    for (path, file) in &p.files {
+        let (f, n) = path.rsplit_once('/').unwrap_or(("", path));
+        if f == folder && matches(name, n) {
+            copy_file(file, &p.dir.join(path))?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether a file name fits a pattern, in which every * stands for any text.
+fn matches(pattern: &str, name: &str) -> bool {
+    let Some((first, rest)) = pattern.split_once('*') else { return pattern == name };
+    let Some(mut left) = name.strip_prefix(first) else { return false };
+    let mut parts: Vec<&str> = rest.split('*').collect();
+    let last = parts.pop().unwrap_or("");
+    for part in parts {
+        let Some(i) = left.find(part) else { return false };
+        left = &left[i + part.len()..];
+    }
+    left.ends_with(last)
 }
 
 /// Copies a folder's contents into `to`, merging with what is there. Links are skipped: a
@@ -270,6 +317,18 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("plugins/LuckPerms.jar")).unwrap(), "lp2");
         assert_eq!(std::fs::read_to_string(dir.join("plugins/LuckPerms/config.yml")).unwrap(), "address: '10.0.0.6'");
         assert_eq!(std::fs::read_to_string(dir.join("plugins/Extra.jar")).unwrap(), "pinned");
+        // With a pattern only the jars are the package's own. An old one goes, also under another name,
+        // and what a plugin keeps in its folder stays.
+        std::fs::rename(layer.join("plugins/LuckPerms.jar"), layer.join("plugins/LuckPerms-5.6.jar")).unwrap();
+        std::fs::write(dir.join("plugins/LuckPerms/data.db"), "kept").unwrap();
+        std::fs::write(dir.join("plugins/stray.jar"), "x").unwrap();
+        job.managed = vec!["plugins/*.jar".into()];
+        prepare(&job).unwrap();
+        let mut jars: Vec<_> = std::fs::read_dir(dir.join("plugins")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        jars.sort();
+        assert_eq!(jars, ["Extra.jar", "LuckPerms", "LuckPerms-5.6.jar"]);
+        assert_eq!(std::fs::read_to_string(dir.join("plugins/LuckPerms/data.db")).unwrap(), "kept");
+        assert!(matches("*", "a.jar") && matches("a*b*.jar", "axxbyy.jar") && !matches("*.jar", "a.jar.bak") && !matches("ab*bc", "abc"));
         // A missing value names the setting.
         job.values.clear();
         let err = prepare(&job).unwrap_err().to_string();

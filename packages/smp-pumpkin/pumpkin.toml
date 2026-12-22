@@ -1,2 +1,0 @@
-# The agent writes the network settings. Player data and the world are kept.
-default_gamemode = "Survival"

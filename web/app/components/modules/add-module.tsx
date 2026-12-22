@@ -105,7 +105,7 @@ export function ImportModule() {
               <FieldLabel htmlFor="import-url">Address of the zip</FieldLabel>
               <Input id="import-url" type="url" value={url} aria-invalid={problem ? true : undefined} onChange={(e) => setUrl(e.target.value)} />
               <FieldError>{problem}</FieldError>
-              <FieldDescription>For zips beyond Cloudflare's upload limit of 100 MB.</FieldDescription>
+              <FieldDescription>The link to a zip, such as those in the README of chunkfleet-modules. It may be larger than Cloudflare's limit of 100 MB for uploads.</FieldDescription>
             </Field>
           </FieldGroup>
         </form>

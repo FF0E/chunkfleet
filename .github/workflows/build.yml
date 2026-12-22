@@ -59,8 +59,8 @@ jobs:
         run: |
           case "$TAG" in
             v[0-9]*) export BUILD="$TAG" ;;
-            # A test build compiles faster and runs a little slower, and its SMP servers fit on a small machine.
-            test) export BUILD="test-${GITHUB_SHA::7}" CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 SMALL=1 ;;
+            # A test build compiles faster and runs a little slower.
+            test) export BUILD="test-${GITHUB_SHA::7}" CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 ;;
             *) echo "A version looks like v1.0.0." >&2; exit 1 ;;
           esac
           export RELEASE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
@@ -69,11 +69,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(dist/*-core-* dist/install-core.sh dist/SHA256SUMS dist/packages/*.zip)
+          files=(dist/*-core-* dist/install-core.sh dist/SHA256SUMS dist/lobby.wasm)
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
           if [ "$TAG" = test ]; then
             gh release delete test --cleanup-tag --yes || true
-            gh release create test --target "$GITHUB_SHA" --prerelease --title "Test build ${GITHUB_SHA::7}" --notes "The newest build of main, for test machines. Its SMP packages give each server 1.5 GB of memory. To install or update the core: \`curl -fsSL $url/install-core.sh | sudo bash\`" "${files[@]}"
+            gh release create test --target "$GITHUB_SHA" --prerelease --title "Test build ${GITHUB_SHA::7}" --notes "The newest build of main, for test machines. To install or update the core: \`curl -fsSL $url/install-core.sh | sudo bash\`. The modules are in https://github.com/FF0E/chunkfleet-modules." "${files[@]}"
           else
             gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes "${files[@]}"
           fi

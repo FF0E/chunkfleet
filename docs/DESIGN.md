@@ -124,7 +124,7 @@ Agents fetch everything from the core and check the fingerprint. This gives one 
 
 Paper and Folia need one extra step. The file from PaperMC's service is only a launcher. On its first start in a folder it downloads Mojang's server and patches it, which takes time, needs the internet, and would happen again for every disposable instance. The core therefore prepares them once: it runs the launcher in its patch only mode into a folder and stores that folder. Instances start from the prepared folder, read only, with nothing to download and nothing to patch. Velocity and Pumpkin are plain programs and need no preparing. Fabric, Forge and NeoForge servers are persistent in practice, and a persistent server sets itself up once in its own folder on its first start, so they need no preparing either.
 
-When a package version is activated, the core resolves the platform version to one exact build and pins it. It takes only builds marked as stable. Today that matters: Paper 26.4.1 has only alpha builds, and the newest stable line is 26.3. PaperMC's service also states the minimum Java version and the recommended start flags for each version, so the core keeps no table of its own for those.
+When a package version is activated, the core resolves the platform version to one exact build and pins it. A package can name that build itself. Otherwise the core takes the newest one, and only among builds marked as stable. Today that matters: Paper 26.4.1 has only alpha builds, and the newest stable line is 26.3. PaperMC's service also states the minimum Java version and the recommended start flags for each version, so the core keeps no table of its own for those.
 
 ### The scheduler
 
@@ -204,7 +204,7 @@ Everything inside an instance folder is done as `mc`, never as root. A server pr
 5. Apply the platform profile: write the network settings and put the bridge in place.
 6. Start the server.
 
-A persistent server is copied only once, when it is created. At every later start the agent fills in the placeholders again and replaces the paths the package marks as managed, such as its plugins folder. It touches nothing else in the folder. Steps 4 to 6 also happen at every start. A changed database password, a new plugin version or a new bridge therefore reaches an SMP or Velocity at its next restart, and its world is never touched.
+A persistent server is copied only once, when it is created. At every later start the agent fills in the placeholders again and replaces the paths the package marks as managed, such as its plugins' jars. It touches nothing else in the folder. Steps 4 to 6 also happen at every start. A changed database password, a new plugin version or a new bridge therefore reaches an SMP or Velocity at its next restart, and its world is never touched.
 
 ```bash
 ID=3f9a1c2e-7b4d-4c1e-9a52-0d6e8f1b2a47
@@ -295,6 +295,7 @@ icon       = "red_bed"          # the item that stands for it in the menu
 order      = 10                 # its place in the menu
 platform   = "paper"            # paper, folia, fabric, forge, neoforge, pumpkin or velocity
 version    = "26.3"             # Minecraft's version for the Java servers, the program's own for Velocity and Pumpkin
+build      = 277                # the exact build of that version; without it, the newest stable one
 memory     = "4G"               # ceiling for one instance, and its cost in a node's budget; the owner can change it
 slots      = 16                 # players one instance can take; the owner can change it
 persistent = false              # must be stated. false: a fresh copy for every start. true: one folder that is kept.
@@ -314,9 +315,11 @@ url    = "https://example.com/WorldEdit.jar"
 sha256 = "the fingerprint of that file"
 ```
 
-Optional fields override what is otherwise derived or add to it: `java`, `heap`, `flags`, `start`, `cpu_weight` for the priority, `cpus` for the core limit, `start_timeout`, `menu` for whether the lobby menu shows it, `port` for a fixed port, which Velocity needs, `ports` for extra ports such as a voice chat port on UDP, and `managed` for the paths of a persistent server that are replaced at every start.
+Optional fields override what is otherwise derived or add to it: `java`, `heap`, `flags`, `start`, `cpu_weight` for the priority, `cpus` for the core limit, `start_timeout`, `menu` for whether the lobby menu shows it, `port` for a fixed port, which Velocity needs, `ports` for extra ports such as a voice chat port on UDP, and `managed` for the paths of a persistent server that are replaced at every start. The file name in such a path may have a `*`. `plugins/*.jar` makes the plugins' jars the package's own: at every start the old ones go and the package's come, so a plugin that was updated, renamed or dropped never stays behind, while everything the plugins save in their folders stays.
 
-The first content needs only persistent servers. Its description files look like these two, one for an SMP and one for Velocity:
+`build` is a number for Paper, Folia and Velocity, the versions of the loader and the installer for Fabric, such as `0.20.1 2.0.1`, and what follows the plus sign for Pumpkin, such as `26.3-26.60`. With it, the same package always runs the same program, and Git shows when that changed.
+
+The first content needs only persistent servers. Its packages lie in the repository [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules), one folder each. Two of the description files, without their settings:
 
 ```toml
 # gamemode.toml of the SMP on Paper
@@ -326,12 +329,12 @@ icon       = "grass_block"
 order      = 1
 platform   = "paper"
 version    = "26.3"
-memory     = "8G"
+build      = 277
+memory     = "1536M"
 slots      = 50
 persistent = true
-bridge     = false               # a vanilla SMP has nothing to report
 base       = ["common-paper"]    # LuckPerms and its configuration
-managed    = ["plugins/"]        # replaced at every start, the world is never touched
+render     = ["server.properties"]
 ```
 
 ```toml
@@ -339,15 +342,20 @@ managed    = ["plugins/"]        # replaced at every start, the world is never t
 name       = "velocity"
 platform   = "velocity"
 version    = "4.4.1"
+build      = 1
 memory     = "1G"
 slots      = 500
 persistent = true
 bridge     = true                # Velocity always carries the bridge
 port       = 25565               # the one public port
 cpu_weight = 400                 # stays responsive next to busy servers
+render     = ["velocity.toml", "plugins/luckperms/config.yml"]
+managed    = ["plugins/*.jar"]   # what the plugins save in their folders is never touched
 ```
 
-The first content consists of six such packages: Velocity, the lobby on Pumpkin, and the SMP on Paper, Folia, Fabric and Pumpkin. Shared layers come on top for what several of them have in common.
+The first content consists of six such packages: Velocity, the lobby on Pumpkin, and the SMP on Paper, Folia, Fabric and Pumpkin. A shared layer comes on top for what several of them have in common.
+
+These packages stay as close to the official files as they can. The branch `official` of their repository holds only what the makers publish and what each program writes by itself at its first start, and `main` is that branch with our changes on top. Git therefore shows every line that is ours, and a new official version is merged in like any other change. Plugins and mods lie there as jars. The server programs do not: `version` and `build` name the exact one, and the store shares it between packages. Pumpkin's program alone is larger than GitHub allows for a file, and a prepared Paper or Folia contains Mojang's code, which nobody else may pass on. Few changes are needed, because the platform profile already writes what every network needs.
 
 `persistent` has no default. A package that does not state it is refused, so a forgotten line can never turn an SMP into a disposable server and cost its world.
 

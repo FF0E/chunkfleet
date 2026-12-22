@@ -33,20 +33,26 @@ pub struct PaperBuild {
     pub flags: Vec<String>,
 }
 
-/// The newest stable build of a PaperMC project version. Only builds marked as stable are taken:
-/// Paper 26.4.1, for one, has only alpha builds.
-pub async fn paper_build(store: &Store, project: &str, version: &str) -> Result<PaperBuild> {
-    let builds = json(store, &format!("{FILL}/{project}/versions/{version}/builds")).await?;
-    let builds = builds.as_array().with_context(|| format!("{project} {version}: no list of builds"))?;
-    let stable = builds
-        .iter()
-        .filter(|b| b["channel"] == "STABLE")
-        .max_by_key(|b| b["id"].as_u64().unwrap_or(0))
-        .with_context(|| format!("{project} {version} has no stable build yet"))?;
-    let dl = &stable["downloads"]["server:default"];
-    let info = json(store, &format!("{FILL}/{project}/versions/{version}")).await?;
+/// One build of a PaperMC project version: the one a package names, or the newest stable one. Of its own
+/// accord the core takes only builds marked as stable: Paper 26.4.1, for one, has only alpha builds.
+pub async fn paper_build(store: &Store, project: &str, version: &str, build: Option<&str>) -> Result<PaperBuild> {
+    let of_version = format!("{FILL}/{project}/versions/{version}");
+    let found = match build {
+        Some(b) => json(store, &format!("{of_version}/builds/{b}")).await.with_context(|| format!("{project} {version} has no build {b}"))?,
+        None => json(store, &format!("{of_version}/builds"))
+            .await?
+            .as_array()
+            .with_context(|| format!("{project} {version}: no list of builds"))?
+            .iter()
+            .filter(|b| b["channel"] == "STABLE")
+            .max_by_key(|b| b["id"].as_u64().unwrap_or(0))
+            .cloned()
+            .with_context(|| format!("{project} {version} has no stable build yet"))?,
+    };
+    let dl = &found["downloads"]["server:default"];
+    let info = json(store, &of_version).await?;
     Ok(PaperBuild {
-        build: stable["id"].as_u64().unwrap_or(0),
+        build: found["id"].as_u64().unwrap_or(0),
         url: dl["url"].as_str().context("a build without a download address")?.to_string(),
         sha256: dl["checksums"]["sha256"].as_str().context("a build without a SHA-256")?.to_string(),
         java: info["version"]["java"]["version"]["minimum"].as_u64().map(|v| v as u32).unwrap_or(DEFAULT_JAVA),
@@ -74,26 +80,37 @@ pub async fn java(store: &Store, feature: u32, arch: &str) -> Result<String> {
     store.download(link, Some(sha), FileKind::TarGz, MAX_DOWNLOAD).await
 }
 
-/// Fabric's server launcher for a Minecraft version, with the newest stable loader and installer.
-pub async fn fabric(store: &Store, game: &str) -> Result<(String, String)> {
-    let loaders = json(store, &format!("https://meta.fabricmc.net/v2/versions/loader/{game}")).await?;
-    let loader = loaders
-        .as_array()
-        .and_then(|a| a.iter().find(|l| l["loader"]["stable"] == true))
-        .and_then(|l| l["loader"]["version"].as_str())
-        .with_context(|| format!("Fabric has no stable loader for {game}"))?
-        .to_string();
-    let installers = json(store, "https://meta.fabricmc.net/v2/versions/installer").await?;
-    let installer = installers
-        .as_array()
-        .and_then(|a| a.iter().find(|i| i["stable"] == true))
-        .and_then(|i| i["version"].as_str())
-        .context("Fabric has no stable installer")?
-        .to_string();
-    let url = format!("https://meta.fabricmc.net/v2/versions/loader/{game}/{loader}/{installer}/server/jar");
-    // Fabric publishes no fingerprint; the core pins the one it computes.
-    let sha = store.download(&url, None, FileKind::File, MAX_DOWNLOAD).await?;
-    Ok((format!("fabric/{game}/{loader}/{installer}"), sha))
+/// The exact versions of Fabric for a Minecraft version, as the software's key `fabric/GAME/LOADER/INSTALLER`:
+/// the loader and the installer the package names, or the newest stable ones.
+pub async fn fabric_key(store: &Store, game: &str, build: Option<&str>) -> Result<String> {
+    let mut named = build.unwrap_or_default().split_whitespace();
+    let loader = match named.next() {
+        Some(l) => l.to_string(),
+        None => json(store, &format!("https://meta.fabricmc.net/v2/versions/loader/{game}"))
+            .await?
+            .as_array()
+            .and_then(|a| a.iter().find(|l| l["loader"]["stable"] == true))
+            .and_then(|l| l["loader"]["version"].as_str())
+            .with_context(|| format!("Fabric has no stable loader for {game}"))?
+            .to_string(),
+    };
+    let installer = match named.next() {
+        Some(i) => i.to_string(),
+        None => json(store, "https://meta.fabricmc.net/v2/versions/installer")
+            .await?
+            .as_array()
+            .and_then(|a| a.iter().find(|i| i["stable"] == true))
+            .and_then(|i| i["version"].as_str())
+            .context("Fabric has no stable installer")?
+            .to_string(),
+    };
+    Ok(format!("fabric/{game}/{loader}/{installer}"))
+}
+
+/// Fabric's server launcher by its key. Fabric publishes no fingerprint; the core keeps the one it computes.
+pub async fn fabric(store: &Store, key: &str) -> Result<String> {
+    let versions = key.strip_prefix("fabric/").context("not one of Fabric's keys")?;
+    store.download(&format!("https://meta.fabricmc.net/v2/versions/loader/{versions}/server/jar"), None, FileKind::File, MAX_DOWNLOAD).await
 }
 
 /// Pumpkin's file name for a processor architecture.
