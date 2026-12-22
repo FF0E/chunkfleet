@@ -14,16 +14,17 @@ public final class Json {
 
     public static final Gson GSON = new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
 
-    private static final Map<Class<?>, String> TYPES = Map.of(
-        Messages.Hello.class, "hello",
-        Messages.State.class, "state",
-        Messages.Players.class, "players",
-        Messages.Problem.class, "problem",
-        Messages.Recovered.class, "recovered",
-        Messages.Result.class, "result",
-        Messages.Goodbye.class, "goodbye",
-        Messages.Registry.class, "registry",
-        Messages.Command.class, "command");
+    private static final Map<Class<?>, String> TYPES = Map.ofEntries(
+        Map.entry(Messages.Hello.class, "hello"),
+        Map.entry(Messages.State.class, "state"),
+        Map.entry(Messages.Online.class, "online"),
+        Map.entry(Messages.Problem.class, "problem"),
+        Map.entry(Messages.Recovered.class, "recovered"),
+        Map.entry(Messages.Result.class, "result"),
+        Map.entry(Messages.Goodbye.class, "goodbye"),
+        Map.entry(Messages.Registry.class, "registry"),
+        Map.entry(Messages.Command.class, "command"),
+        Map.entry(Messages.Act.class, "act"));
 
     /** One message as JSON text, with its type first. */
     public static String encode(Object message) {

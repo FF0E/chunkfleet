@@ -2,7 +2,7 @@ import { QueryClient, queryOptions } from "@tanstack/react-query";
 import { redirect } from "react-router";
 
 import { isUnauthorized, request } from "~/lib/api";
-import type { GameMode, Instances, NodeInfo, Notice, Session, Settings } from "~/lib/types";
+import type { InstanceDetail, Instances, Module, NodeInfo, Notice, OnlinePlayer, Session, Settings } from "~/lib/types";
 
 // Data a page already holds comes from the cache for 5 s, so going back and forth between pages asks
 // the core again only for data that may be old.
@@ -23,14 +23,26 @@ export const nodesQuery = queryOptions({
   queryFn: () => request<NodeInfo[]>("GET", "/api/nodes"),
 });
 
-export const gameModesQuery = queryOptions({
-  queryKey: ["game-modes"],
-  queryFn: () => request<GameMode[]>("GET", "/api/game-modes"),
+export const modulesQuery = queryOptions({
+  queryKey: ["modules"],
+  queryFn: () => request<Module[]>("GET", "/api/game-modes"),
 });
 
 export const instancesQuery = queryOptions({
   queryKey: ["instances"],
   queryFn: () => request<Instances>("GET", "/api/instances"),
+});
+
+export function instanceQuery(id: string) {
+  return queryOptions({
+    queryKey: ["instances", id],
+    queryFn: () => request<InstanceDetail>("GET", `/api/instances/${id}`),
+  });
+}
+
+export const playersQuery = queryOptions({
+  queryKey: ["players"],
+  queryFn: () => request<OnlinePlayer[]>("GET", "/api/players"),
 });
 
 export const settingsQuery = queryOptions({
@@ -51,7 +63,7 @@ export async function load(...queries: Promise<unknown>[]) {
 }
 
 // What a change on one page also changes on the others, so a write invalidates them together.
-export const everything = [["nodes"], ["game-modes"], ["instances"], ["settings"], ["notices"]] as const;
+export const everything = [["nodes"], ["modules"], ["instances"], ["players"], ["settings"], ["notices"]] as const;
 
 export function invalidateAll() {
   return Promise.all(everything.map((queryKey) => queryClient.invalidateQueries({ queryKey: [...queryKey] })));

@@ -75,6 +75,8 @@ struct Inst {
     cpu_sample: Option<(u64, Instant)>,
     cpu: Option<f32>,
     memory_mb: Option<u64>,
+    /// The share of the processor systemd was last told to give it. None after the agent restarted.
+    share: Option<systemd::Cpu>,
 }
 
 pub struct Agent {
@@ -153,6 +155,7 @@ impl Agent {
             let waiting_for_core = !self.reached && self.started.elapsed() < STARTUP_WAIT;
             if !waiting_for_core {
                 self.act();
+                self.share_cpu();
             }
             if self.contact && !self.fixed {
                 self.clean();
@@ -187,6 +190,11 @@ impl Agent {
             let inst = self.insts.entry(spec.id).or_default();
             inst.listed = true;
             inst.spec = Some(spec.clone());
+            // Started by an agent that did not keep this: it runs with the list that agent left behind.
+            if let Some(saved) = self.state.instances.get_mut(&spec.id).filter(|s| s.launched.is_none()) {
+                saved.launched = Some(identity(spec, &list.node));
+                saved.slots = Some(spec.slots);
+            }
         }
         self.deletes = list.delete.clone();
         for id in &self.deletes {
@@ -295,6 +303,21 @@ impl Agent {
             }
         }
         self.check_ready(now);
+    }
+
+    /// A changed core limit or priority reaches a running server at once, without a restart.
+    fn share_cpu(&mut self) {
+        for (id, inst) in self.insts.iter_mut().filter(|(_, i)| i.running && !i.stopping) {
+            let Some(want) = inst.spec.as_ref().map(share) else { continue };
+            if inst.share == Some(want) {
+                continue;
+            }
+            // Once is enough, also when it fails: the next start brings it.
+            inst.share = Some(want);
+            if let Err(e) = systemd::set_cpu(*id, want) {
+                eprintln!("cannot change the share of the processor of {id}: {e:#}");
+            }
+        }
     }
 
     fn usage_of(&mut self, id: Uuid, now: Instant) {
@@ -474,12 +497,18 @@ impl Agent {
         } else {
             St::Stopped
         };
+        let saved = self.state.instances.get(&id);
+        // An agent from before this was kept knows nothing to compare with.
+        let started_with = saved.filter(|_| i.running).and_then(|s| s.launched.as_ref());
+        let now = i.spec.as_ref().zip(self.list.as_ref()).map(|(spec, list)| identity(spec, &list.node));
         InstanceReport {
             id,
             state,
-            port: self.state.instances.get(&id).map(|s| s.port),
+            port: saved.map(|s| s.port),
             restart: i.restart,
             ready: i.ready,
+            stale: started_with.zip(now.as_ref()).is_some_and(|(then, now)| then != now),
+            slots: saved.filter(|_| i.running).and_then(|s| s.slots),
             since: i.since.filter(|_| i.running),
             last_exit: i.last_exit.clone(),
             error: i.error.clone(),
@@ -681,7 +710,8 @@ impl Agent {
             extra.insert(x.name.clone(), p);
         }
         let started = old.as_ref().is_some_and(|o| o.started);
-        self.state.instances.insert(id, Saved { persistent: spec.persistent, port, management: management.clone(), extra: extra.clone(), started });
+        let launched = Some(identity(spec, node));
+        self.state.instances.insert(id, Saved { persistent: spec.persistent, port, management: management.clone(), extra: extra.clone(), started, launched, slots: Some(spec.slots) });
 
         // Values: the list's, then what only the agent knows, which wins.
         let mut values = spec.values.clone();
@@ -757,7 +787,7 @@ impl Agent {
             dir: &dir,
             env_file: &env_file,
             memory_mb: spec.memory_mb,
-            cpu_weight: spec.cpu_weight,
+            cpu: share(spec),
             persistent: spec.persistent,
             command: &command,
         })?;
@@ -774,6 +804,7 @@ impl Agent {
         inst.main_start.clear();
         // A new unit counts its restarts from zero again.
         inst.noted_crash = None;
+        inst.share = Some(share(spec));
         inst.failed = false;
         inst.error = None;
         Ok(())
@@ -891,6 +922,20 @@ fn spec_files(spec: &InstanceSpec) -> Vec<String> {
     v
 }
 
+fn share(spec: &InstanceSpec) -> systemd::Cpu {
+    systemd::Cpu { weight: spec.cpu_weight, limit: spec.cpu_limit }
+}
+
+/// Everything a running server only takes in at its next start, as a fingerprint. It is kept across the
+/// agent's restarts and updates, so it is a SHA-256 of plain JSON.
+fn identity(spec: &InstanceSpec, node: &NodeSettings) -> String {
+    use sha2::Digest;
+    let later = InstanceSpec { restart: 0, cpu_weight: None, cpu_limit: None, start_timeout: 0, ..spec.clone() };
+    let core = spec.bridge.as_ref().map(|_| &node.core);
+    let json = serde_json::to_vec(&(later, &node.game_address, node.compression, core)).unwrap_or_default();
+    sha2::Sha256::digest(&json).iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
 /// A fingerprint of an instance's settings.
 fn fingerprint(spec: &InstanceSpec) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -909,5 +954,42 @@ fn log_tail(id: Uuid, lines: u32) -> Result<Value> {
         .output()
         .context("cannot run journalctl")?;
     let text = String::from_utf8_lossy(&out.stdout);
-    Ok(json!(text.lines().collect::<Vec<_>>()))
+    Ok(json!(text.lines().map(log_line).collect::<Vec<_>>()))
+}
+
+/// A line of the journal without the machine and the program, which are the same on every one. Servers
+/// write their own times; systemd's lines, such as how a server ended, keep the journal's.
+fn log_line(line: &str) -> String {
+    let mut parts = line.splitn(4, ' ');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(time), Some(_), Some(who), Some(text)) if who.starts_with("systemd[") => format!("{time} systemd: {text}"),
+        (Some(_), Some(_), Some(who), Some(text)) if who.ends_with("]:") => text.to_string(),
+        _ => line.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_lines_lose_what_repeats() {
+        assert_eq!(log_line("2026-12-22T01:09:12+00:00 vm java[1124]: [01:09:12 INFO]: Steve joined the game"), "[01:09:12 INFO]: Steve joined the game");
+        assert_eq!(log_line("2026-12-22T01:09:12+00:00 vm systemd[1]: mc-1.service: Main process exited, code=killed, status=9/KILL"), "2026-12-22T01:09:12+00:00 systemd: mc-1.service: Main process exited, code=killed, status=9/KILL");
+        assert_eq!(log_line("-- Boot 1 --"), "-- Boot 1 --");
+    }
+
+    #[test]
+    fn a_restart_is_due_for_what_a_running_server_cannot_take_in() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/messages/agent-answer.json")).unwrap();
+        let list = serde_json::from_str::<messages::agent::SyncAnswer>(&text).unwrap().list.unwrap();
+        let (spec, node) = (list.instances[0].clone(), list.node);
+        let same = |other: InstanceSpec| identity(&spec, &node) == identity(&other, &node);
+        // These reach it while it runs, or matter only to the agent.
+        assert!(same(InstanceSpec { cpu_limit: Some(50), cpu_weight: None, start_timeout: 900, restart: 9, ..spec.clone() }));
+        assert!(!same(InstanceSpec { memory_mb: 9000, ..spec.clone() }));
+        assert!(!same(InstanceSpec { slots: 1, ..spec.clone() }));
+        assert!(!same(InstanceSpec { values: BTreeMap::from([("ONLINE_MODE".into(), "false".into())]), ..spec.clone() }));
+        assert_ne!(identity(&spec, &node), identity(&spec, &NodeSettings { game_address: "10.9.9.9".into(), ..node.clone() }));
+    }
 }

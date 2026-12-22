@@ -11,7 +11,7 @@ It is under construction. The SMP network, stage one of [the design](docs/DESIGN
 | Messages | `crates/messages` | The message formats the core, the agent and the lobby plugin share. |
 | Bridge | `bridge/` | The Java plugin in Velocity: routes players to game modes, the lobby, `/lobby`, the lobby menu, and reports to the core. |
 | Lobby plugin | `crates/lobby` | The Pumpkin lobby's own plugin: a void platform, a compass and a chest menu of the game modes. |
-| Panel pages | `web/` | The React pages the core serves: Instances, Game modes, Nodes, Settings. |
+| Panel pages | `web/` | The React pages the core serves: Instances, Modules, Nodes, Settings. They draw every module's settings and controls from its own description. |
 | First content | `packages/` | Velocity, the Pumpkin lobby, the SMP on Paper, Folia, Fabric and Pumpkin, and the LuckPerms layer for Paper and Folia. |
 | Records | `docs/` | `DESIGN.md`: what is built and why. `DECISIONS.md`: every choice the design left open. `OPEN-POINTS.md`: the design's open points and what the tests showed. `TESTING.md`: the tests on a real machine. |
 
@@ -26,7 +26,7 @@ You need a machine with a current Debian or Ubuntu, a domain on Cloudflare, and 
    ```
    It downloads the core, installs PostgreSQL with the three databases (or uses a hosted one with `--hosted-db`, see the script's top), starts the core, and prints the admin password once. `sudo -u chunkfleet /opt/chunkfleet/core/core reset-password` makes a new one.
 3. **A node.** Sign in, open Nodes, add a node, and paste the command it shows on the machine that should run servers. The core's own machine can be a node too; give that node the core address `http://127.0.0.1:8740` in its settings, so it does not depend on Cloudflare.
-4. **The content.** Download the packages from [the release](https://github.com/FF0E/chunkfleet/releases/tag/test). On Game modes, upload `common-paper.zip` first, then the others, or give the panel their links. On each game mode choose the node and switch it on. On Settings, choose `lobby` as the lobby game mode.
+4. **The content.** Download the packages from [the release](https://github.com/FF0E/chunkfleet/releases/tag/test). On Modules, upload `common-paper.zip` first, then the others, or give the panel their links. On each module's page choose the node, change its settings if you like, and switch it on. On Settings, choose `lobby` as the lobby module.
 5. **Players** connect to the node that runs Velocity, on port 25565. That is the only port that must be open to the internet.
 
 Between machines, Velocity must reach the game servers directly, and servers with LuckPerms must reach PostgreSQL; a WireGuard link is the easy way when the machines share no private network.
@@ -45,7 +45,9 @@ On every other node, this updates the agent, with your own name for machines:
 curl -fsSL https://machines.example.net/install-agent.sh | sudo bash
 ```
 
-Game servers keep running through both, and players stay online.
+Game servers keep running through both, and players stay online. When a server should restart to take something new in, such as a newer bridge in Velocity, the panel says so.
+
+New versions of the packages are uploaded like the first ones. Make a new version active on the module's page and restart it; your settings and the world stay.
 
 ## Test builds and releases
 

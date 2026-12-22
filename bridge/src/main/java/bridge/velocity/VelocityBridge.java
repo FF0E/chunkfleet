@@ -24,6 +24,7 @@ import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.network.ListenerType;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
+import com.velocitypowered.api.proxy.ConnectionRequestBuilder;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
@@ -43,9 +44,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -56,7 +58,8 @@ import org.slf4j.Logger;
  * name of its own, and so is every live instance, under its UUID. A player sent to a game mode's name goes to the
  * fullest instance of that mode that is ready, accepts players and has room. Players join in a lobby, /lobby takes
  * them back, and so does a kick or the end of the server they are on. None of this waits for the core: the bridge
- * decides from its own copy of the registry, which it keeps on disk and loads before Velocity opens its port.
+ * decides from its own copy of the registry, which it keeps on disk and loads before Velocity opens its port. It
+ * tells the core who is online and where, and moves, messages and kicks players for the panel.
  *
  * <p>Lifted from the earlier project's ProxyPlugin (update, onPreConnect, pick, onKicked) and VelocityBase (failed,
  * recovered, the ten second check), without waiting for a mode to start, and with a readiness ping for servers
@@ -80,6 +83,8 @@ public final class VelocityBridge {
     private final Set<UUID> answering = ConcurrentHashMap.newKeySet();
     /** Players the bridge has sent and who have not arrived yet: they count already, and only they may enter an instance by its name. */
     private final Map<UUID, Sent> sent = new ConcurrentHashMap<>();
+    /** Someone joined, moved or left since the core last heard who is online. */
+    private final AtomicBoolean moved = new AtomicBoolean();
     /** Problems reported to the core and not yet cleared. */
     private final Map<UUID, Messages.Problem> problems = new ConcurrentHashMap<>();
 
@@ -109,6 +114,11 @@ public final class VelocityBridge {
             }
         });
         proxy.getScheduler().buildTask(this, this::everyFiveSeconds).repeat(5, TimeUnit.SECONDS).schedule();
+        proxy.getScheduler().buildTask(this, () -> {
+            if (moved.getAndSet(false)) {
+                reportOnline();
+            }
+        }).repeat(1, TimeUnit.SECONDS).schedule();
         if (settings == null) {
             log.warn("No BRIDGE_* settings in the environment: running from the saved registry alone, without the core");
             return;
@@ -147,6 +157,7 @@ public final class VelocityBridge {
     private void onConnect() {
         link.send(new Messages.Hello(Messages.PROTOCOL, settings.instance(), version(), settings.gameMode(), settings.slots()));
         reportState();
+        reportOnline();
         // Notices are worked out from the current state, so a core that restarted hears every open problem again.
         problems.values().forEach(link::send);
     }
@@ -157,6 +168,8 @@ public final class VelocityBridge {
         } else if (message instanceof Messages.Command command) {
             proxy.getCommandManager().executeAsync(proxy.getConsoleCommandSource(), command.line()).whenComplete((ok, error) ->
                 link.send(new Messages.Result(command.id(), error == null && Boolean.TRUE.equals(ok), error == null ? "" : String.valueOf(error.getMessage()))));
+        } else if (message instanceof Messages.Act act) {
+            act(act);
         }
     }
 
@@ -164,6 +177,86 @@ public final class VelocityBridge {
         if (link != null) {
             link.send(new Messages.State(bound ? Messages.ServerState.READY : Messages.ServerState.STARTING, true, proxy.getPlayerCount()));
         }
+    }
+
+    private void reportOnline() {
+        if (link != null) {
+            link.send(new Messages.Online(proxy.getAllPlayers().stream()
+                .map(p -> new Messages.OnlinePlayer(p.getUniqueId(), p.getUsername(), where(p).map(LiveInstance::id).orElse(null)))
+                .toList()));
+        }
+    }
+
+    // ------------------------------------------------------------------ what the panel does to players
+
+    /** Does it to every player named and answers with what went wrong, if anything did. */
+    private void act(Messages.Act act) {
+        Component text = Component.text(act.text() == null ? "" : act.text());
+        List<CompletableFuture<String>> all;
+        if (act.action() == Messages.Action.MESSAGE && act.players().isEmpty()) {
+            proxy.getAllPlayers().stream()
+                .filter(p -> act.to() == null || where(p).filter(i -> i.id().equals(act.to())).isPresent())
+                .forEach(p -> p.sendMessage(text));
+            all = List.of();
+        } else {
+            all = act.players().stream().map(id -> proxy.getPlayer(id).map(p -> act(act, p, text))
+                .orElseGet(() -> CompletableFuture.completedFuture("a player left in the meantime"))).toList();
+        }
+        CompletableFuture.allOf(all.toArray(CompletableFuture[]::new)).whenComplete((r, e) -> {
+            String wrong = all.stream().map(f -> f.exceptionally(x -> String.valueOf(rootMessage(x))).join())
+                .filter(s -> !s.isEmpty()).distinct().reduce((a, b) -> a + "; " + b).orElse("");
+            link.send(new Messages.Result(act.id(), wrong.isEmpty(), wrong));
+        });
+    }
+
+    /** Empty when it worked, else why it did not. */
+    private CompletableFuture<String> act(Messages.Act act, Player player, Component text) {
+        switch (act.action()) {
+            case MESSAGE -> player.sendMessage(text);
+            case KICK -> player.disconnect(act.text() == null || act.text().isBlank() ? Component.text("You were kicked from the network.") : text);
+            case LOBBY -> {
+                if (where(player).filter(i -> i.gameMode().equals(registry.lobby())).isPresent()) {
+                    return CompletableFuture.completedFuture(player.getUsername() + " is in the lobby already");
+                }
+                return lobby(player, null).map(to -> move(player, to))
+                    .orElseGet(() -> CompletableFuture.completedFuture("no lobby has room for " + player.getUsername()));
+            }
+            case MOVE -> {
+                return Optional.ofNullable(act.to()).flatMap(id -> proxy.getServer(id.toString())).map(to -> move(player, to))
+                    .orElseGet(() -> CompletableFuture.completedFuture("that server does not run"));
+            }
+        }
+        return CompletableFuture.completedFuture("");
+    }
+
+    /**
+     * Moves a player to one server because the owner says so, whether or not it takes new players right now. The
+     * server has the last word, and a refusal comes back with its reason instead of sending the player elsewhere.
+     */
+    private CompletableFuture<String> move(Player player, RegisteredServer to) {
+        String name = player.getUsername();
+        instance(to.getServerInfo().getName()).ifPresent(i -> sent.put(player.getUniqueId(), new Sent(i.id(), System.currentTimeMillis())));
+        return player.createConnectionRequest(to).connect().handle((result, error) -> {
+            if (error == null && result.isSuccessful()) {
+                return "";
+            }
+            sent.remove(player.getUniqueId());
+            if (error != null) {
+                return name + " could not connect: " + rootMessage(error);
+            }
+            return name + switch (result.getStatus()) {
+                case ConnectionRequestBuilder.Status.ALREADY_CONNECTED -> " is there already";
+                case ConnectionRequestBuilder.Status.CONNECTION_IN_PROGRESS -> " is on the way to another server";
+                default -> " was refused: " + result.getReasonComponent().map(PlainTextComponentSerializer.plainText()::serialize).orElse("the server gave no reason");
+            };
+        });
+    }
+
+    private static String rootMessage(Throwable e) {
+        while (e.getCause() != null) {
+            e = e.getCause();
+        }
+        return e.getMessage() == null ? e.toString() : e.getMessage();
     }
 
     // ------------------------------------------------------------------ the registry
@@ -253,6 +346,11 @@ public final class VelocityBridge {
         return registry.instances().stream().filter(i -> i.id().toString().equals(serverName)).findFirst();
     }
 
+    /** The instance a player is on. */
+    private Optional<LiveInstance> where(Player player) {
+        return player.getCurrentServer().flatMap(s -> instance(s.getServerInfo().getName()));
+    }
+
     /** Velocity's own count of an instance's players, with those sent there who have not arrived yet. */
     private Candidate candidate(LiveInstance i) {
         int players = proxy.getServer(i.id().toString()).map(s -> s.getPlayersConnected().size()).orElse(0);
@@ -327,6 +425,7 @@ public final class VelocityBridge {
     /** A player who reached a lobby gets the menu's list over their own connection. */
     @Subscribe
     public void onPostConnect(ServerPostConnectEvent event) {
+        moved.set(true);
         Player player = event.getPlayer();
         player.getCurrentServer().ifPresent(conn -> instance(conn.getServerInfo().getName())
             .filter(i -> i.gameMode().equals(registry.lobby()))
@@ -335,6 +434,7 @@ public final class VelocityBridge {
 
     @Subscribe
     public void onDisconnect(DisconnectEvent event) {
+        moved.set(true);
         sent.remove(event.getPlayer().getUniqueId());
     }
 
@@ -407,19 +507,12 @@ public final class VelocityBridge {
 
     // ------------------------------------------------------------------ checks and reports
 
-    /** Every five seconds: Velocity's player counts to the core, a status request to every instance, and the menus. */
+    /** Every five seconds: a sign of life to the core, a status request to every instance, and the menus. */
     private void everyFiveSeconds() {
         long now = System.currentTimeMillis();
         sent.values().removeIf(s -> now - s.at() >= SENT_FOR_MS);
         pingAll();
-        if (link != null && link.connected()) {
-            Map<String, Integer> counts = new HashMap<>();
-            for (LiveInstance i : registry.instances()) {
-                proxy.getServer(i.id().toString()).ifPresent(s -> counts.put(i.id().toString(), s.getPlayersConnected().size()));
-            }
-            link.send(new Messages.Players(counts));
-            reportState();
-        }
+        reportState();
         sendMenus();
     }
 
@@ -454,11 +547,7 @@ public final class VelocityBridge {
 
     private void unreachable(RegisteredServer server, UUID id) {
         server.ping().whenComplete((ping, error) -> {
-            String reason = "a player's connection failed, while a status request worked";
-            if (error != null) {
-                Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
-                reason = cause.getMessage() != null ? cause.getMessage() : cause.toString();
-            }
+            String reason = error == null ? "a player's connection failed, while a status request worked" : rootMessage(error);
             InetSocketAddress a = server.getServerInfo().getAddress();
             problem(new Messages.Problem(id, ProblemKind.UNREACHABLE, a.getHostString() + ":" + a.getPort() + ": " + reason));
         });

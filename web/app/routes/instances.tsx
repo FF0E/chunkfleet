@@ -7,11 +7,11 @@ import { InstanceTable } from "~/components/instances/instance-table";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
-import { gameModesQuery, instancesQuery, load, queryClient } from "~/lib/queries";
+import { instancesQuery, load, queryClient } from "~/lib/queries";
 import type { RunningInstance } from "~/lib/types";
 
 export function clientLoader() {
-  return load(queryClient.query(instancesQuery), queryClient.query(gameModesQuery));
+  return load(queryClient.query(instancesQuery));
 }
 
 function groups(rows: RunningInstance[], key: (i: RunningInstance) => string) {
@@ -25,11 +25,9 @@ function groups(rows: RunningInstance[], key: (i: RunningInstance) => string) {
 
 export default function Instances() {
   const instances = useSuspenseQuery({ ...instancesQuery, refetchInterval: 2_000 });
-  const modes = useSuspenseQuery(gameModesQuery).data;
   const now = instances.dataUpdatedAt;
   const { running, history } = instances.data;
-  const velocity = new Set(modes.filter((m) => m.platform === "velocity").map((m) => m.name));
-  const grouped = (key: (i: RunningInstance) => string) => <InstanceTable groups={groups(running, key)} now={now} velocityModes={velocity} />;
+  const grouped = (key: (i: RunningInstance) => string) => <InstanceTable groups={groups(running, key)} now={now} />;
   return (
     <>
       <title>Instances</title>
@@ -41,16 +39,16 @@ export default function Instances() {
               <CubeIcon />
             </EmptyMedia>
             <EmptyTitle>No servers run</EmptyTitle>
-            <EmptyDescription>Upload a game mode, choose its node and switch it on. Its server appears here within seconds.</EmptyDescription>
+            <EmptyDescription>Upload a module, choose its node and switch it on. Its server appears here within seconds.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button render={<Link to="/game-modes" />}>Go to the game modes</Button>
+            <Button render={<Link to="/modules" />}>Go to the modules</Button>
           </EmptyContent>
         </Empty>
       ) : (
         <Tabs defaultValue="mode">
           <TabsList>
-            <TabsTrigger value="mode">By game mode</TabsTrigger>
+            <TabsTrigger value="mode">By module</TabsTrigger>
             <TabsTrigger value="node">By node</TabsTrigger>
           </TabsList>
           <TabsContent value="mode" className="flex flex-col gap-6 pt-2">

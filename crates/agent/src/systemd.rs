@@ -35,6 +35,34 @@ pub fn id_from_unit(unit: &str) -> Option<Uuid> {
     unit.strip_prefix("mc-")?.strip_suffix(".service")?.parse().ok()
 }
 
+/// An instance's share of the processor: its weight while the processor is busy, against 100 for one
+/// without, and the most it may ever use, in percent of one core.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cpu {
+    pub weight: Option<u32>,
+    pub limit: Option<u32>,
+}
+
+impl Cpu {
+    /// As systemd's properties. An empty value takes a limit back.
+    fn properties(self) -> [String; 3] {
+        [
+            format!("CPUWeight={}", self.weight.unwrap_or(100).clamp(1, 10000)),
+            format!("CPUQuota={}", self.limit.map(|l| format!("{}%", l.max(1))).unwrap_or_default()),
+            // A server at its limit pauses until the period ends. Systemd's 100 ms is two ticks, which
+            // players feel; a fifth of that they do not.
+            "CPUQuotaPeriodSec=20ms".to_string(),
+        ]
+    }
+}
+
+/// Changes the share of a running instance, which takes effect at once.
+pub fn set_cpu(id: Uuid, cpu: Cpu) -> Result<()> {
+    let mut args = vec!["set-property".to_string(), "--runtime".into(), unit_name(id)];
+    args.extend(cpu.properties());
+    run("systemctl", &args)
+}
+
 /// What `start` needs.
 pub struct Start<'a> {
     pub id: Uuid,
@@ -43,7 +71,7 @@ pub struct Start<'a> {
     pub dir: &'a Path,
     pub env_file: &'a Path,
     pub memory_mb: u64,
-    pub cpu_weight: Option<u32>,
+    pub cpu: Cpu,
     pub persistent: bool,
     pub command: &'a [String],
 }
@@ -59,9 +87,7 @@ pub fn properties(s: &Start) -> Vec<String> {
         "SuccessExitStatus=143".to_string(),
         format!("EnvironmentFile={}", s.env_file.display()),
     ];
-    if let Some(w) = s.cpu_weight {
-        props.push(format!("CPUWeight={}", w.clamp(1, 10000)));
-    }
+    props.extend(s.cpu.properties());
     if s.persistent {
         props.extend(
             ["Restart=on-failure", "RestartSec=10", "StartLimitIntervalSec=600", "StartLimitBurst=5", "TimeoutStopSec=300"]
@@ -307,15 +333,17 @@ mod tests {
             dir: Path::new("/d"),
             env_file: Path::new("/e.env"),
             memory_mb: 4096,
-            cpu_weight: Some(50_000),
+            cpu: Cpu { weight: Some(50_000), limit: Some(150) },
             persistent: true,
             command: &[],
         };
         let p = properties(&s);
-        for want in ["MemoryMax=4096M", "MemorySwapMax=0", "CPUWeight=10000", "Restart=on-failure", "StartLimitBurst=5", "TimeoutStopSec=300", "EnvironmentFile=/e.env"] {
+        for want in ["MemoryMax=4096M", "MemorySwapMax=0", "CPUWeight=10000", "CPUQuota=150%", "Restart=on-failure", "StartLimitBurst=5", "TimeoutStopSec=300", "EnvironmentFile=/e.env"] {
             assert!(p.contains(&want.to_string()), "no {want} in {p:?}");
         }
-        let disposable = properties(&Start { persistent: false, cpu_weight: None, ..s });
-        assert!(!disposable.iter().any(|p| p.starts_with("Restart=") || p.starts_with("CPUWeight=")));
+        let disposable = properties(&Start { persistent: false, cpu: Cpu::default(), ..s });
+        assert!(!disposable.iter().any(|p| p.starts_with("Restart=")));
+        // Without settings of its own a server has the normal weight, and an empty quota is no limit.
+        assert!(disposable.contains(&"CPUWeight=100".to_string()) && disposable.contains(&"CPUQuota=".to_string()));
     }
 }

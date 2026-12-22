@@ -10,7 +10,7 @@
     ],
     "instances": [
       {"id": "3f9a1c2e-7b4d-4c1e-9a52-0d6e8f1b2a47", "game_mode": "velocity", "platform": "velocity", "persistent": true, "restart": 2,
-       "memory_mb": 1024, "heap_mb": 512, "cpu_weight": 400,
+       "memory_mb": 1024, "heap_mb": 512, "cpu_weight": 400, "cpu_limit": 150,
        "java": "1111111111111111111111111111111111111111111111111111111111111111",
        "software": "4444444444444444444444444444444444444444444444444444444444444444",
        "layers": [], "package": "2222222222222222222222222222222222222222222222222222222222222222",

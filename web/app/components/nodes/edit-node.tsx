@@ -12,11 +12,11 @@ import { toast } from "~/components/ui/toast";
 import { request, sentence } from "~/lib/api";
 import { addressProblem, focusFirst, ipProblem, numberProblem } from "~/lib/checks";
 import { invalidateAll } from "~/lib/queries";
-import type { GameMode, NodeInfo } from "~/lib/types";
+import type { Module, NodeInfo } from "~/lib/types";
 
 // EditNode sets a node's memory budget, game address, port range, core address, compression and the
-// game modes it accepts.
-export function EditNode({ node, modes }: { node: NodeInfo; modes: GameMode[] }) {
+// modules it accepts.
+export function EditNode({ node, modes }: { node: NodeInfo; modes: Module[] }) {
   const [open, setOpen] = useState(false);
   const initial = () => ({
     memory: String(node.memory_mb),
@@ -123,7 +123,7 @@ export function EditNode({ node, modes }: { node: NodeInfo; modes: GameMode[] })
             </Field>
             {runnable.length > 0 && (
               <FieldSet>
-                <FieldLegend variant="label">Game modes it accepts</FieldLegend>
+                <FieldLegend variant="label">Modules it accepts</FieldLegend>
                 {runnable.map((m) => (
                   <Field key={m.name} orientation="horizontal">
                     <Checkbox

@@ -5,7 +5,9 @@ export default [
   layout("routes/layout.tsx", [
     index("routes/home.tsx"),
     route("instances", "routes/instances.tsx"),
-    route("game-modes", "routes/game-modes.tsx"),
+    route("instances/:id", "routes/instance.tsx"),
+    route("modules", "routes/modules.tsx"),
+    route("modules/:name", "routes/module.tsx"),
     route("nodes", "routes/nodes.tsx"),
     route("settings", "routes/settings.tsx"),
     route("*", "routes/not-found.tsx"),

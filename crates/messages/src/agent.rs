@@ -76,6 +76,13 @@ pub struct InstanceReport {
     /// The server said it has finished starting: through the management protocol, or for
     /// Velocity, which has none, by listening on its port.
     pub ready: bool,
+    /// It runs with earlier settings or an earlier package than the list now holds. A restart brings
+    /// the new ones.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
+    /// The player limit it started with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slots: Option<u32>,
     /// When the current run began, in seconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<i64>,
@@ -207,8 +214,12 @@ pub struct InstanceSpec {
     pub memory_mb: u64,
     /// Java's heap: the memory minus a reserve, unless the package sets it.
     pub heap_mb: u64,
+    /// Its share when the processor is busy, against 100 for a server without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_weight: Option<u32>,
+    /// The most processor time it may use, in percent of one core: 200 is two cores. None is no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_limit: Option<u32>,
     /// Java's archive, by SHA-256. None for Pumpkin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub java: Option<String>,

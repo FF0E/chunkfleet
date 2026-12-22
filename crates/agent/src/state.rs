@@ -28,6 +28,11 @@ pub struct Saved {
     /// It has started at least once. A disposable UUID never starts again.
     #[serde(default)]
     pub started: bool,
+    /// What it last started with, as a fingerprint: see `agent::identity`.
+    #[serde(default)]
+    pub launched: Option<String>,
+    #[serde(default)]
+    pub slots: Option<u32>,
 }
 
 impl State {
@@ -79,7 +84,7 @@ mod tests {
     #[test]
     fn ports() {
         let mut s = State::default();
-        s.instances.insert(Uuid::nil(), Saved { persistent: true, port: 30000, management: Some((30001, "x".into())), extra: BTreeMap::new(), started: true });
+        s.instances.insert(Uuid::nil(), Saved { persistent: true, port: 30000, management: Some((30001, "x".into())), extra: BTreeMap::new(), started: true, launched: None, slots: None });
         let taken = s.ports();
         assert_eq!(free_port(&taken, 30000, 30999), Some(30002));
         assert_eq!(free_port(&taken, 30000, 30001), None);

@@ -100,6 +100,11 @@ pub fn command(spec: &InstanceSpec, paths: &Paths) -> Result<Vec<String>> {
 /// the command line, which systemd shows to every local user.
 pub fn environment(spec: &InstanceSpec, dir: &Path, node: &NodeSettings) -> Vec<(String, String)> {
     let mut env = vec![("HOME".to_string(), dir.display().to_string())];
+    if spec.platform.uses_java() {
+        // The C library keeps a pool of memory for every few threads, which Java's many threads fill and
+        // never give back. Two pools keep what a server uses besides its heap small.
+        env.push(("MALLOC_ARENA_MAX".to_string(), "2".to_string()));
+    }
     let secret = match spec.platform {
         Platform::Paper | Platform::Folia => Some("PAPER_VELOCITY_SECRET"),
         Platform::Fabric => Some("FABRIC_PROXY_SECRET"),
@@ -261,6 +266,7 @@ mod tests {
             memory_mb: 4096,
             heap_mb: 3072,
             cpu_weight: None,
+            cpu_limit: None,
             java: None,
             software: "b".repeat(64),
             layers: vec![],

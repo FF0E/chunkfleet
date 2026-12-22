@@ -7,11 +7,14 @@
 //! agent reports that it no longer runs, or its bridge says goodbye). One that merely goes quiet
 //! becomes unknown, keeps its last state, and Velocity keeps it. Until the list has settled after
 //! the core starts, bridges are told that it has not, and they remove nothing.
+//!
+//! Velocity also tells who is online and on which instance, and it is the one to ask for anything
+//! that is done to players: it moves, messages and kicks them the same way whatever their server runs.
 
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use messages::agent::State as AgentState;
-use messages::bridge::{FromBridge, LiveInstance, LiveState, ModeEntry, ProblemKind, Registry, ServerState, ToBridge};
+use messages::bridge::{self, Action, FromBridge, LiveInstance, LiveState, ModeEntry, OnlinePlayer, ProblemKind, Registry, ServerState, ToBridge};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{mpsc, oneshot};
@@ -49,8 +52,13 @@ pub struct Snapshot {
     pub instances: Vec<(LiveInstance, Option<Uuid>)>,
     pub problems: Vec<Problem>,
     pub bridges: Vec<Uuid>,
+    /// Connected bridges of another version, which their server loads anew when it restarts.
+    pub old_bridges: Vec<Uuid>,
+    pub online: Vec<OnlinePlayer>,
     pub settled: bool,
 }
+
+type Reply = oneshot::Sender<Result<String, String>>;
 
 enum Msg {
     Agent { node: Uuid, address: String, instances: Vec<Reported> },
@@ -59,7 +67,8 @@ enum Msg {
     Bridge { instance: Uuid, msg: FromBridge },
     Disconnect { instance: Uuid, session: u64 },
     Snapshot { reply: oneshot::Sender<Snapshot> },
-    Command { instance: Uuid, line: String, reply: oneshot::Sender<Result<String, String>> },
+    Command { instance: Uuid, line: String, reply: Reply },
+    Act { action: Action, players: Vec<Uuid>, to: Option<Uuid>, text: String, reply: Reply },
     ForgetNode { node: Uuid },
     Tick,
 }
@@ -107,10 +116,15 @@ impl Handle {
     pub async fn command(&self, instance: Uuid, line: String) -> Result<String, String> {
         let (reply, rx) = oneshot::channel();
         let _ = self.tx.send(Msg::Command { instance, line, reply });
-        match tokio::time::timeout(Duration::from_secs(15), rx).await {
-            Ok(Ok(r)) => r,
-            _ => Err("the bridge did not answer within 15 seconds".into()),
-        }
+        answer(rx, 15).await
+    }
+
+    /// Does something to players through Velocity: see [`ToBridge::Act`].
+    pub async fn act(&self, action: Action, players: Vec<Uuid>, to: Option<Uuid>, text: String) -> Result<String, String> {
+        let (reply, rx) = oneshot::channel();
+        let _ = self.tx.send(Msg::Act { action, players, to, text, reply });
+        // Velocity itself gives a server up to 30 seconds to take a player in.
+        answer(rx, 35).await
     }
 
     /// The owner removed a node: its servers are no longer part of the network.
@@ -153,6 +167,13 @@ impl Handle {
     }
 }
 
+async fn answer(rx: oneshot::Receiver<Result<String, String>>, seconds: u64) -> Result<String, String> {
+    match tokio::time::timeout(Duration::from_secs(seconds), rx).await {
+        Ok(Ok(r)) => r,
+        _ => Err(format!("Velocity did not answer within {seconds} seconds")),
+    }
+}
+
 struct Entry {
     game_mode: String,
     address: String,
@@ -170,6 +191,8 @@ struct Entry {
 struct Session {
     id: u64,
     tx: mpsc::UnboundedSender<ToBridge>,
+    /// The version of the link its bridge speaks, once it has said hello.
+    protocol: Option<u32>,
 }
 
 #[derive(Default)]
@@ -180,7 +203,10 @@ struct World {
     hidden: HashSet<String>,
     sessions: HashMap<Uuid, Session>,
     problems: BTreeMap<(Uuid, ProblemKind), Problem>,
-    commands: HashMap<u64, oneshot::Sender<Result<String, String>>>,
+    commands: HashMap<u64, Reply>,
+    /// Who is online, as Velocity last said, and the instance Velocity itself runs as.
+    online: Vec<OnlinePlayer>,
+    proxy: Option<Uuid>,
     next: u64,
     version: u64,
     sent: Option<Registry>,
@@ -203,7 +229,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Msg>) {
                 w.next += 1;
                 let id = w.next;
                 let _ = tx.send(ToBridge::Registry(w.registry(started.elapsed() >= SETTLE)));
-                w.sessions.insert(instance, Session { id, tx });
+                w.sessions.insert(instance, Session { id, tx, protocol: None });
                 let _ = reply.send(id);
                 tracing::info!("bridge of {instance} connected");
             }
@@ -217,20 +243,8 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Msg>) {
             Msg::Snapshot { reply } => {
                 let _ = reply.send(w.snapshot(started.elapsed() >= SETTLE));
             }
-            Msg::Command { instance, line, reply } => match w.sessions.get(&instance) {
-                Some(s) => {
-                    w.next += 1;
-                    let id = w.next;
-                    if s.tx.send(ToBridge::Command { id, line }).is_ok() {
-                        w.commands.insert(id, reply);
-                    } else {
-                        let _ = reply.send(Err("the bridge is not connected".into()));
-                    }
-                }
-                None => {
-                    let _ = reply.send(Err("the bridge is not connected to the core".into()));
-                }
-            },
+            Msg::Command { instance, line, reply } => w.ask(Some(instance), reply, |id| ToBridge::Command { id, line }),
+            Msg::Act { action, players, to, text, reply } => w.ask(w.proxy, reply, |id| ToBridge::Act { id, action, players, to, text }),
             Msg::ForgetNode { node } => {
                 w.entries.retain(|_, e| e.node != Some(node));
             }
@@ -241,6 +255,7 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Msg>) {
                     }
                 }
                 w.witnessed_ends();
+                w.commands.retain(|_, reply| !reply.is_closed());
             }
         }
         let settled = started.elapsed() >= SETTLE;
@@ -258,12 +273,41 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Msg>) {
     }
 }
 
-/// Two registries say the same, apart from their versions.
+/// Two registries say the same, apart from their versions and from how many players are where, which
+/// Velocity knows before the core does.
 fn same(a: &Registry, b: &Registry) -> bool {
-    a.settled == b.settled && a.lobby == b.lobby && a.modes == b.modes && a.instances == b.instances
+    let plain = |r: &Registry| {
+        let mut r = r.clone();
+        r.version = 0;
+        r.modes.iter_mut().for_each(|m| m.players = 0);
+        r.instances.iter_mut().for_each(|i| i.players = 0);
+        r
+    };
+    plain(a) == plain(b)
 }
 
 impl World {
+    /// Sends a bridge something it answers with a result.
+    fn ask(&mut self, instance: Option<Uuid>, reply: Reply, msg: impl FnOnce(u64) -> ToBridge) {
+        let Some(session) = instance.and_then(|i| self.sessions.get(&i)) else {
+            let _ = reply.send(Err("Velocity's bridge is not connected to the core".into()));
+            return;
+        };
+        self.next += 1;
+        if session.tx.send(msg(self.next)).is_ok() {
+            self.commands.insert(self.next, reply);
+        }
+    }
+
+    /// Something has seen the instance end.
+    fn ended(&mut self, id: Uuid) {
+        self.entries.remove(&id);
+        if self.proxy == Some(id) {
+            self.proxy = None;
+            self.online.clear();
+        }
+    }
+
     fn agent(&mut self, node: Uuid, address: &str, instances: Vec<Reported>, now: Instant) {
         let mut listed = HashSet::new();
         for r in instances {
@@ -271,7 +315,7 @@ impl World {
             let alive = matches!(r.state, AgentState::Starting | AgentState::Running | AgentState::Stopping);
             let Some(port) = r.port.filter(|_| alive) else {
                 // The agent saw it end, or it never ran: an observed end.
-                self.entries.remove(&r.id);
+                self.ended(r.id);
                 continue;
             };
             let state = match r.state {
@@ -303,12 +347,18 @@ impl World {
             };
         }
         // The agent knows its node: what it no longer lists does not run there.
-        self.entries.retain(|id, e| e.node != Some(node) || listed.contains(id));
+        let gone: Vec<Uuid> = self.entries.iter().filter(|(id, e)| e.node == Some(node) && !listed.contains(id)).map(|(id, _)| *id).collect();
+        gone.into_iter().for_each(|id| self.ended(id));
     }
 
     fn bridge(&mut self, instance: Uuid, msg: FromBridge, now: Instant) {
         match msg {
-            FromBridge::Hello { game_mode, .. } => tracing::info!("bridge of {instance} ({game_mode}) said hello"),
+            FromBridge::Hello { game_mode, protocol, .. } => {
+                tracing::info!("bridge of {instance} ({game_mode}) said hello, link version {protocol}");
+                if let Some(s) = self.sessions.get_mut(&instance) {
+                    s.protocol = Some(protocol);
+                }
+            }
             FromBridge::State { state, accepting, players } => {
                 if let Some(e) = self.entries.get_mut(&instance) {
                     let s = match state {
@@ -323,14 +373,9 @@ impl World {
                     e.heard = now;
                 }
             }
-            FromBridge::Players { servers } => {
-                for (name, count) in servers {
-                    if let Ok(id) = name.parse::<Uuid>()
-                        && let Some(e) = self.entries.get_mut(&id)
-                    {
-                        e.players = count;
-                    }
-                }
+            FromBridge::Online { players } => {
+                self.proxy = Some(instance);
+                self.online = players;
             }
             FromBridge::Problem { server, kind, detail } => {
                 let since = self.problems.get(&(server, kind)).map(|p| p.since).unwrap_or_else(SystemTime::now);
@@ -348,9 +393,19 @@ impl World {
             FromBridge::Goodbye => {
                 // The server shuts down: an observed end for a game server. Velocity is not in
                 // the list of servers, so nothing changes for it.
-                self.entries.remove(&instance);
+                self.ended(instance);
                 self.sessions.remove(&instance);
             }
+            FromBridge::Unknown => {}
+        }
+    }
+
+    /// Players on an instance: Velocity's word, or the instance's own count for a server Velocity does
+    /// not send players to, as Velocity itself.
+    fn players(&self, id: &Uuid, e: &Entry) -> u32 {
+        match self.online.iter().filter(|p| p.instance.as_ref() == Some(id)).count() {
+            0 => e.players,
+            n => n as u32,
         }
     }
 
@@ -366,7 +421,7 @@ impl World {
             .collect();
         for id in gone {
             tracing::info!("{id} is gone: its node is silent and Velocity cannot reach it");
-            self.entries.remove(&id);
+            self.ended(id);
         }
     }
 
@@ -375,11 +430,11 @@ impl World {
             .entries
             .iter()
             .filter(|(_, e)| !self.hidden.contains(&e.game_mode))
-            .map(|(id, e)| live(*id, e, self.closing(&e.game_mode)))
+            .map(|(id, e)| self.live(*id, e))
             .collect();
         let mut modes: Vec<ModeEntry> = self.modes.iter().filter(|m| !self.hidden.contains(&m.name)).cloned().collect();
         for m in &mut modes {
-            m.players = self.entries.values().filter(|e| e.game_mode == m.name).map(|e| e.players).sum();
+            m.players = self.entries.iter().filter(|(_, e)| e.game_mode == m.name).map(|(id, e)| self.players(id, e)).sum();
         }
         Registry { version: 0, settled, lobby: self.lobby.clone(), modes, instances }
     }
@@ -390,25 +445,27 @@ impl World {
 
     fn snapshot(&self, settled: bool) -> Snapshot {
         Snapshot {
-            instances: self.entries.iter().map(|(id, e)| (live(*id, e, self.closing(&e.game_mode)), e.node)).collect(),
+            instances: self.entries.iter().map(|(id, e)| (self.live(*id, e), e.node)).collect(),
             problems: self.problems.values().cloned().collect(),
             bridges: self.sessions.keys().copied().collect(),
+            old_bridges: self.sessions.iter().filter(|(_, s)| s.protocol.is_some_and(|p| p != bridge::PROTOCOL)).map(|(id, _)| *id).collect(),
+            online: self.online.clone(),
             settled,
         }
     }
-}
 
-fn live(id: Uuid, e: &Entry, closing: bool) -> LiveInstance {
-    LiveInstance {
-        id,
-        game_mode: e.game_mode.clone(),
-        address: e.address.clone(),
-        slots: e.slots,
-        bridge: e.bridge,
-        state: e.state,
-        accepting: e.accepting,
-        closing,
-        players: e.players,
+    fn live(&self, id: Uuid, e: &Entry) -> LiveInstance {
+        LiveInstance {
+            id,
+            game_mode: e.game_mode.clone(),
+            address: e.address.clone(),
+            slots: e.slots,
+            bridge: e.bridge,
+            state: e.state,
+            accepting: e.accepting,
+            closing: self.closing(&e.game_mode),
+            players: self.players(&id, e),
+        }
     }
 }
 
@@ -472,9 +529,36 @@ mod tests {
         w.agent(node, "127.0.0.1", vec![reported(1, AgentState::Running, true), v], Instant::now());
         w.hidden.insert("velocity".into());
         w.modes = vec![ModeEntry { name: "smp".into(), label: Some("SMP".into()), icon: None, order: 1, closing: false, players: 0 }];
-        w.bridge(Uuid::from_u128(5), FromBridge::Players { servers: [(Uuid::from_u128(1).to_string(), 3)].into() }, Instant::now());
+        let before = w.registry(true);
+        let steve = |instance: Option<u128>| OnlinePlayer { id: Uuid::from_u128(77), name: "Steve".into(), instance: instance.map(Uuid::from_u128) };
+        w.bridge(Uuid::from_u128(5), FromBridge::Online { players: vec![steve(Some(1))] }, Instant::now());
         let r = w.registry(true);
         assert_eq!(r.instances.len(), 1);
-        assert_eq!((r.instances[0].players, r.modes[0].players), (3, 3));
+        assert_eq!((r.instances[0].players, r.modes[0].players), (1, 1));
+        assert!(same(&before, &r), "a player who joins is no reason to send Velocity the list again");
+        // Once Velocity is seen to end, nobody is online.
+        w.agent(node, "127.0.0.1", vec![reported(1, AgentState::Running, true)], Instant::now());
+        assert!(w.snapshot(true).online.is_empty() && w.proxy.is_none());
+    }
+
+    #[test]
+    fn actions_on_players_go_to_velocitys_bridge() {
+        let mut w = World::default();
+        let ask = |w: &mut World| {
+            let (reply, rx) = oneshot::channel();
+            w.ask(w.proxy, reply, |id| ToBridge::Act { id, action: Action::Kick, players: vec![], to: None, text: "bye".into() });
+            rx
+        };
+        assert!(ask(&mut w).try_recv().unwrap().unwrap_err().contains("not connected"));
+        let velocity = Uuid::from_u128(5);
+        let (tx, mut out) = mpsc::unbounded_channel();
+        w.sessions.insert(velocity, Session { id: 1, tx, protocol: None });
+        w.bridge(velocity, FromBridge::Hello { protocol: 1, instance: velocity, version: "0".into(), game_mode: "velocity".into(), slots: 1 }, Instant::now());
+        assert_eq!(w.snapshot(true).old_bridges, vec![velocity]);
+        w.bridge(velocity, FromBridge::Online { players: vec![] }, Instant::now());
+        let mut rx = ask(&mut w);
+        let Some(ToBridge::Act { id, .. }) = out.blocking_recv() else { panic!("no action reached the bridge") };
+        w.bridge(velocity, FromBridge::Result { id, ok: false, detail: "Steve left".into() }, Instant::now());
+        assert_eq!(rx.try_recv().unwrap(), Err("Steve left".into()));
     }
 }

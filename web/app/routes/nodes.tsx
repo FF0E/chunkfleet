@@ -5,15 +5,15 @@ import { AddNode } from "~/components/nodes/add-node";
 import { NodeCard } from "~/components/nodes/node-card";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
-import { gameModesQuery, load, nodesQuery, queryClient } from "~/lib/queries";
+import { modulesQuery, load, nodesQuery, queryClient } from "~/lib/queries";
 
 export function clientLoader() {
-  return load(queryClient.query(nodesQuery), queryClient.query(gameModesQuery));
+  return load(queryClient.query(nodesQuery), queryClient.query(modulesQuery));
 }
 
 export default function Nodes() {
   const nodes = useSuspenseQuery({ ...nodesQuery, refetchInterval: 5_000 }).data;
-  const modes = useSuspenseQuery(gameModesQuery).data;
+  const modes = useSuspenseQuery(modulesQuery).data;
   return (
     <>
       <title>Nodes</title>

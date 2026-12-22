@@ -6,22 +6,22 @@ import { toast } from "~/components/ui/toast";
 import { request, sentence } from "~/lib/api";
 import { clock, short } from "~/lib/format";
 import { invalidateAll } from "~/lib/queries";
-import type { GameMode } from "~/lib/types";
+import type { Module } from "~/lib/types";
 
-// ModeVersions lists the uploads of a game mode by fingerprint. Switching back to an older one is one
+// ModuleVersions lists the uploads of a module by fingerprint. Switching back to an older one is one
 // click; a persistent server takes it at its next restart.
-export function ModeVersions({ mode }: { mode: GameMode }) {
+export function ModuleVersions({ module }: { module: Module }) {
   const activate = useMutation({
-    mutationFn: (version: string) => request("POST", `/api/game-modes/${mode.name}/activate`, { version }),
+    mutationFn: (version: string) => request("POST", `/api/game-modes/${module.name}/activate`, { version }),
     onSuccess: () => {
       void invalidateAll();
-      toast.add({ type: "success", title: `Switched ${mode.name} to another version`, description: "A running server takes it at its next restart." });
+      toast.add({ type: "success", title: `Switched ${module.name} to another version`, description: "A running server takes it at its next restart." });
     },
     onError: (error) => toast.add({ type: "error", title: "Could not switch", description: sentence(error) }),
   });
   return (
     <ul className="flex flex-col gap-1 text-sm">
-      {mode.versions.map((v) => (
+      {module.versions.map((v) => (
         <li key={v.sha256} className="flex flex-wrap items-center gap-2">
           <code translate="no">{short(v.sha256)}</code>
           <span className="text-muted-foreground">{clock(v.uploaded_at)}</span>

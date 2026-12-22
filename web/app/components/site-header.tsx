@@ -20,7 +20,7 @@ import { cn } from "~/lib/utils";
 
 const pages = [
   { to: "/instances", label: "Instances" },
-  { to: "/game-modes", label: "Game modes" },
+  { to: "/modules", label: "Modules" },
   { to: "/nodes", label: "Nodes" },
   { to: "/settings", label: "Settings" },
 ];

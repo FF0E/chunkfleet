@@ -10,7 +10,7 @@ import { toast } from "~/components/ui/toast";
 import { request, sentence } from "~/lib/api";
 import { mb, percent } from "~/lib/format";
 import { invalidateAll } from "~/lib/queries";
-import type { GameMode, NodeInfo } from "~/lib/types";
+import type { Module, NodeInfo } from "~/lib/types";
 
 function Status({ node }: { node: NodeInfo }) {
   if (!node.enrolled) return <Badge variant="outline">Not installed</Badge>;
@@ -28,7 +28,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 // NodeCard shows one node: whether its agent calls, the machine, its use, and its settings.
-export function NodeCard({ node, modes }: { node: NodeInfo; modes: GameMode[] }) {
+export function NodeCard({ node, modes }: { node: NodeInfo; modes: Module[] }) {
   const remove = useMutation({
     mutationFn: () => request("DELETE", `/api/nodes/${node.id}`),
     onSuccess: () => {
@@ -67,7 +67,7 @@ export function NodeCard({ node, modes }: { node: NodeInfo; modes: GameMode[] })
           </Row>
           <Row label="Core address">{node.core_used ?? (node.core_url || "the machines address")}</Row>
           <Row label="Compression">{node.compression ? "On" : "Off"}</Row>
-          <Row label="Accepts">{node.accepts.length ? node.accepts.join(", ") : "No game mode yet"}</Row>
+          <Row label="Accepts">{node.accepts.length ? node.accepts.join(", ") : "No module yet"}</Row>
         </dl>
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">

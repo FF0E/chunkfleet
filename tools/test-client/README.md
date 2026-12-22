@@ -27,7 +27,7 @@ pkill -f KnotClient                                                      # stop 
 
 ## Joining a test network
 
-The client logs in offline. On Game modes, set the setting `ONLINE_MODE` of `velocity` to `false` and restart it. Set it back after the test, since offline mode lets anyone join as anyone.
+The client logs in offline. On the page of `velocity`, switch Online mode off and restart it. Switch it back on after the test, since offline mode lets anyone join as anyone.
 
 Paper lets the client join but turns its chat off, because the client has no signed profile key, unless the server's `enforce-secure-profile` is false; Velocity's commands, such as `/lobby`, still work. With unsigned chat, Velocity drops a muted player's message instead of disconnecting the player. Online login, skins and signed chat need a real account.
 

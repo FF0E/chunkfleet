@@ -3,6 +3,7 @@
 //! refused so a misspelt one does not go unnoticed, and `persistent` has no default, so a
 //! forgotten line can never turn an SMP into a disposable server and cost its world.
 
+use crate::fields::{Field, Kind};
 use anyhow::{Context, Result, anyhow, bail};
 use messages::agent::{ExtraPort, Platform};
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,9 @@ pub struct Manifest {
     pub icon: Option<String>,
     #[serde(default)]
     pub order: i32,
+    /// Whether the lobby menu shows it; without this, it does when there is a label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,6 +67,12 @@ pub struct Manifest {
     pub start: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_weight: Option<u32>,
+    /// The most cores one server may use at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<f64>,
+    /// Seconds a start may take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_timeout: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
     /// Extra ports such as `"VOICE/udp"`; the agent assigns them and fills `${PORT_VOICE}`.
@@ -70,17 +80,28 @@ pub struct Manifest {
     pub ports: Vec<String>,
 }
 
+/// A setting of the module's own. What it is follows from what the package writes: options make a choice,
+/// a default of true or false a switch, a number or bounds a number, and anything else is text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Setting {
     pub label: String,
-    /// A string, a whole number, or true or false, as in the config files; it reaches them as text.
+    /// It reaches the files as text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<toml::Value>,
     #[serde(default)]
     pub secret: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub help: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// How finely a number may be set, such as 0.5; whole numbers without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
 }
 
 impl Setting {
@@ -89,6 +110,30 @@ impl Setting {
             toml::Value::String(s) => s.clone(),
             other => other.to_string(),
         })
+    }
+
+    pub fn field(&self, name: &str) -> Field {
+        let decimal = matches!(self.default, Some(toml::Value::Float(_)));
+        let kind = if self.secret {
+            Kind::Secret
+        } else if !self.options.is_empty() {
+            Kind::Choice
+        } else if matches!(self.default, Some(toml::Value::Boolean(_))) {
+            Kind::Switch
+        } else if decimal || matches!(self.default, Some(toml::Value::Integer(_))) || self.min.is_some() || self.max.is_some() || self.step.is_some() {
+            Kind::Number
+        } else {
+            Kind::Text
+        };
+        Field {
+            help: self.help.clone(),
+            default: self.default_text(),
+            min: self.min,
+            max: self.max,
+            step: self.step.or(decimal.then_some(0.1)),
+            options: self.options.clone(),
+            ..Field::new(name, &self.label, kind)
+        }
     }
 }
 
@@ -114,14 +159,15 @@ impl Manifest {
         self.memory.as_deref().and_then(size_mb).unwrap_or(0)
     }
 
-    /// Java's heap: the memory minus a reserve of a quarter, at least 512 MB, unless the package
-    /// sets it. A 4 GB instance gets 3 GB, a 1 GB Velocity 512 MB.
+    /// Java's heap: the memory minus a reserve of a quarter, unless the package sets it. The reserve is
+    /// at least 512 MB, and 640 MB from 2 GB on: Paper with a heap of 1.5 GB used 400 MB beside it with
+    /// two players online. A 4 GB instance gets 3 GB, a 1 GB Velocity 512 MB.
     pub fn heap_mb(&self) -> u64 {
         if let Some(h) = self.heap.as_deref().and_then(size_mb) {
             return h;
         }
         let m = self.memory_mb();
-        m.saturating_sub((m / 4).max(512)).max(128)
+        m.saturating_sub((m / 4).max(if m < 2048 { 512 } else { 640 })).max(128)
     }
 
     pub fn extra_ports(&self) -> Vec<ExtraPort> {
@@ -156,7 +202,7 @@ pub fn size_mb(s: &str) -> Option<u64> {
         'M' | 'm' => (&s[..s.len() - 1], 1),
         _ => (s, 1),
     };
-    num.trim().parse::<u64>().ok().map(|n| n * mult)
+    num.trim().parse::<u64>().ok()?.checked_mul(mult)
 }
 
 /// Names are lowercase words joined by hyphens.
@@ -208,9 +254,18 @@ fn check(m: &Manifest) -> Result<()> {
             bail!("{FILE}: the setting {name} must be capital letters, digits and underscores, as its placeholder ${{{name}}} is");
         }
         if let Some(d) = &s.default
-            && !matches!(d, toml::Value::String(_) | toml::Value::Integer(_) | toml::Value::Boolean(_))
+            && !matches!(d, toml::Value::String(_) | toml::Value::Integer(_) | toml::Value::Float(_) | toml::Value::Boolean(_))
         {
-            bail!("{FILE}: the default of {name} must be a string, a whole number, true or false");
+            bail!("{FILE}: the default of {name} must be a string, a number, true or false");
+        }
+        if let (Some(min), Some(max)) = (s.min, s.max)
+            && min > max
+        {
+            bail!("{FILE}: the setting {name} has a min above its max");
+        }
+        let field = s.field(name);
+        if let Some(Err(e)) = field.default.as_deref().map(|d| field.check(d)) {
+            bail!("{FILE}: the default of {name} does not fit its own rules. {e}");
         }
     }
     for b in &m.base {
@@ -246,6 +301,12 @@ fn check(m: &Manifest) -> Result<()> {
     }
     if m.slots == 0 {
         bail!("{FILE}: slots is missing: how many players one instance can take");
+    }
+    // The package's own values are the defaults of the standard settings, so they follow the same rules.
+    for s in crate::settings::standard(m) {
+        if let Some(Err(e)) = s.field.default.as_deref().map(|d| s.field.check(d)) {
+            bail!("{FILE}: {}. {e}", s.field.name);
+        }
     }
     if platform == Platform::Velocity && !m.bridge {
         bail!("{FILE}: Velocity always carries the bridge: set bridge = true");
@@ -359,6 +420,7 @@ managed    = ["plugins/"]
     fn reads_the_designs_examples() {
         let m = parse(SMP).unwrap();
         assert_eq!((m.memory_mb(), m.heap_mb(), m.platform()), (8192, 6144, Some(Platform::Paper)));
+        assert_eq!(["1536M", "2G", "4G"].map(|size| parse(&SMP.replace("8G", size)).unwrap().heap_mb()), [1024, 1408, 3072]);
         let v = parse("name = \"velocity\"\nplatform = \"velocity\"\nversion = \"4.4.1\"\nmemory = \"1G\"\nslots = 500\npersistent = true\nbridge = true\nport = 25565\ncpu_weight = 400\n").unwrap();
         assert_eq!(v.heap_mb(), 512);
         let bw = r#"
@@ -393,6 +455,10 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
             (SMP.replace("plugins/\"]", "../plugins/\"]"), "would leave"),
             (SMP.replace("bridge     = false", "bridge = true"), "only Velocity"),
             (SMP.replace("smp-paper", "SMP Paper"), "lowercase words"),
+            (format!("{SMP}cpus = 0\n"), "Core limit: use a number from 0.1"),
+            (format!("{SMP}cpu_weight = 20000\n"), "Priority: use a number from 1 to 10000"),
+            (format!("{SMP}[settings.MAP]\nlabel = \"Map\"\noptions = [\"desert\"]\ndefault = \"castle\"\n"), "choose one of desert"),
+            (format!("{SMP}[settings.VIEW]\nlabel = \"View\"\ndefault = 40\nmin = 3\nmax = 32\n"), "from 3 to 32"),
         ];
         for (text, want) in cases {
             let err = parse(&text).unwrap_err().to_string();
@@ -404,6 +470,16 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
     }
 
     #[test]
+    fn a_settings_kind_follows_from_what_the_package_writes() {
+        let text = format!("{SMP}[settings]\nTEXT = {{ label = \"A\" }}\nNUM = {{ label = \"B\", default = 10, min = 3, max = 32 }}\nDEC = {{ label = \"C\", default = 1.5 }}\nON = {{ label = \"D\", default = false }}\nONE = {{ label = \"E\", options = [\"x\", \"y\"] }}\nKEY = {{ label = \"F\", secret = true }}\n");
+        let m = parse(&text).unwrap();
+        let kinds: Vec<Kind> = ["TEXT", "NUM", "DEC", "ON", "ONE", "KEY"].iter().map(|n| m.settings[*n].field(n).kind).collect();
+        assert_eq!(kinds, [Kind::Text, Kind::Number, Kind::Number, Kind::Switch, Kind::Choice, Kind::Secret]);
+        assert_eq!(m.settings["DEC"].field("DEC").check("2.25").as_deref(), Ok("2.25"));
+        assert!(m.settings["NUM"].field("NUM").check("2.5").is_err());
+    }
+
+    #[test]
     fn placeholders() {
         let found = names("a ${PG_HOST} b ${lower} ${PORT} ${PORT_VOICE} ${TEAM_SIZE} ${MISSING}");
         let declared = BTreeSet::from(["TEAM_SIZE".to_string()]);
@@ -412,11 +488,30 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
         assert_eq!(unbacked(&found, &declared, &network, &ports), vec!["MISSING".to_string()]);
     }
 
+    /// The packages in this repository, so a mistake in one shows before it is uploaded.
+    #[test]
+    fn the_first_content_is_valid() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages");
+        let read = |name: &str| parse(&std::fs::read_to_string(dir.join(name).join(FILE)).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let network = ["PG_HOST", "PG_PORT", "LUCKPERMS_DB", "LUCKPERMS_DB_USER", "LUCKPERMS_DB_PASSWORD"].map(String::from).into();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            let m = read(&name);
+            assert_eq!(m.name, name);
+            let declared = m.settings.keys().cloned().chain(m.base.iter().flat_map(|b| read(b).settings.into_keys())).collect();
+            for file in &m.render {
+                let used = names(&std::fs::read_to_string(dir.join(&name).join(file)).unwrap());
+                assert_eq!(unbacked(&used, &declared, &network, &m.extra_ports()), Vec::<String>::new(), "{name}/{file}");
+            }
+        }
+    }
+
     #[test]
     fn sizes() {
         assert_eq!(size_mb("4G"), Some(4096));
         assert_eq!(size_mb("512M"), Some(512));
         assert_eq!(size_mb("2048"), Some(2048));
         assert_eq!(size_mb("lots"), None);
+        assert_eq!(size_mb("99999999999999999G"), None);
     }
 }

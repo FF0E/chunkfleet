@@ -14,12 +14,15 @@ mod agents;
 mod api;
 mod app;
 mod auth;
+mod controls;
 mod db;
+mod fields;
 mod game;
 mod lists;
 mod notices;
 mod packages;
 mod resolve;
+mod settings;
 mod software;
 mod store;
 mod web;
@@ -130,20 +133,22 @@ async fn bridge(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUp
 /// Hands the game side the game modes for the registry: label, icon, order and whether one is
 /// closing, the lobby, and the modes Velocity itself runs.
 pub async fn push_modes(app: &App) {
-    let rows: Result<Vec<(String, bool, bool, serde_json::Value)>, _> =
-        sqlx::query_as("SELECT g.name, g.layer, g.closing, v.manifest FROM game_modes g JOIN package_versions v ON v.sha256 = g.active").fetch_all(&app.pool).await;
+    let rows: Result<Vec<(String, bool, bool, serde_json::Value, serde_json::Value)>, _> =
+        sqlx::query_as("SELECT g.name, g.layer, g.closing, v.manifest, g.setting_values FROM game_modes g JOIN package_versions v ON v.sha256 = g.active").fetch_all(&app.pool).await;
     let Ok(rows) = rows else { return };
     let mut modes = Vec::new();
     let mut hidden = HashSet::new();
-    for (name, layer, closing, manifest) in rows {
+    for (name, layer, closing, manifest, values) in rows {
         if layer {
             continue;
         }
         let Ok(m) = serde_json::from_value::<packages::Manifest>(manifest) else { continue };
+        let m = settings::applied(&m, &values);
         if m.platform() == Some(messages::agent::Platform::Velocity) {
             hidden.insert(name.clone());
         }
-        modes.push(ModeEntry { name, label: m.label, icon: m.icon, order: m.order, closing, players: 0 });
+        let label = if m.menu == Some(false) { None } else { m.label.or_else(|| m.menu.map(|_| name.clone())) };
+        modes.push(ModeEntry { name, label, icon: m.icon, order: m.order, closing, players: 0 });
     }
     let lobby = db::setting(&app.pool, keys::LOBBY).await.ok().flatten();
     app.game.modes(modes, lobby, hidden);

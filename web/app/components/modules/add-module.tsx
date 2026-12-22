@@ -16,12 +16,12 @@ type Added = { name: string; sha256: string };
 
 function added(a: Added) {
   void invalidateAll();
-  toast.add({ type: "success", title: `Added a version of ${a.name}`, description: "The first version of a game mode becomes its active one." });
+  toast.add({ type: "success", title: `Added a version of ${a.name}`, description: "The first version of a module becomes its active one." });
 }
 
-// UploadPackage sends a zip from this computer. Through Cloudflare a zip may be at most 100 MB;
-// ImportPackage takes larger ones from an address.
-export function UploadPackage() {
+// UploadModule sends a zip from this computer. Through Cloudflare a zip may be at most 100 MB;
+// ImportModule takes larger ones from an address.
+export function UploadModule() {
   const input = useRef<HTMLInputElement>(null);
   const upload = useMutation({
     mutationFn: (file: File) => {
@@ -30,7 +30,7 @@ export function UploadPackage() {
       return request<Added>("POST", "/api/game-modes/upload", form);
     },
     onSuccess: added,
-    onError: (error) => toast.add({ type: "error", title: "The package was refused", description: sentence(error), timeout: 15_000 }),
+    onError: (error) => toast.add({ type: "error", title: "The module was refused", description: sentence(error), timeout: 15_000 }),
     onSettled: () => {
       if (input.current) input.current.value = "";
     },
@@ -42,7 +42,7 @@ export function UploadPackage() {
         type="file"
         accept=".zip,application/zip"
         className="hidden"
-        aria-label="Package zip"
+        aria-label="Module zip"
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) upload.mutate(file);
@@ -56,7 +56,7 @@ export function UploadPackage() {
   );
 }
 
-export function ImportPackage() {
+export function ImportModule() {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   const [problem, setProblem] = useState<string>();
@@ -96,10 +96,10 @@ export function ImportPackage() {
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Import a package</DialogTitle>
+          <DialogTitle>Import a module</DialogTitle>
           <DialogDescription>The core downloads the zip itself and checks it as strictly as an upload.</DialogDescription>
         </DialogHeader>
-        <form id="import-package" noValidate onSubmit={submit}>
+        <form id="import-module" noValidate onSubmit={submit}>
           <FieldGroup>
             <Field data-invalid={problem ? true : undefined}>
               <FieldLabel htmlFor="import-url">Address of the zip</FieldLabel>
@@ -110,7 +110,7 @@ export function ImportPackage() {
           </FieldGroup>
         </form>
         <DialogFooter>
-          <Button type="submit" form="import-package" disabled={importing.isPending}>
+          <Button type="submit" form="import-module" disabled={importing.isPending}>
             {importing.isPending && <Spinner data-icon="inline-start" />}
             Import
           </Button>

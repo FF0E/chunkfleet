@@ -31,6 +31,7 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
     let names: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT instance, name FROM game_modes WHERE instance IS NOT NULL").fetch_all(&app.pool).await?.into_iter().collect();
     let label = |id: &Uuid| names.get(id).map(|m| format!("{m} ({})", short(id))).unwrap_or_else(|| short(id));
     let now = unix_now();
+    let machines = db::setting(&app.pool, keys::MACHINES_URL).await?.unwrap_or_else(|| "CORE".into());
     {
         let seen = app.seen.lock().unwrap();
         for (id, name, enrolled) in &nodes {
@@ -49,6 +50,9 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
             }
             if s.at.elapsed() >= SILENT {
                 continue;
+            }
+            if s.report.version != messages::BUILD {
+                out.push(n(format!("The agent on node {name} is build {}, and the core is {}. Update it on that machine with: curl -fsSL {machines}/install-agent.sh | sudo bash", s.report.version, messages::BUILD), "/nodes"));
             }
             for i in &s.report.instances {
                 if i.state == State::Failed
@@ -77,29 +81,32 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
         };
         out.push(n(text, "/instances"));
     }
+    for id in &live.old_bridges {
+        out.push(n(format!("{} still runs the bridge of another version of the core. Restart it, so the panel can see, move and message players.", label(id)), "/modules"));
+    }
     for text in app.resolving.lock().unwrap().values() {
-        out.push(n(text.clone(), "/game-modes"));
+        out.push(n(text.clone(), "/modules"));
     }
     for waiting in app.waiting.lock().unwrap().values() {
         for (mode, why) in waiting {
-            out.push(n(format!("{mode} is switched on but not running yet: {why}."), "/game-modes"));
+            out.push(n(format!("{mode} is switched on but not running yet: {why}."), "/modules"));
         }
     }
     let modes: Vec<(String, bool, Option<Uuid>, bool)> = sqlx::query_as("SELECT name, switched_on, persistent_node, layer FROM game_modes ORDER BY name").fetch_all(&app.pool).await?;
     for (name, on, node, layer) in &modes {
         if *on && node.is_none() && !layer {
-            out.push(n(format!("{name} is switched on, but no node is chosen for it."), "/game-modes"));
+            out.push(n(format!("{name} is switched on, but no node is chosen for it."), "/modules"));
         }
     }
     // A node's switched on servers against its memory budget.
-    let planned: Vec<(String, i64, serde_json::Value)> = sqlx::query_as(
-        "SELECT n.name, n.memory_mb, v.manifest FROM game_modes g JOIN nodes n ON n.id = g.persistent_node JOIN package_versions v ON v.sha256 = g.active WHERE g.switched_on",
+    let planned: Vec<(String, i64, serde_json::Value, serde_json::Value)> = sqlx::query_as(
+        "SELECT n.name, n.memory_mb, v.manifest, g.setting_values FROM game_modes g JOIN nodes n ON n.id = g.persistent_node JOIN package_versions v ON v.sha256 = g.active WHERE g.switched_on",
     )
     .fetch_all(&app.pool)
     .await?;
     let mut need: std::collections::BTreeMap<String, (i64, i64)> = Default::default();
-    for (node, budget, m) in planned {
-        let mb = serde_json::from_value::<crate::packages::Manifest>(m).map(|m| m.memory_mb() as i64).unwrap_or(0);
+    for (node, budget, m, values) in planned {
+        let mb = serde_json::from_value(m).map(|m| crate::settings::applied(&m, &values).memory_mb() as i64).unwrap_or(0);
         let e = need.entry(node).or_insert((budget, 0));
         e.1 += mb;
     }

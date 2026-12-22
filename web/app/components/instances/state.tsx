@@ -1,0 +1,40 @@
+import { Badge } from "~/components/ui/badge";
+import { ago, fromUnix } from "~/lib/format";
+import type { RunningInstance } from "~/lib/types";
+
+// StateBadge says what a server's state means in a few words. A server on a silent node keeps its last
+// state: silence is not a stop.
+export function StateBadge({ instance }: { instance: RunningInstance }) {
+  if (instance.silent) return <Badge variant="destructive">Node silent</Badge>;
+  switch (instance.state) {
+    case "running":
+      return <Badge variant="secondary">Running</Badge>;
+    case "starting":
+      return <Badge variant="outline">Starting</Badge>;
+    case "preparing":
+      return <Badge variant="outline">Preparing</Badge>;
+    case "stopping":
+      return <Badge variant="outline">Stopping</Badge>;
+    case "failed":
+      return <Badge variant="destructive">Failed</Badge>;
+    case "ended":
+      return <Badge variant="outline">Ended</Badge>;
+    default:
+      return <Badge variant="outline">Off</Badge>;
+  }
+}
+
+// LastEnd says why a server does not run as wanted, or how its last run ended.
+export function LastEnd({ instance, now }: { instance: RunningInstance; now: number }) {
+  if (instance.error) return <span className="text-destructive">{instance.error}</span>;
+  if (!instance.last_exit) return null;
+  const when = ago(fromUnix(instance.last_exit.at), now);
+  if (instance.last_exit.kind === "out_of_memory") return <span className="text-destructive">Killed for using too much memory, {when}</span>;
+  if (instance.last_exit.kind === "crash")
+    return (
+      <span className="text-destructive">
+        Crashed {when}: {instance.last_exit.detail}
+      </span>
+    );
+  return <span className="text-muted-foreground">Stopped {when}</span>;
+}

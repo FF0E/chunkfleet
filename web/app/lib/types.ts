@@ -29,19 +29,34 @@ export type NodeInfo = {
   accepts: string[];
 };
 
-export type Setting = {
+// What the core asks for, a setting or an input of a control alike: crates/core/src/fields.rs.
+export type FieldKind = "text" | "number" | "switch" | "choice" | "size" | "secret" | "players" | "instance";
+
+export type FieldSpec = {
   name: string;
   label: string;
   help: string | null;
-  secret: boolean;
+  kind: FieldKind;
   default: string | null;
-  value: string | null;
+  required: boolean;
+  min: number | null;
+  max: number | null;
+  step: number | null;
+  options: string[];
+};
+
+export type Setting = FieldSpec & {
+  group: string;
+  live: boolean; // it reaches a running server without a restart
+  value: string | null; // what the owner set; never for a secret
   has_value: boolean;
+  problem: string | null; // why the package no longer allows what is set
 };
 
 export type Version = { sha256: string; origin: string; uploaded_at: string; active: boolean };
 
-export type GameMode = {
+// A module: an uploaded package, such as a game mode, Velocity or a shared layer.
+export type Module = {
   name: string;
   layer: boolean;
   active: string | null;
@@ -59,10 +74,6 @@ export type GameMode = {
   versions: Version[];
   settings: Setting[];
   missing: string[];
-  min_ready: number;
-  max_instances: number;
-  idle_minutes: number;
-  start_timeout: number;
   closing: boolean;
   nodes: string[];
   node: string | null;
@@ -86,15 +97,40 @@ export type RunningInstance = {
   port: number | null;
   since: number | null;
   restart: number;
+  stale: boolean; // it runs with earlier settings or an earlier version
   last_exit: Exit | null;
   error: string | null;
   cpu: number | null;
   memory_mb: number | null;
   players: number | null;
+  slots: number | null;
   live_state: LiveState | null;
   address: string | null;
   bridge_connected: boolean;
   silent: boolean;
+};
+
+export type OnlinePlayer = { id: string; name: string; instance?: string };
+
+// What can be done with a server or with a player on it: crates/core/src/controls.rs.
+export type Control = {
+  name: string;
+  label: string;
+  on: "instance" | "player";
+  fields: FieldSpec[];
+  confirm: string | null;
+  danger: boolean;
+};
+
+export type InstanceDetail = {
+  id: string;
+  game_mode: string;
+  label: string | null;
+  platform: string | null;
+  running: RunningInstance | null;
+  limits: { memory_mb: number; cpus: number | null; cpu_weight: number; slots: number };
+  players: OnlinePlayer[];
+  controls: Control[];
 };
 
 export type InstanceEvent = { at: string; kind: string; detail: string };

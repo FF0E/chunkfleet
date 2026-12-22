@@ -6,11 +6,11 @@
 //! requests and their answers) come with stage two.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use uuid::Uuid;
 
-/// The version of this link.
-pub const PROTOCOL: u32 = 1;
+/// The version of this link. A bridge keeps running with a newer core until its server restarts: each side
+/// ignores what it does not know, and the panel says that Velocity should restart.
+pub const PROTOCOL: u32 = 2;
 
 /// From a bridge to the core.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,8 +32,9 @@ pub enum FromBridge {
         accepting: bool,
         players: u32,
     },
-    /// Velocity's own count of players on each server it knows, by server name.
-    Players { servers: BTreeMap<String, u32> },
+    /// Everyone who is online, and where: on connect, then at most once a second after a change.
+    /// Only Velocity sends it.
+    Online { players: Vec<OnlinePlayer> },
     /// Velocity cannot reach a server, or the server refused a login, which nearly always means
     /// a closed firewall or a wrong forwarding secret.
     Problem {
@@ -43,10 +44,22 @@ pub enum FromBridge {
     },
     /// A problem reported earlier is gone.
     Recovered { server: Uuid, kind: ProblemKind },
-    /// The result of a console command.
+    /// The result of a console command or an action on players.
     Result { id: u64, ok: bool, detail: String },
     /// The server shuts down.
     Goodbye,
+    /// A message of another version of the link.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnlinePlayer {
+    pub id: Uuid,
+    pub name: String,
+    /// The instance the player is on. None while Velocity still connects them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +86,34 @@ pub enum ToBridge {
     Registry(Registry),
     /// Run this console command. Used for Velocity, which has no management interface.
     Command { id: u64, line: String },
+    /// Do this to players, and answer with a result. Velocity knows where everyone is, so this works
+    /// the same for every server program.
+    Act {
+        id: u64,
+        action: Action,
+        /// Whom, by UUID. A message to nobody in particular goes to everyone on `to`, or without
+        /// `to` to everyone online.
+        #[serde(default)]
+        players: Vec<Uuid>,
+        /// The instance to move them to, or whose players get the message.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<Uuid>,
+        /// The message, or the reason for a kick.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    /// To an instance, whatever its rules for new players say; the server itself has the last word.
+    Move,
+    /// To a lobby, as /lobby does.
+    Lobby,
+    Message,
+    /// Off the network.
+    Kick,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

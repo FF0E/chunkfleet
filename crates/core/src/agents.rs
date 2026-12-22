@@ -108,21 +108,21 @@ async fn handle(app: &Arc<App>, node: &NodeRow, report: Sync) -> anyhow::Result<
     app.deliver(report.answers.clone());
 
     // The game side learns what runs where. What the panel knows of each instance: its game mode,
-    // slots and whether it carries a bridge.
+    // slots and whether it carries a bridge. A running server keeps the player limit it started with.
     let ids: Vec<Uuid> = report.instances.iter().map(|i| i.id).collect();
-    let meta: Vec<(Uuid, String, serde_json::Value)> = sqlx::query_as(
-        "SELECT g.instance, g.name, v.manifest FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.instance = ANY($1)",
+    let meta: Vec<(Uuid, String, serde_json::Value, serde_json::Value)> = sqlx::query_as(
+        "SELECT g.instance, g.name, v.manifest, g.setting_values FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.instance = ANY($1)",
     )
     .bind(&ids)
     .fetch_all(&app.pool)
     .await?;
-    let meta: HashMap<Uuid, (String, Manifest)> = meta.into_iter().filter_map(|(id, name, m)| Some((id, (name, serde_json::from_value(m).ok()?)))).collect();
+    let meta: HashMap<Uuid, (String, Manifest)> = meta.into_iter().filter_map(|(id, name, m, values)| Some((id, (name, crate::settings::applied(&serde_json::from_value(m).ok()?, &values))))).collect();
     let reported = report
         .instances
         .iter()
         .filter_map(|i| {
             let (mode, m) = meta.get(&i.id)?;
-            Some(Reported { id: i.id, game_mode: mode.clone(), slots: m.slots, bridge: m.bridge, port: i.port, state: i.state, ready: i.ready })
+            Some(Reported { id: i.id, game_mode: mode.clone(), slots: i.slots.unwrap_or(m.slots), bridge: m.bridge, port: i.port, state: i.state, ready: i.ready })
         })
         .collect();
     app.game.agent(node.id, node.game_address.clone(), reported);

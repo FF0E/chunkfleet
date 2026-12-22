@@ -2,7 +2,6 @@ package bridge.core;
 
 import com.google.gson.annotations.SerializedName;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -14,7 +13,7 @@ public final class Messages {
     private Messages() {}
 
     /** The version of the link, as in crates/messages/src/bridge.rs. */
-    public static final int PROTOCOL = 1;
+    public static final int PROTOCOL = 2;
 
     // ------------------------------------------------------------------ bridge to core
 
@@ -24,8 +23,11 @@ public final class Messages {
     /** Sent on every change and every few seconds, from the server's own tick. */
     public record State(ServerState state, boolean accepting, int players) {}
 
-    /** Velocity's own count of players on each server it knows, by server name. */
-    public record Players(Map<String, Integer> servers) {}
+    /** Everyone who is online, and where: on connect, then at most once a second after a change. */
+    public record Online(List<OnlinePlayer> players) {}
+
+    /** {@code instance} is null while Velocity still connects the player. */
+    public record OnlinePlayer(UUID id, String name, UUID instance) {}
 
     /** Velocity cannot reach a server, or the server refused a login. */
     public record Problem(UUID server, ProblemKind kind, String detail) {}
@@ -33,7 +35,7 @@ public final class Messages {
     /** A problem reported earlier is gone. */
     public record Recovered(UUID server, ProblemKind kind) {}
 
-    /** The result of a console command. */
+    /** The result of a console command or an action on players. */
     public record Result(long id, boolean ok, String detail) {}
 
     /** The server shuts down. */
@@ -78,6 +80,23 @@ public final class Messages {
 
     /** Run this console command. */
     public record Command(long id, String line) {}
+
+    /**
+     * Do this to players, and answer with a result. A message to nobody in particular goes to everyone on
+     * {@code to}, or without it to everyone online. {@code text} is the message, or the reason for a kick.
+     */
+    public record Act(long id, Action action, List<UUID> players, UUID to, String text) {
+        public Act {
+            players = players == null ? List.of() : List.copyOf(players);
+        }
+    }
+
+    public enum Action {
+        @SerializedName("move") MOVE,
+        @SerializedName("lobby") LOBBY,
+        @SerializedName("message") MESSAGE,
+        @SerializedName("kick") KICK
+    }
 
     // ------------------------------------------------------------------ the lobby menu
 

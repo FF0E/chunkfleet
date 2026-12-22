@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 /// The embedded migrations, in order.
-const MIGRATIONS: &[(i32, &str)] = &[(1, include_str!("migrations/0001_panel.sql"))];
+const MIGRATIONS: &[(i32, &str)] = &[(1, include_str!("migrations/0001_panel.sql")), (2, include_str!("migrations/0002_settings.sql"))];
 
 pub async fn open(url: &str) -> Result<PgPool> {
     let pool = PgPoolOptions::new()

@@ -4,11 +4,15 @@
 
 use crate::app::App;
 use crate::auth;
+use crate::controls;
 use crate::db::{self, keys};
+use crate::fields::Kind;
+use crate::game::Snapshot;
 use crate::lists::{NODE_COLUMNS, NodeRow};
 use crate::notices;
 use crate::packages::{self, Manifest};
 use crate::resolve::Pin;
+use crate::settings;
 use crate::web::bad;
 use axum::Json;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, Request, State};
@@ -16,7 +20,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use messages::agent::{FileKind, RequestKind};
+use messages::agent::{FileKind, InstanceReport, Platform, RequestKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -61,8 +65,10 @@ pub fn routes(app: Arc<App>) -> axum::Router<Arc<App>> {
         .route("/api/game-modes/{name}/restart", post(restart))
         .route("/api/game-modes/{name}/close", post(close))
         .route("/api/instances", get(instances))
+        .route("/api/instances/{id}", get(instance))
         .route("/api/instances/{id}/log", get(log))
-        .route("/api/instances/{id}/action", post(action))
+        .route("/api/instances/{id}/controls/{control}", post(control))
+        .route("/api/players", get(players))
         .route("/api/settings", get(settings).patch(edit_settings))
         .route("/api/notices", get(list_notices))
         .layer(middleware::from_fn_with_state(app, require_admin));
@@ -148,15 +154,15 @@ async fn nodes(State(app): State<Arc<App>>) -> Out {
 
 /// The memory each node's switched on servers take from its budget.
 async fn used_memory(app: &App) -> anyhow::Result<HashMap<Uuid, i64>> {
-    let rows: Vec<(Uuid, Value)> = sqlx::query_as(
-        "SELECT g.persistent_node, v.manifest FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.switched_on AND g.persistent_node IS NOT NULL",
+    let rows: Vec<(Uuid, Value, Value)> = sqlx::query_as(
+        "SELECT g.persistent_node, v.manifest, g.setting_values FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.switched_on AND g.persistent_node IS NOT NULL",
     )
     .fetch_all(&app.pool)
     .await?;
     let mut out = HashMap::new();
-    for (node, m) in rows {
+    for (node, m, values) in rows {
         if let Ok(m) = serde_json::from_value::<Manifest>(m) {
-            *out.entry(node).or_insert(0) += m.memory_mb() as i64;
+            *out.entry(node).or_insert(0) += settings::applied(&m, &values).memory_mb() as i64;
         }
     }
     Ok(out)
@@ -265,36 +271,35 @@ async fn remove_node(State(app): State<Arc<App>>, Path(id): Path<Uuid>) -> Out {
 // ------------------------------------------------------------------------------------ game modes
 
 async fn game_modes(State(app): State<Arc<App>>) -> Out {
-    let rows: Vec<(String, bool, Option<String>, Value, i32, i32, i32, i32, bool, Option<Uuid>, bool, i64, Option<Uuid>)> = sqlx::query_as(
-        "SELECT name, layer, active, setting_values, min_ready, max_instances, idle_minutes, start_timeout, closing, persistent_node, switched_on, restart, instance FROM game_modes ORDER BY layer, name",
-    )
-    .fetch_all(&app.pool)
-    .await?;
+    let rows: Vec<(String, bool, Option<String>, Value, bool, Option<Uuid>, bool, i64, Option<Uuid>)> =
+        sqlx::query_as("SELECT name, layer, active, setting_values, closing, persistent_node, switched_on, restart, instance FROM game_modes ORDER BY layer, name").fetch_all(&app.pool).await?;
     let versions: Vec<(String, String, Value, Option<Value>, String, chrono::DateTime<chrono::Utc>)> =
         sqlx::query_as("SELECT sha256, game_mode, manifest, pinned, origin, uploaded_at FROM package_versions ORDER BY uploaded_at DESC").fetch_all(&app.pool).await?;
     let accepts: Vec<(Uuid, String)> = sqlx::query_as("SELECT node, game_mode FROM node_modes").fetch_all(&app.pool).await?;
     let network: BTreeSet<String> = sqlx::query_scalar::<_, String>("SELECT name FROM network_values").fetch_all(&app.pool).await?.into_iter().collect();
     let mut out = Vec::new();
-    for (name, layer, active, values, min_ready, max_instances, idle, timeout, closing, node, on, restart, instance) in rows {
+    for (name, layer, active, values, closing, node, on, restart, instance) in rows {
         let mine: Vec<&(String, String, Value, Option<Value>, String, chrono::DateTime<chrono::Utc>)> = versions.iter().filter(|v| v.1 == name).collect();
         let current = mine.iter().find(|v| Some(&v.0) == active.as_ref());
-        let manifest: Option<Manifest> = current.and_then(|v| serde_json::from_value(v.2.clone()).ok());
+        let package: Option<Manifest> = current.and_then(|v| serde_json::from_value(v.2.clone()).ok());
         let pin: Option<Pin> = current.and_then(|v| v.3.clone()).and_then(|p| serde_json::from_value(p).ok());
-        let settings: Vec<Value> = manifest
-            .iter()
-            .flat_map(|m| m.settings.iter())
-            .map(|(k, s)| {
-                let v = values.get(k).and_then(Value::as_str).unwrap_or("");
-                json!({"name": k, "label": s.label, "help": s.help, "secret": s.secret, "default": s.default_text(),
-                       "value": if s.secret { Value::Null } else { json!(v) }, "has_value": !v.is_empty()})
-            })
-            .collect();
-        let missing: Vec<String> = manifest
-            .iter()
-            .flat_map(|m| m.settings.iter())
-            .filter(|(k, s)| values.get(*k).and_then(Value::as_str).is_none_or(str::is_empty) && s.default.is_none() && !network.contains(*k))
-            .map(|(k, _)| k.clone())
-            .collect();
+        let mut described = Vec::new();
+        let mut missing = Vec::new();
+        for s in package.iter().flat_map(settings::all) {
+            let set = values.get(&s.field.name).and_then(Value::as_str).unwrap_or("");
+            if settings::value(&values, &s.field).is_none() && s.field.default.is_none() && package.as_ref().is_some_and(|m| m.settings.contains_key(&s.field.name)) && !network.contains(&s.field.name) {
+                missing.push(s.field.name.clone());
+            }
+            let secret = s.field.kind == Kind::Secret;
+            let mut d = serde_json::to_value(&s)?;
+            d["value"] = if secret || set.is_empty() { Value::Null } else { json!(set) };
+            d["has_value"] = json!(!set.is_empty());
+            // A new version of the package may no longer allow what is set; its default counts then.
+            d["problem"] = json!(s.field.check(set).err());
+            described.push(d);
+        }
+        // What the module runs with: the package's description with the owner's settings.
+        let manifest = package.map(|m| settings::applied(&m, &values));
         out.push(json!({
             "name": name, "layer": layer, "active": active,
             "label": manifest.as_ref().and_then(|m| m.label.clone()), "icon": manifest.as_ref().and_then(|m| m.icon.clone()),
@@ -304,8 +309,7 @@ async fn game_modes(State(app): State<Arc<App>>) -> Out {
             "slots": manifest.as_ref().map(|m| m.slots), "base": manifest.as_ref().map(|m| m.base.clone()).unwrap_or_default(),
             "build": pin.map(|p| p.build),
             "versions": mine.iter().map(|v| json!({"sha256": v.0, "origin": v.4, "uploaded_at": v.5, "active": Some(&v.0) == active.as_ref()})).collect::<Vec<_>>(),
-            "settings": settings, "missing": missing,
-            "min_ready": min_ready, "max_instances": max_instances, "idle_minutes": idle, "start_timeout": timeout, "closing": closing,
+            "settings": described, "missing": missing, "closing": closing,
             "nodes": accepts.iter().filter(|(_, m)| *m == name).map(|(n, _)| n).collect::<Vec<_>>(),
             "node": node, "switched_on": on, "restart": restart, "instance": instance,
         }));
@@ -399,11 +403,8 @@ async fn import(State(app): State<Arc<App>>, Json(i): Json<Import>) -> Out {
 
 #[derive(Deserialize)]
 struct ModeEdit {
+    /// Settings by name. One without a value goes back to the package's default.
     values: Option<BTreeMap<String, Option<String>>>,
-    min_ready: Option<i32>,
-    max_instances: Option<i32>,
-    idle_minutes: Option<i32>,
-    start_timeout: Option<i32>,
     nodes: Option<Vec<Uuid>>,
     /// The node a persistent server runs on. Changing it leaves the old world where it is.
     node: Option<Option<Uuid>>,
@@ -411,22 +412,24 @@ struct ModeEdit {
 
 async fn edit_mode(State(app): State<Arc<App>>, Path(name): Path<String>, Json(e): Json<ModeEdit>) -> Out {
     let mut tx = app.pool.begin().await?;
-    let row: Option<(Value, Option<Uuid>, Option<Uuid>, bool)> = sqlx::query_as("SELECT setting_values, persistent_node, instance, switched_on FROM game_modes WHERE name = $1 FOR UPDATE").bind(&name).fetch_optional(&mut *tx).await?;
-    let Some((mut values, old_node, instance, on)) = row else { return Err(ApiError(StatusCode::NOT_FOUND, format!("there is no game mode {name}"))) };
+    let row: Option<(Value, Option<Uuid>, Option<Uuid>, bool, Option<Value>)> = sqlx::query_as(
+        "SELECT g.setting_values, g.persistent_node, g.instance, g.switched_on, v.manifest FROM game_modes g LEFT JOIN package_versions v ON v.sha256 = g.active WHERE g.name = $1 FOR UPDATE OF g",
+    )
+    .bind(&name)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((mut values, old_node, instance, on, manifest)) = row else { return Err(ApiError(StatusCode::NOT_FOUND, format!("there is no module {name}"))) };
     if let Some(changes) = e.values {
-        let obj = values.as_object_mut().expect("an object");
+        let known = manifest.and_then(|m| serde_json::from_value::<Manifest>(m).ok()).map(|m| settings::all(&m)).unwrap_or_default();
+        let set = values.as_object_mut().expect("an object");
         for (k, v) in changes {
-            match v {
-                Some(v) => obj.insert(k, json!(v)),
-                None => obj.remove(&k),
+            let Some(s) = known.iter().find(|s| s.field.name == k) else { return Err(refuse(format!("{name} has no setting {k}"))) };
+            match s.field.check(v.as_deref().unwrap_or("")).map_err(refuse)? {
+                v if v.is_empty() => set.remove(&k),
+                v => set.insert(k, json!(v)),
             };
         }
         sqlx::query("UPDATE game_modes SET setting_values = $1 WHERE name = $2").bind(&values).bind(&name).execute(&mut *tx).await?;
-    }
-    for (col, v, min) in [("min_ready", e.min_ready, 1), ("max_instances", e.max_instances, 1), ("idle_minutes", e.idle_minutes, 1), ("start_timeout", e.start_timeout, 30)] {
-        if let Some(v) = v {
-            sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE game_modes SET {col} = $1 WHERE name = $2"))).bind(v.max(min)).bind(&name).execute(&mut *tx).await?;
-        }
     }
     if let Some(nodes) = e.nodes {
         sqlx::query("DELETE FROM node_modes WHERE game_mode = $1").bind(&name).execute(&mut *tx).await?;
@@ -561,26 +564,29 @@ async fn remove_mode(State(app): State<Arc<App>>, Path(name): Path<String>) -> O
 
 // ------------------------------------------------------------------------------------ instances
 
+/// One running server as the panel shows it: its agent's report with what the live list adds.
+fn running(i: &InstanceReport, module: Option<&String>, node: (Uuid, Option<&String>), silent: bool, live: &Snapshot) -> Value {
+    let l = live.instances.iter().find(|(x, _)| x.id == i.id).map(|(x, _)| x);
+    json!({
+        "id": i.id, "game_mode": module, "node": node.0, "node_name": node.1,
+        "state": i.state, "ready": i.ready, "port": i.port, "since": i.since, "restart": i.restart, "stale": i.stale,
+        "last_exit": i.last_exit, "error": i.error, "cpu": i.cpu, "memory_mb": i.memory_mb,
+        "players": l.map(|l| l.players), "slots": l.map(|l| l.slots), "live_state": l.map(|l| l.state), "address": l.map(|l| l.address.clone()),
+        "bridge_connected": live.bridges.contains(&i.id), "silent": silent,
+    })
+}
+
 async fn instances(State(app): State<Arc<App>>) -> Out {
     let live = app.game.snapshot().await;
     let node_names: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT id, name FROM nodes").fetch_all(&app.pool).await?.into_iter().collect();
     let modes: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT id, game_mode FROM instances").fetch_all(&app.pool).await?.into_iter().collect();
-    let mut running = Vec::new();
-    {
+    let running: Vec<Value> = {
         let seen = app.seen.lock().unwrap();
-        for (node, s) in seen.iter() {
-            for i in &s.report.instances {
-                let l = live.instances.iter().find(|(x, _)| x.id == i.id).map(|(x, _)| x);
-                running.push(json!({
-                    "id": i.id, "game_mode": modes.get(&i.id), "node": node, "node_name": node_names.get(node),
-                    "state": i.state, "ready": i.ready, "port": i.port, "since": i.since, "restart": i.restart,
-                    "last_exit": i.last_exit, "error": i.error, "cpu": i.cpu, "memory_mb": i.memory_mb,
-                    "players": l.map(|l| l.players), "live_state": l.map(|l| l.state), "address": l.map(|l| l.address.clone()),
-                    "bridge_connected": live.bridges.contains(&i.id), "silent": s.at.elapsed() >= crate::app::SILENT,
-                }));
-            }
-        }
-    }
+        seen.iter()
+            .flat_map(|(node, s)| s.report.instances.iter().map(move |i| (node, s, i)))
+            .map(|(node, s, i)| running(i, modes.get(&i.id), (*node, node_names.get(node)), s.at.elapsed() >= crate::app::SILENT, &live))
+            .collect()
+    };
     let history: Vec<(Uuid, String, Option<Uuid>, bool, chrono::DateTime<chrono::Utc>, Option<chrono::DateTime<chrono::Utc>>, Option<String>)> =
         sqlx::query_as("SELECT id, game_mode, node, persistent, created_at, ended_at, end_reason FROM instances ORDER BY created_at DESC LIMIT 200").fetch_all(&app.pool).await?;
     let events: Vec<(Uuid, chrono::DateTime<chrono::Utc>, String, String)> =
@@ -598,9 +604,65 @@ async fn instances(State(app): State<Arc<App>>) -> Out {
     Ok(Json(json!({"running": running, "history": history, "settled": live.settled})))
 }
 
-/// The node an instance runs on, by its agent's last report.
-fn node_running(app: &App, id: Uuid) -> Option<Uuid> {
-    app.seen.lock().unwrap().iter().find(|(_, s)| s.report.instances.iter().any(|i| i.id == id)).map(|(n, _)| *n)
+/// The module an instance runs, with the owner's settings.
+async fn module_of(app: &App, instance: Uuid) -> anyhow::Result<Option<(String, Manifest)>> {
+    let row: Option<(String, Value, Value)> =
+        sqlx::query_as("SELECT g.name, v.manifest, g.setting_values FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.instance = $1").bind(instance).fetch_optional(&app.pool).await?;
+    Ok(match row {
+        Some((name, m, values)) => Some((name, settings::applied(&serde_json::from_value(m)?, &values))),
+        None => None,
+    })
+}
+
+async fn controls_of(app: &App, instance: Uuid) -> Result<(String, Manifest, Vec<controls::Control>), ApiError> {
+    let Some((name, m)) = module_of(app, instance).await? else { return Err(ApiError(StatusCode::NOT_FOUND, "no module runs this server".into())) };
+    let lobby = db::setting(&app.pool, keys::LOBBY).await?.as_ref() == Some(&name);
+    let controls = controls::of(&m, lobby);
+    Ok((name, m, controls))
+}
+
+/// One server: how it runs, what it may use, who is on it, and its controls. Velocity's own page shows
+/// everyone who is online.
+async fn instance(State(app): State<Arc<App>>, Path(id): Path<Uuid>) -> Out {
+    let (name, m, controls) = controls_of(&app, id).await?;
+    let live = app.game.snapshot().await;
+    let node_names: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT id, name FROM nodes").fetch_all(&app.pool).await?.into_iter().collect();
+    let report = {
+        let seen = app.seen.lock().unwrap();
+        seen.iter().find_map(|(node, s)| {
+            let i = s.report.instances.iter().find(|i| i.id == id)?;
+            Some(running(i, Some(&name), (*node, node_names.get(node)), s.at.elapsed() >= crate::app::SILENT, &live))
+        })
+    };
+    let velocity = m.platform() == Some(Platform::Velocity);
+    let mut here: Vec<_> = live.online.iter().filter(|p| velocity || p.instance == Some(id)).collect();
+    here.sort_by_key(|p| p.name.to_lowercase());
+    Ok(Json(json!({
+        "id": id, "game_mode": name, "label": m.label, "platform": m.platform, "running": report,
+        "limits": {"memory_mb": m.memory_mb(), "cpus": m.cpus, "cpu_weight": m.cpu_weight.unwrap_or(100), "slots": m.slots},
+        "players": here, "controls": controls,
+    })))
+}
+
+/// Everyone who is online, and where.
+async fn players(State(app): State<Arc<App>>) -> Out {
+    let mut online = app.game.snapshot().await.online;
+    online.sort_by_key(|p| p.name.to_lowercase());
+    Ok(Json(json!(online)))
+}
+
+#[derive(Deserialize)]
+struct Run {
+    /// For a control on a player.
+    player: Option<Uuid>,
+    #[serde(default)]
+    values: BTreeMap<String, String>,
+}
+
+async fn control(State(app): State<Arc<App>>, Path((id, control)): Path<(Uuid, String)>, Json(r): Json<Run>) -> Out {
+    let (_, _, controls) = controls_of(&app, id).await?;
+    controls::run(&app, id, &controls, &control, r.player, &r.values).await.map_err(refuse)?;
+    Ok(Json(json!({"ok": true})))
 }
 
 #[derive(Deserialize)]
@@ -610,60 +672,12 @@ struct LogQuery {
 
 /// The end of an instance's log, from systemd's journal on its node.
 async fn log(State(app): State<Arc<App>>, Path(id): Path<Uuid>, Query(q): Query<LogQuery>) -> Out {
-    let Some(node) = node_running(&app, id) else { return Err(refuse("no node reports this instance")) };
+    let Some(node) = app.node_of(id) else { return Err(refuse("no node reports this instance")) };
     let answer = app.ask(node, id, RequestKind::Log { lines: q.lines.unwrap_or(200).clamp(1, 2000) }).await.map_err(|e| ApiError(StatusCode::GATEWAY_TIMEOUT, e))?;
     if !answer.ok {
         return Err(refuse(answer.result.as_str().unwrap_or("the agent could not read the log").to_string()));
     }
     Ok(Json(json!({"lines": answer.result})))
-}
-
-#[derive(Deserialize)]
-struct Action {
-    action: String,
-    #[serde(default)]
-    text: String,
-    #[serde(default)]
-    player: String,
-}
-
-/// The standard actions, through the management protocol, or for Velocity a command through its
-/// bridge. Never a free console command on a game server.
-async fn action(State(app): State<Arc<App>>, Path(id): Path<Uuid>, Json(a): Json<Action>) -> Out {
-    let platform: Option<Value> = sqlx::query_scalar("SELECT v.manifest->'platform' FROM game_modes g JOIN package_versions v ON v.sha256 = g.active WHERE g.instance = $1").bind(id).fetch_optional(&app.pool).await?;
-    if platform.as_ref().and_then(Value::as_str) == Some("velocity") {
-        if a.action != "command" || a.text.trim().is_empty() {
-            return Err(refuse("Velocity takes a command through its bridge, such as: glist"));
-        }
-        return match app.game.command(id, a.text.trim().to_string()).await {
-            Ok(d) => Ok(Json(json!({"ok": true, "result": d}))),
-            Err(e) => Err(refuse(e)),
-        };
-    }
-    if platform.as_ref().and_then(Value::as_str) == Some("folia") {
-        return Err(refuse("Folia cannot run the standard actions: its management protocol answers every call with an internal error"));
-    }
-    let text = |t: &str| json!({"literal": t});
-    let player = || json!({"name": a.player.trim()});
-    let (method, params) = match a.action.as_str() {
-        "message" => ("minecraft:server/system_message", json!([{"message": text(&a.text), "overlay": false}])),
-        "kick" => ("minecraft:players/kick", json!([[{"player": player(), "message": text(if a.text.is_empty() { "Kicked by the owner" } else { &a.text })}]])),
-        "save" => ("minecraft:server/save", json!([true])),
-        "players" => ("minecraft:players", json!([])),
-        "allowlist_add" => ("minecraft:allowlist/add", json!([[player()]])),
-        "allowlist_remove" => ("minecraft:allowlist/remove", json!([[player()]])),
-        "op_add" => ("minecraft:operators/add", json!([[{"player": player(), "permissionLevel": 4, "bypassesPlayerLimit": false}]])),
-        "op_remove" => ("minecraft:operators/remove", json!([[player()]])),
-        "ban_add" => ("minecraft:bans/add", json!([[{"player": player(), "reason": a.text}]])),
-        "ban_remove" => ("minecraft:bans/remove", json!([[player()]])),
-        other => return Err(refuse(format!("{other} is not one of the standard actions"))),
-    };
-    let Some(node) = node_running(&app, id) else { return Err(refuse("no node reports this instance")) };
-    let answer = app.ask(node, id, RequestKind::Action { method: method.into(), params }).await.map_err(|e| ApiError(StatusCode::GATEWAY_TIMEOUT, e))?;
-    if !answer.ok {
-        return Err(refuse(answer.result.as_str().unwrap_or("the action failed").to_string()));
-    }
-    Ok(Json(json!({"ok": true, "result": answer.result})))
 }
 
 // ------------------------------------------------------------------------------------ settings

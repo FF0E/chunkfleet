@@ -11,10 +11,10 @@ import { toast } from "~/components/ui/toast";
 import { request, sentence } from "~/lib/api";
 import { addressProblem, focusFirst } from "~/lib/checks";
 import { invalidateAll } from "~/lib/queries";
-import type { GameMode, Settings } from "~/lib/types";
+import type { Module, Settings } from "~/lib/types";
 
-// AddressesCard sets the two public names the Cloudflare Tunnel publishes and the lobby game mode.
-export function AddressesCard({ settings, modes }: { settings: Settings; modes: GameMode[] }) {
+// AddressesCard sets the two public names the Cloudflare Tunnel publishes and the lobby module.
+export function AddressesCard({ settings, modes }: { settings: Settings; modes: Module[] }) {
   const [panel, setPanel] = useState(settings.panel_url ?? "");
   const [machines, setMachines] = useState(settings.machines_url ?? "");
   const [lobby, setLobby] = useState<string | null>(settings.lobby);
@@ -33,7 +33,7 @@ export function AddressesCard({ settings, modes }: { settings: Settings; modes: 
     <Card>
       <CardHeader>
         <CardTitle>Addresses and lobby</CardTitle>
-        <CardDescription>The public names of the core, and the game mode players join in and return to.</CardDescription>
+        <CardDescription>The public names of the core, and the module players join in and return to.</CardDescription>
       </CardHeader>
       <CardContent>
         <form
@@ -60,7 +60,7 @@ export function AddressesCard({ settings, modes }: { settings: Settings; modes: 
               <FieldDescription>The name agents and bridges use, such as https://machines.example.net. A node can use another address in its own settings.</FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="lobby">Lobby game mode</FieldLabel>
+              <FieldLabel htmlFor="lobby">Lobby module</FieldLabel>
               <Select items={lobbies} value={lobby} onValueChange={(v) => setLobby(v)}>
                 <SelectTrigger id="lobby" className="w-full">
                   <SelectValue placeholder="Choose the lobby" />

@@ -11,10 +11,15 @@ cpu_weight = 400                                     # stays responsive next to 
 render     = ["velocity.toml", "plugins/luckperms/config.yml"]
 managed    = ["plugins/luckperms-velocity.jar"]      # plugins/bridge keeps the saved registry, so only the jar is replaced
 
+[settings.MOTD]
+label   = "Text in the server list"
+help    = "Colours are written like <#09add3> or <green>."
+default = "<#09add3>A Minecraft network"
+
 [settings.ONLINE_MODE]
 label   = "Online mode"
-default = "true"
-help    = "Velocity checks every account with Mojang. Only for a test with an offline client set it to false, and back afterwards."
+help    = "Velocity checks every account with Mojang. Switch it off only for a test with an offline client: without it, anyone can join as anyone."
+default = true
 
 [[files]]
 path   = "plugins/luckperms-velocity.jar"

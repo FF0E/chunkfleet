@@ -11,6 +11,7 @@ use crate::app::App;
 use crate::db::{self, keys};
 use crate::packages::Manifest;
 use crate::resolve::{Pin, software_key, software_sha};
+use crate::settings;
 use anyhow::Result;
 use messages::agent::{BridgeSpec, FileKind, InstanceSpec, List, NodeSettings, PinnedFile, Platform, StoreFile};
 use serde_json::Value;
@@ -42,8 +43,8 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
     let lobby = db::setting(pool, keys::LOBBY).await?;
     let machines = db::setting(pool, keys::MACHINES_URL).await?.unwrap_or_default();
     let network: BTreeMap<String, String> = sqlx::query_as::<_, (String, String)>("SELECT name, value FROM network_values").fetch_all(pool).await?.into_iter().collect();
-    let modes: Vec<(String, String, Value, i32, i64, Uuid)> = sqlx::query_as(
-        "SELECT name, active, setting_values, start_timeout, restart, instance FROM game_modes \
+    let modes: Vec<(String, String, Value, i64, Uuid)> = sqlx::query_as(
+        "SELECT name, active, setting_values, restart, instance FROM game_modes \
          WHERE NOT layer AND switched_on AND persistent_node = $1 AND active IS NOT NULL AND instance IS NOT NULL",
     )
     .bind(node.id)
@@ -53,11 +54,11 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
     let mut waiting = Waiting::new();
     let mut specs = Vec::new();
     let mut used: BTreeMap<String, FileKind> = BTreeMap::new();
-    for (mode, active, mode_values, start_timeout, restart, instance) in modes {
+    for (mode, active, mode_values, restart, instance) in modes {
         let Some((manifest, pinned)): Option<(Value, Option<Value>)> = sqlx::query_as("SELECT manifest, pinned FROM package_versions WHERE sha256 = $1").bind(&active).fetch_optional(pool).await? else {
             continue;
         };
-        let m: Manifest = serde_json::from_value(manifest)?;
+        let m = settings::applied(&serde_json::from_value(manifest)?, &mode_values);
         let Some(platform) = m.platform() else { continue };
         if !m.persistent() {
             waiting.insert(mode, "disposable game modes run once the scheduler of stage two exists".into());
@@ -173,6 +174,7 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
             memory_mb: m.memory_mb(),
             heap_mb: m.heap_mb(),
             cpu_weight: m.cpu_weight,
+            cpu_limit: m.cpus.map(|c| (c * 100.0).round() as u32),
             java,
             software,
             layers: layers.iter().map(|(sha, _, _)| sha.clone()).collect(),
@@ -188,7 +190,7 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
             slots: m.slots,
             forwarding_secret: forwarding.clone(),
             bridge,
-            start_timeout: start_timeout.max(30) as u32,
+            start_timeout: m.start_timeout.unwrap_or(settings::START_TIMEOUT),
         });
     }
     // Velocity first, then the lobby, then the rest: after a cold start the agent starts them in
@@ -214,10 +216,9 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
 
 /// Settings declared by a package, with the owner's values or their defaults.
 fn fill(values: &mut BTreeMap<String, String>, m: &Manifest, set: &Value) {
-    for (name, s) in &m.settings {
-        let v = set.get(name).and_then(Value::as_str).map(String::from).filter(|v| !v.is_empty()).or_else(|| s.default_text());
-        if let Some(v) = v {
-            values.insert(name.clone(), v);
+    for s in settings::own(m) {
+        if let Some(v) = settings::value(set, &s.field).or(s.field.default) {
+            values.insert(s.field.name, v);
         }
     }
 }

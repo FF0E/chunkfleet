@@ -3,15 +3,15 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { AddressesCard } from "~/components/settings/addresses-card";
 import { SecretCard } from "~/components/settings/secret-card";
 import { ValuesCard } from "~/components/settings/values-card";
-import { gameModesQuery, load, queryClient, settingsQuery } from "~/lib/queries";
+import { modulesQuery, load, queryClient, settingsQuery } from "~/lib/queries";
 
 export function clientLoader() {
-  return load(queryClient.query(settingsQuery), queryClient.query(gameModesQuery));
+  return load(queryClient.query(settingsQuery), queryClient.query(modulesQuery));
 }
 
 export default function Settings() {
   const settings = useSuspenseQuery(settingsQuery).data;
-  const modes = useSuspenseQuery(gameModesQuery).data;
+  const modes = useSuspenseQuery(modulesQuery).data;
   return (
     <>
       <title>Settings</title>

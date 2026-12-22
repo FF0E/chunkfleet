@@ -20,7 +20,7 @@ Look for: the admin password printed once; `systemctl status chunkfleet-core` ac
 
 ## 2. The packages start without hand edits
 
-Download the packages from [the test release](https://github.com/FF0E/chunkfleet/releases/tag/test). On Game modes, upload `common-paper.zip` first, then `velocity.zip`, `lobby.zip` and the four `smp-*.zip`. For each game mode choose `node-1` and switch it on. On Settings choose `lobby` as the lobby game mode. Look for: within a few minutes (Paper and Folia are prepared once, which takes about a minute each) every server shows Running on Instances, and the notices are gone. Nothing is edited on the node by hand.
+Download the packages from [the test release](https://github.com/FF0E/chunkfleet/releases/tag/test). On Modules, upload `common-paper.zip` first, then `velocity.zip`, `lobby.zip` and the four `smp-*.zip`. On each module's page choose `node-1` and switch it on. On Settings choose `lobby` as the lobby module. Look for: within a few minutes (Paper and Folia are prepared once, which takes about a minute each) every server shows Running on Instances, and the notices are gone. Nothing is edited on the node by hand.
 
 ## 3. A real account joins and moves around
 
@@ -39,13 +39,13 @@ Also try `sudo systemctl stop chunkfleet-agent`: players notice nothing, and the
 ## 5. A world survives
 
 On the Paper SMP build something, then:
-1. Press Restart on its game mode. Look for: after it is back, the build is there.
+1. Press Restart on its page. Look for: after it is back, the build is there.
 2. Upload a changed `smp-paper.zip`, make it active, and Restart. Look for: the build is there. A new version replaces only the managed paths and the files with placeholders, so change one of those to see it arrive (the LuckPerms layer's configuration, for one); a change elsewhere, such as the motd in `server.properties`, does not reach an existing world, by design.
 3. Switch it off, then on. Look for: the build is there.
 
 ## 6. The panel shows what runs, and why something ended
 
-Look for: Nodes shows `node-1` with its use; Game modes shows the seven packages with their pinned builds; Instances shows every server with its state, players, memory and age.
+Look for: Nodes shows `node-1` with its use; Modules shows the seven packages, and each module's page its pinned build; Instances shows every server with its state, players, memory and age.
 
 For the memory kill: give a test game mode a memory limit it cannot keep, such as `memory = "1G"` and `heap = "900M"` in a copy of `smp-paper/gamemode.toml` under a new name, upload it, switch it on. Look for: on Instances its last end reads "Killed for using too much memory", the notices say so, and its history shows `out_of_memory`.
 
@@ -56,6 +56,12 @@ For the memory kill: give a test game mode a memory limit it cannot keep, such a
 On a second machine, add `node-2` on Nodes and run its command there. Give it a game address that the first machine can reach (the private or WireGuard address), and in its port range open the firewall for the first machine only. Move the lobby and two SMPs to `node-2`: switch each off, choose `node-2`, switch it on (each starts a fresh world there; the old world stays on `node-1`). Look for: checks 3 to 5 again, with the servers on `node-2`. Servers with LuckPerms on `node-2` need to reach PostgreSQL on the first machine, so PostgreSQL must listen on the private address too.
 
 **Owner only:** a second physical machine and the network between the two.
+
+## 8. Settings and controls
+
+1. On the page of `smp-paper` set a core limit and a priority. Look for: the instance's page shows them within seconds, and nobody is disconnected.
+2. Change its memory, player limit and difficulty. Look for: the page says that a restart is due, and after it the new values count.
+3. With two players online, open the SMP's instance and bring one of them there from the lobby. Then send them back, move them to another SMP, message them and kick them.
 
 ## What the build sandbox ran
 
@@ -70,3 +76,4 @@ The sandbox had no systemd of its own, so the tests ran under a systemd booted a
 | 5 | Passed: a world survived a restart, a new package version, and off and on. |
 | 6 | Passed except the memory kill reason, which this sandbox's cgroup layout cannot show. |
 | 7 | Passed with a second systemd on the same machine standing in for a second node. |
+| 8 | Passed with two offline clients. |
