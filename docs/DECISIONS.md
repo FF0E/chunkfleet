@@ -99,6 +99,7 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | Choice | Decision |
 |---|---|
 | Official values | A package keeps the official value of everything that needs no change. The first version of the packages changed more, such as `kick-existing-players` in Velocity or the Nether and the End in the lobby. One of those changes was a mistake: with LuckPerms' `auto-op: true`, a player whom the panel had made an operator lost it again. |
+| Usage statistics | Off in Velocity, the lobby, Paper and Folia (the owner's decision, 22 December 2026). Their files are managed, so this reaches servers that already exist. The SMP on Pumpkin still sends them, because its settings file is made on the server. |
 | Jars in Git | Plugins and mods lie in their module's folder as jars. The `[[files]]` entries, which let the core download a file, remain for files that are too large or may not be passed on. |
 | Pumpkin versions | Pumpkin's download page finds builds through GitHub's release API. A package that names the build, as ours do, is downloaded directly and works without the API. |
 | The allowlist | Minecraft 26.3 turns the allowlist on by default, so every SMP package states `white-list` in its `server.properties`, from its setting. |

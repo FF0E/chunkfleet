@@ -350,7 +350,7 @@ bridge     = true                # Velocity always carries the bridge
 port       = 25565               # the one public port
 cpu_weight = 400                 # stays responsive next to busy servers
 render     = ["velocity.toml", "plugins/luckperms/config.yml"]
-managed    = ["plugins/*.jar"]   # what the plugins save in their folders is never touched
+managed    = ["plugins/*.jar", "plugins/bStats/config.txt"]   # everything else the plugins save is never touched
 ```
 
 The first content consists of six such packages: Velocity, the lobby on Pumpkin, and the SMP on Paper, Folia, Fabric and Pumpkin. A shared layer comes on top for what several of them have in common.
