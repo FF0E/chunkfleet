@@ -11,7 +11,7 @@
 //!   agent/        the agent, its configuration, the last complete list and its state (root only)
 //! ```
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -71,43 +71,5 @@ impl Paths {
             self.instances()
         };
         parent.join(id.to_string())
-    }
-}
-
-/// Whether a relative path from a module or the core stays inside its folder: no absolute
-/// path, no `..`, nothing empty.
-pub fn is_local(path: &str) -> bool {
-    let p = Path::new(path);
-    !path.is_empty()
-        && !p.is_absolute()
-        && p.components()
-            .all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
-}
-
-/// The SHA-256 becomes a file name, so it must be nothing else.
-pub fn is_sha256(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn local_paths() {
-        for ok in ["plugins/", "plugins/LuckPerms/config.yml", "server.properties", "./a"] {
-            assert!(is_local(ok), "{ok}");
-        }
-        for bad in ["", "/etc/passwd", "../x", "plugins/../../x", "a/../b"] {
-            assert!(!is_local(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn sha256_names() {
-        assert!(is_sha256(&"a".repeat(64)));
-        assert!(!is_sha256(&"A".repeat(64)));
-        assert!(!is_sha256("../../etc/passwd"));
-        assert!(!is_sha256(&"a".repeat(63)));
     }
 }

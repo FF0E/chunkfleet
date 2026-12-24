@@ -187,7 +187,7 @@ impl Agent {
             .chain(&spec.render)
             .chain(&spec.managed)
         {
-            if !crate::paths::is_local(p) {
+            if !messages::files::is_local(p) {
                 bail!("the path {p:?} would leave the instance folder");
             }
         }
@@ -269,7 +269,11 @@ impl Agent {
             else {
                 bail!("the module names {rel} for placeholders, but holds no such text file");
             };
-            missing.extend(render::names(&text).into_iter().filter(|n| !values.contains_key(n)));
+            missing.extend(
+                placeholders::names(&text)
+                    .into_iter()
+                    .filter(|n| !values.contains_key(n)),
+            );
         }
         if !missing.is_empty() {
             bail!(

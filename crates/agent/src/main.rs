@@ -17,7 +17,6 @@ mod msmp;
 mod paths;
 mod profile;
 mod props;
-mod render;
 mod state;
 mod store;
 mod systemd;

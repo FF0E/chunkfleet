@@ -1,4 +1,5 @@
-//! Message formats shared by the core, the agent and the lobby plugin.
+//! Message formats shared by the core, the agent and the lobby plugin, and the few rules that the core and
+//! the agent must read alike.
 //!
 //! The same formats exist once more in Java, in the bridge. The folder `examples/messages`
 //! holds one example of each message, and the tests on both sides read it, so the two
@@ -13,7 +14,9 @@ pub const BUILD: &str = env!("PROJECT_BUILD");
 
 pub mod agent;
 pub mod bridge;
+pub mod files;
 pub mod menu;
+pub mod placeholders;
 
 /// The plugin channel on which Velocity's bridge passes the list of modules to the lobby.
 pub fn menu_channel() -> String {

@@ -16,17 +16,18 @@ use crate::helper::{self, Job, Prepare};
 use crate::link::{Config, Link, Outcome};
 use crate::listen::{self, Placement};
 use crate::metrics::{self, Cpu};
+use crate::msmp;
 use crate::paths::Paths;
 use crate::profile;
 use crate::state::{Saved, State, free_port, write_private};
 use crate::store::Store;
 use crate::systemd;
-use crate::{msmp, render};
 use anyhow::{Context, Result, bail};
 use messages::agent::{
     ACTIONS, Answer, Exit, ExitKind, Facts, InstanceReport, InstanceSpec, List, NodeSettings, PROTOCOL, Platform,
     Request, RequestKind, State as St, StoreFile, Sync,
 };
+use messages::placeholders;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::hash::{Hash, Hasher};

@@ -7,10 +7,11 @@
 
 use crate::decide::crash_delay;
 use crate::link::{Config, Link};
-use crate::paths::{Paths, is_sha256};
+use crate::paths::Paths;
 use crate::unpack;
 use anyhow::{Context, Result};
 use messages::agent::{FileKind, StoreFile};
+use messages::files::is_sha256;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Condvar, Mutex};

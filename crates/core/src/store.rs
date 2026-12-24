@@ -59,7 +59,7 @@ impl Store {
     }
 
     pub fn has(&self, sha256: &str) -> bool {
-        crate::modules::is_sha256(sha256) && self.path(sha256).is_file()
+        messages::files::is_sha256(sha256) && self.path(sha256).is_file()
     }
 
     /// Moves a finished temporary file into the store under its fingerprint.

@@ -141,7 +141,7 @@ fn prepare(p: &Prepare) -> Result<()> {
         let path = p.dir.join(rel);
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("the module names {rel} for placeholders, but has no such text file"))?;
-        match crate::render::fill(&text, &p.values) {
+        match messages::placeholders::fill(&text, &p.values) {
             Ok(filled) => std::fs::write(&path, filled)?,
             Err(missing) => bail!("{rel} needs values for {}", missing.join(", ")),
         }

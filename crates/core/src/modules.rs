@@ -6,6 +6,8 @@
 use crate::fields::{Field, Kind};
 use anyhow::{Context, Result, anyhow, bail};
 use messages::agent::{ExtraPort, Platform};
+use messages::files::{is_local, is_sha256};
+use messages::placeholders::{self, AGENT_VALUES};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -17,8 +19,6 @@ const OLD_FILE: &str = "gamemode.toml";
 /// A zip may unpack to at most this much, against zip bombs.
 const MAX_UNPACKED: u64 = 4 << 30;
 const MAX_ENTRIES: usize = 200_000;
-/// Placeholders the agent fills itself. GAME_MODE is the earlier name of MODULE.
-pub const AGENT_VALUES: &[&str] = &["PORT", "ADDRESS", "INSTANCE_ID", "MODULE", "GAME_MODE", "SLOTS"];
 
 /// `module.toml` as written.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -246,22 +246,7 @@ pub fn valid_name(s: &str) -> bool {
 
 /// Settings are placeholders, so they are capital letters, digits and underscores.
 pub fn valid_setting(s: &str) -> bool {
-    s.len() <= 64
-        && s.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-        && s.chars()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-}
-
-pub fn is_local(path: &str) -> bool {
-    let p = Path::new(path);
-    !path.is_empty()
-        && !p.is_absolute()
-        && p.components()
-            .all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
-}
-
-pub fn is_sha256(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    s.len() <= 64 && placeholders::is_name(s)
 }
 
 /// Reads and checks a description.
@@ -452,13 +437,16 @@ pub fn inspect(path: &Path) -> Result<Inspected> {
     }
     let text = read_entry(&mut zip, FILE).with_context(|| format!("the zip has no {FILE} at its top"))?;
     let manifest = parse(&text)?;
-    let mut placeholders = BTreeSet::new();
+    let mut found = BTreeSet::new();
     for rel in &manifest.render {
         if let Ok(text) = read_entry(&mut zip, rel) {
-            placeholders.extend(names(&text));
+            found.extend(placeholders::names(&text));
         }
     }
-    Ok(Inspected { manifest, placeholders })
+    Ok(Inspected {
+        manifest,
+        placeholders: found,
+    })
 }
 
 fn read_entry(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Result<String> {
@@ -467,21 +455,6 @@ fn read_entry(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Result<St
     e.read_to_string(&mut s)
         .with_context(|| format!("{name} is not a text file"))?;
     Ok(s)
-}
-
-/// Placeholder names (`${NAME}` with capital letters, digits and underscores) in a text.
-pub fn names(text: &str) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    let mut rest = text;
-    while let Some(i) = rest.find("${") {
-        rest = &rest[i + 2..];
-        if let Some(end) = rest.find('}')
-            && valid_setting(&rest[..end])
-        {
-            out.insert(rest[..end].to_string());
-        }
-    }
-    out
 }
 
 /// The placeholders that have no setting, address or agent value behind them.
@@ -639,7 +612,7 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
 
     #[test]
     fn placeholders() {
-        let found = names("a ${PG_HOST} b ${lower} ${PORT} ${PORT_VOICE} ${TEAM_SIZE} ${MISSING}");
+        let found = placeholders::names("a ${PG_HOST} b ${lower} ${PORT} ${PORT_VOICE} ${TEAM_SIZE} ${MISSING}");
         let declared = BTreeSet::from(["TEAM_SIZE".to_string()]);
         let network = BTreeSet::from(["PG_HOST".to_string()]);
         let ports = vec![ExtraPort {

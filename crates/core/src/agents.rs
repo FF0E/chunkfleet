@@ -261,7 +261,7 @@ async fn binary(Path(arch): Path<String>) -> Response {
 /// uses the same way to the core that its install command used.
 async fn install_script(headers: HeaderMap) -> Response {
     let core = request_origin(&headers);
-    let script = include_str!("install-agent.sh")
+    let script = include_str!("../../../scripts/install-agent.sh")
         .replace("{{CORE}}", &core)
         .replace("{{NAME}}", messages::NAME);
     ([(header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8")], script).into_response()

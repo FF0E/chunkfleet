@@ -2,8 +2,15 @@
 //! letters, digits and underscores count, so other `${...}` text is left alone. A name without a
 //! value is an error rather than left in place, so a typo or a missing setting never reaches a
 //! server's files unnoticed. Filled values are not read again, so a value may hold `${`.
+//!
+//! The core finds the names when a module is uploaded and the agent fills them in at every start,
+//! so both use this one reading of a text.
 
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The placeholders the agent fills itself, which win over values of the same name from the list. It also
+/// fills `PORT_<NAME>` for every extra port.
+pub const AGENT_VALUES: &[&str] = &["PORT", "ADDRESS", "INSTANCE_ID", "MODULE", "SLOTS"];
 
 /// Every placeholder name in the text.
 pub fn names(text: &str) -> BTreeSet<String> {
@@ -41,7 +48,7 @@ fn scan(text: &str, mut f: impl FnMut(&str) -> Option<String>) -> String {
         let after = &rest[start + 2..];
         let end = after.find('}');
         let name = end.map(|e| &after[..e]);
-        match name.filter(|n| valid(n)) {
+        match name.filter(|n| is_name(n)) {
             Some(n) => {
                 match f(n) {
                     Some(v) => out.push_str(&v),
@@ -59,7 +66,8 @@ fn scan(text: &str, mut f: impl FnMut(&str) -> Option<String>) -> String {
     out
 }
 
-fn valid(name: &str) -> bool {
+/// Whether a name can be a placeholder: capital letters, digits and underscores, starting with a letter.
+pub fn is_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|c| c.is_ascii_uppercase())
         && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
