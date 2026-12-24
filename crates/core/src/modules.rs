@@ -44,7 +44,11 @@ pub struct Manifest {
     /// The exact build of that version: a number for Paper, Folia and Velocity, the versions of the loader
     /// and the installer for Fabric, what follows the plus sign for Pumpkin. Without it the core takes the
     /// newest stable one when this version of the module first becomes active.
-    #[serde(default, deserialize_with = "text_or_number", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "text_or_number",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub build: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
@@ -141,7 +145,12 @@ impl Setting {
             Kind::Choice
         } else if matches!(self.default, Some(toml::Value::Boolean(_))) {
             Kind::Switch
-        } else if decimal || matches!(self.default, Some(toml::Value::Integer(_))) || self.min.is_some() || self.max.is_some() || self.step.is_some() {
+        } else if decimal
+            || matches!(self.default, Some(toml::Value::Integer(_)))
+            || self.min.is_some()
+            || self.max.is_some()
+            || self.step.is_some()
+        {
             Kind::Number
         } else {
             Kind::Text
@@ -196,7 +205,10 @@ impl Manifest {
             .iter()
             .filter_map(|p| {
                 let (name, proto) = p.split_once('/').unwrap_or((p, "tcp"));
-                Some(ExtraPort { name: name.to_uppercase(), udp: proto.eq_ignore_ascii_case("udp") })
+                Some(ExtraPort {
+                    name: name.to_uppercase(),
+                    udp: proto.eq_ignore_ascii_case("udp"),
+                })
             })
             .collect()
     }
@@ -234,12 +246,18 @@ pub fn valid_name(s: &str) -> bool {
 
 /// Settings are placeholders, so they are capital letters, digits and underscores.
 pub fn valid_setting(s: &str) -> bool {
-    s.len() <= 64 && s.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && s.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    s.len() <= 64
+        && s.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && s.chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
 pub fn is_local(path: &str) -> bool {
     let p = Path::new(path);
-    !path.is_empty() && !p.is_absolute() && p.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+    !path.is_empty()
+        && !p.is_absolute()
+        && p.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
 }
 
 pub fn is_sha256(s: &str) -> bool {
@@ -255,7 +273,10 @@ pub fn parse(text: &str) -> Result<Manifest> {
 
 fn check(m: &Manifest) -> Result<()> {
     if !valid_name(&m.name) {
-        bail!("{FILE}: the name {:?} must be lowercase words joined by hyphens, at most 32 characters", m.name);
+        bail!(
+            "{FILE}: the name {:?} must be lowercase words joined by hyphens, at most 32 characters",
+            m.name
+        );
     }
     for p in m.render.iter().chain(&m.managed).chain(m.files.iter().map(|f| &f.path)) {
         if !is_local(p) {
@@ -263,7 +284,10 @@ fn check(m: &Manifest) -> Result<()> {
         }
     }
     for p in &m.managed {
-        if p.trim_end_matches('/').rsplit_once('/').is_some_and(|(folder, _)| folder.contains('*')) {
+        if p.trim_end_matches('/')
+            .rsplit_once('/')
+            .is_some_and(|(folder, _)| folder.contains('*'))
+        {
             bail!("{FILE}: in the managed path {p:?} only the file name may have a *, as in \"plugins/*.jar\"");
         }
     }
@@ -272,15 +296,23 @@ fn check(m: &Manifest) -> Result<()> {
             bail!("{FILE}: the file {} needs an http or https address", f.path);
         }
         if !is_sha256(&f.sha256) {
-            bail!("{FILE}: the file {} needs its SHA-256 as 64 lowercase hexadecimal digits", f.path);
+            bail!(
+                "{FILE}: the file {} needs its SHA-256 as 64 lowercase hexadecimal digits",
+                f.path
+            );
         }
     }
     for (name, s) in &m.settings {
         if !valid_setting(name) {
-            bail!("{FILE}: the setting {name} must be capital letters, digits and underscores, as its placeholder ${{{name}}} is");
+            bail!(
+                "{FILE}: the setting {name} must be capital letters, digits and underscores, as its placeholder ${{{name}}} is"
+            );
         }
         if let Some(d) = &s.default
-            && !matches!(d, toml::Value::String(_) | toml::Value::Integer(_) | toml::Value::Float(_) | toml::Value::Boolean(_))
+            && !matches!(
+                d,
+                toml::Value::String(_) | toml::Value::Integer(_) | toml::Value::Float(_) | toml::Value::Boolean(_)
+            )
         {
             bail!("{FILE}: the default of {name} must be a string, a number, true or false");
         }
@@ -300,17 +332,28 @@ fn check(m: &Manifest) -> Result<()> {
         }
     }
     if m.layer {
-        for (what, set) in [("platform", m.platform.is_some()), ("version", m.version.is_some()), ("memory", m.memory.is_some()), ("persistent", m.persistent.is_some())] {
+        for (what, set) in [
+            ("platform", m.platform.is_some()),
+            ("version", m.version.is_some()),
+            ("memory", m.memory.is_some()),
+            ("persistent", m.persistent.is_some()),
+        ] {
             if set {
                 bail!("{FILE}: a shared layer cannot run by itself, so it has no {what}");
             }
         }
         return Ok(());
     }
-    let platform = m.platform.as_deref().context(format!("{FILE}: platform is missing: paper, folia, fabric, forge, neoforge, pumpkin or velocity"))?;
-    let platform = platform_of(platform).with_context(|| format!("{FILE}: unknown platform {platform:?}: paper, folia, fabric, forge, neoforge, pumpkin or velocity"))?;
+    let platform = m.platform.as_deref().context(format!(
+        "{FILE}: platform is missing: paper, folia, fabric, forge, neoforge, pumpkin or velocity"
+    ))?;
+    let platform = platform_of(platform).with_context(|| {
+        format!("{FILE}: unknown platform {platform:?}: paper, folia, fabric, forge, neoforge, pumpkin or velocity")
+    })?;
     if m.version.as_deref().is_none_or(|v| v.trim().is_empty()) {
-        bail!("{FILE}: version is missing: Minecraft's version for the Java servers, the program's own for Velocity and Pumpkin");
+        bail!(
+            "{FILE}: version is missing: Minecraft's version for the Java servers, the program's own for Velocity and Pumpkin"
+        );
     }
     if let Some(build) = &m.build {
         if matches!(platform, Platform::Forge | Platform::Neoforge) {
@@ -318,14 +361,25 @@ fn check(m: &Manifest) -> Result<()> {
         }
         let most = if platform == Platform::Fabric { 2 } else { 1 };
         let versions: Vec<&str> = build.split(' ').collect();
-        if versions.len() > most || versions.iter().any(|v| v.is_empty() || !v.chars().all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))) {
-            bail!("{FILE}: the build {build:?} must be a build's number or version, such as 277, or Fabric's loader and installer, such as \"0.20.1 2.0.1\"");
+        if versions.len() > most
+            || versions
+                .iter()
+                .any(|v| v.is_empty() || !v.chars().all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c)))
+        {
+            bail!(
+                "{FILE}: the build {build:?} must be a build's number or version, such as 277, or Fabric's loader and installer, such as \"0.20.1 2.0.1\""
+            );
         }
     }
     if m.persistent.is_none() {
-        bail!("{FILE}: persistent is missing: true keeps one folder for good, false starts every instance from a fresh copy");
+        bail!(
+            "{FILE}: persistent is missing: true keeps one folder for good, false starts every instance from a fresh copy"
+        );
     }
-    let memory = m.memory.as_deref().context(format!("{FILE}: memory is missing, such as \"4G\""))?;
+    let memory = m
+        .memory
+        .as_deref()
+        .context(format!("{FILE}: memory is missing, such as \"4G\""))?;
     match size_mb(memory) {
         Some(mb) if mb >= 256 => {}
         _ => bail!("{FILE}: memory {memory:?} must be at least 256M, written like \"4G\" or \"512M\""),
@@ -351,7 +405,9 @@ fn check(m: &Manifest) -> Result<()> {
         bail!("{FILE}: only Velocity has a bridge in stage one; the Paper bridge comes with the first minigame");
     }
     if matches!(platform, Platform::Forge | Platform::Neoforge) && m.start.is_empty() {
-        bail!("{FILE}: Forge and NeoForge start from the files in their zip: set start, such as [\"java\", \"@user_jvm_args.txt\", \"@libraries/.../unix_args.txt\", \"nogui\"]");
+        bail!(
+            "{FILE}: Forge and NeoForge start from the files in their zip: set start, such as [\"java\", \"@user_jvm_args.txt\", \"@libraries/.../unix_args.txt\", \"nogui\"]"
+        );
     }
     for p in &m.ports {
         let (name, proto) = p.split_once('/').unwrap_or((p, "tcp"));
@@ -408,7 +464,8 @@ pub fn inspect(path: &Path) -> Result<Inspected> {
 fn read_entry(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Result<String> {
     let mut e = zip.by_name(name.trim_start_matches("./"))?;
     let mut s = String::new();
-    e.read_to_string(&mut s).with_context(|| format!("{name} is not a text file"))?;
+    e.read_to_string(&mut s)
+        .with_context(|| format!("{name} is not a text file"))?;
     Ok(s)
 }
 
@@ -428,10 +485,20 @@ pub fn names(text: &str) -> BTreeSet<String> {
 }
 
 /// The placeholders that have no setting, address or agent value behind them.
-pub fn unbacked(placeholders: &BTreeSet<String>, declared: &BTreeSet<String>, network: &BTreeSet<String>, extra_ports: &[ExtraPort]) -> Vec<String> {
+pub fn unbacked(
+    placeholders: &BTreeSet<String>,
+    declared: &BTreeSet<String>,
+    network: &BTreeSet<String>,
+    extra_ports: &[ExtraPort],
+) -> Vec<String> {
     placeholders
         .iter()
-        .filter(|n| !declared.contains(*n) && !network.contains(*n) && !AGENT_VALUES.contains(&n.as_str()) && !extra_ports.iter().any(|p| format!("PORT_{}", p.name) == **n))
+        .filter(|n| {
+            !declared.contains(*n)
+                && !network.contains(*n)
+                && !AGENT_VALUES.contains(&n.as_str())
+                && !extra_ports.iter().any(|p| format!("PORT_{}", p.name) == **n)
+        })
         .cloned()
         .collect()
 }
@@ -458,9 +525,21 @@ managed    = ["plugins/"]
     #[test]
     fn reads_the_designs_examples() {
         let m = parse(SMP).unwrap();
-        assert_eq!((m.memory_mb(), m.heap_mb(), m.platform()), (8192, 6144, Some(Platform::Paper)));
-        assert_eq!((&m.build, parse(&format!("{SMP}build = 277\n")).unwrap().build.as_deref()), (&None, Some("277")));
-        assert_eq!(["1536M", "2G", "4G"].map(|size| parse(&SMP.replace("8G", size)).unwrap().heap_mb()), [1024, 1408, 3072]);
+        assert_eq!(
+            (m.memory_mb(), m.heap_mb(), m.platform()),
+            (8192, 6144, Some(Platform::Paper))
+        );
+        assert_eq!(
+            (
+                &m.build,
+                parse(&format!("{SMP}build = 277\n")).unwrap().build.as_deref()
+            ),
+            (&None, Some("277"))
+        );
+        assert_eq!(
+            ["1536M", "2G", "4G"].map(|size| parse(&SMP.replace("8G", size)).unwrap().heap_mb()),
+            [1024, 1408, 3072]
+        );
         assert!(parse(&format!("{SMP}build = \"0.20.1 2.0.1\"\n").replace("\"paper\"", "\"fabric\"")).is_ok());
         let v = parse("name = \"velocity\"\nplatform = \"velocity\"\nversion = \"4.4.1\"\nmemory = \"1G\"\nslots = 500\npersistent = true\nbridge = true\nport = 25565\ncpu_weight = 400\n").unwrap();
         assert_eq!(v.heap_mb(), 512);
@@ -483,7 +562,13 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
 "#;
         let m = parse(bw).unwrap();
         assert_eq!(m.settings["TEAM_SIZE"].default_text().as_deref(), Some("4"));
-        assert_eq!(m.extra_ports(), vec![ExtraPort { name: "VOICE".into(), udp: true }]);
+        assert_eq!(
+            m.extra_ports(),
+            vec![ExtraPort {
+                name: "VOICE".into(),
+                udp: true
+            }]
+        );
     }
 
     #[test]
@@ -500,25 +585,54 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
             (format!("{SMP}build = \"../277\"\n"), "must be a build's number"),
             (format!("{SMP}build = \"0.20.1 2.0.1\"\n"), "must be a build's number"),
             (format!("{SMP}cpus = 0\n"), "Core limit: use a number from 0.1"),
-            (format!("{SMP}cpu_weight = 20000\n"), "Priority: use a number from 1 to 10000"),
-            (format!("{SMP}[settings.MAP]\nlabel = \"Map\"\noptions = [\"desert\"]\ndefault = \"castle\"\n"), "choose one of desert"),
-            (format!("{SMP}[settings.VIEW]\nlabel = \"View\"\ndefault = 40\nmin = 3\nmax = 32\n"), "from 3 to 32"),
+            (
+                format!("{SMP}cpu_weight = 20000\n"),
+                "Priority: use a number from 1 to 10000",
+            ),
+            (
+                format!("{SMP}[settings.MAP]\nlabel = \"Map\"\noptions = [\"desert\"]\ndefault = \"castle\"\n"),
+                "choose one of desert",
+            ),
+            (
+                format!("{SMP}[settings.VIEW]\nlabel = \"View\"\ndefault = 40\nmin = 3\nmax = 32\n"),
+                "from 3 to 32",
+            ),
         ];
         for (text, want) in cases {
             let err = parse(&text).unwrap_err().to_string();
             assert!(err.contains(want), "{want:?} not in {err:?}");
         }
         assert!(parse("name = \"velocity\"\nplatform = \"velocity\"\nversion = \"4.4.1\"\nmemory = \"1G\"\nslots = 500\npersistent = true\n").unwrap_err().to_string().contains("always carries the bridge"));
-        assert!(parse("name = \"common-paper\"\nlayer = true\npersistent = true\n").unwrap_err().to_string().contains("cannot run by itself"));
+        assert!(
+            parse("name = \"common-paper\"\nlayer = true\npersistent = true\n")
+                .unwrap_err()
+                .to_string()
+                .contains("cannot run by itself")
+        );
         assert!(parse("name = \"common-paper\"\nlayer = true\nrender = [\"plugins/LuckPerms/config.yml\"]\n[settings.LUCKPERMS_DB_PASSWORD]\nlabel = \"Password\"\nsecret = true\n").is_ok());
     }
 
     #[test]
     fn a_settings_kind_follows_from_what_the_module_says() {
-        let text = format!("{SMP}[settings]\nTEXT = {{ label = \"A\" }}\nNUM = {{ label = \"B\", default = 10, min = 3, max = 32 }}\nDEC = {{ label = \"C\", default = 1.5 }}\nON = {{ label = \"D\", default = false }}\nONE = {{ label = \"E\", options = [\"x\", \"y\"] }}\nKEY = {{ label = \"F\", secret = true }}\n");
+        let text = format!(
+            "{SMP}[settings]\nTEXT = {{ label = \"A\" }}\nNUM = {{ label = \"B\", default = 10, min = 3, max = 32 }}\nDEC = {{ label = \"C\", default = 1.5 }}\nON = {{ label = \"D\", default = false }}\nONE = {{ label = \"E\", options = [\"x\", \"y\"] }}\nKEY = {{ label = \"F\", secret = true }}\n"
+        );
         let m = parse(&text).unwrap();
-        let kinds: Vec<Kind> = ["TEXT", "NUM", "DEC", "ON", "ONE", "KEY"].iter().map(|n| m.settings[*n].field(n).kind).collect();
-        assert_eq!(kinds, [Kind::Text, Kind::Number, Kind::Number, Kind::Switch, Kind::Choice, Kind::Secret]);
+        let kinds: Vec<Kind> = ["TEXT", "NUM", "DEC", "ON", "ONE", "KEY"]
+            .iter()
+            .map(|n| m.settings[*n].field(n).kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                Kind::Text,
+                Kind::Number,
+                Kind::Number,
+                Kind::Switch,
+                Kind::Choice,
+                Kind::Secret
+            ]
+        );
         assert_eq!(m.settings["DEC"].field("DEC").check("2.25").as_deref(), Ok("2.25"));
         assert!(m.settings["NUM"].field("NUM").check("2.5").is_err());
     }
@@ -528,8 +642,14 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
         let found = names("a ${PG_HOST} b ${lower} ${PORT} ${PORT_VOICE} ${TEAM_SIZE} ${MISSING}");
         let declared = BTreeSet::from(["TEAM_SIZE".to_string()]);
         let network = BTreeSet::from(["PG_HOST".to_string()]);
-        let ports = vec![ExtraPort { name: "VOICE".into(), udp: true }];
-        assert_eq!(unbacked(&found, &declared, &network, &ports), vec!["MISSING".to_string()]);
+        let ports = vec![ExtraPort {
+            name: "VOICE".into(),
+            udp: true,
+        }];
+        assert_eq!(
+            unbacked(&found, &declared, &network, &ports),
+            vec!["MISSING".to_string()]
+        );
     }
 
     #[test]

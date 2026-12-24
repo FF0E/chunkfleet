@@ -1,0 +1,2 @@
+# Lines of code are at most 120 wide, like the comments. Everything else is rustfmt's standard.
+max_width = 120

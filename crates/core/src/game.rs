@@ -14,7 +14,10 @@
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use messages::agent::State as AgentState;
-use messages::bridge::{self, Action, FromBridge, LiveInstance, LiveState, ModuleEntry, OnlinePlayer, ProblemKind, Registry, ServerState, ToBridge};
+use messages::bridge::{
+    self, Action, FromBridge, LiveInstance, LiveState, ModuleEntry, OnlinePlayer, ProblemKind, Registry, ServerState,
+    ToBridge,
+};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{mpsc, oneshot};
@@ -61,15 +64,47 @@ pub struct Snapshot {
 type Reply = oneshot::Sender<Result<String, String>>;
 
 enum Msg {
-    Agent { node: Uuid, address: String, instances: Vec<Reported> },
-    Modules { modules: Vec<ModuleEntry>, lobby: Option<String>, hidden: HashSet<String> },
-    Connect { instance: Uuid, tx: mpsc::UnboundedSender<ToBridge>, reply: oneshot::Sender<u64> },
-    Bridge { instance: Uuid, msg: FromBridge },
-    Disconnect { instance: Uuid, session: u64 },
-    Snapshot { reply: oneshot::Sender<Snapshot> },
-    Command { instance: Uuid, line: String, reply: Reply },
-    Act { action: Action, players: Vec<Uuid>, to: Option<Uuid>, text: String, reply: Reply },
-    ForgetNode { node: Uuid },
+    Agent {
+        node: Uuid,
+        address: String,
+        instances: Vec<Reported>,
+    },
+    Modules {
+        modules: Vec<ModuleEntry>,
+        lobby: Option<String>,
+        hidden: HashSet<String>,
+    },
+    Connect {
+        instance: Uuid,
+        tx: mpsc::UnboundedSender<ToBridge>,
+        reply: oneshot::Sender<u64>,
+    },
+    Bridge {
+        instance: Uuid,
+        msg: FromBridge,
+    },
+    Disconnect {
+        instance: Uuid,
+        session: u64,
+    },
+    Snapshot {
+        reply: oneshot::Sender<Snapshot>,
+    },
+    Command {
+        instance: Uuid,
+        line: String,
+        reply: Reply,
+    },
+    Act {
+        action: Action,
+        players: Vec<Uuid>,
+        to: Option<Uuid>,
+        text: String,
+        reply: Reply,
+    },
+    ForgetNode {
+        node: Uuid,
+    },
     Tick,
 }
 
@@ -97,7 +132,11 @@ impl Handle {
 
     /// A node's agent reported its instances.
     pub fn agent(&self, node: Uuid, address: String, instances: Vec<Reported>) {
-        let _ = self.tx.send(Msg::Agent { node, address, instances });
+        let _ = self.tx.send(Msg::Agent {
+            node,
+            address,
+            instances,
+        });
     }
 
     /// The modules for the registry, the lobby, and the modules Velocity itself runs, which are
@@ -120,9 +159,21 @@ impl Handle {
     }
 
     /// Does something to players through Velocity: see [`ToBridge::Act`].
-    pub async fn act(&self, action: Action, players: Vec<Uuid>, to: Option<Uuid>, text: String) -> Result<String, String> {
+    pub async fn act(
+        &self,
+        action: Action,
+        players: Vec<Uuid>,
+        to: Option<Uuid>,
+        text: String,
+    ) -> Result<String, String> {
         let (reply, rx) = oneshot::channel();
-        let _ = self.tx.send(Msg::Act { action, players, to, text, reply });
+        let _ = self.tx.send(Msg::Act {
+            action,
+            players,
+            to,
+            text,
+            reply,
+        });
         // Velocity itself gives a server up to 30 seconds to take a player in.
         answer(rx, 35).await
     }
@@ -136,7 +187,15 @@ impl Handle {
     pub async fn serve(&self, instance: Uuid, socket: WebSocket) {
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<ToBridge>();
         let (reply, rx) = oneshot::channel();
-        if self.tx.send(Msg::Connect { instance, tx: out_tx, reply }).is_err() {
+        if self
+            .tx
+            .send(Msg::Connect {
+                instance,
+                tx: out_tx,
+                reply,
+            })
+            .is_err()
+        {
             return;
         }
         let Ok(session) = rx.await else { return };
@@ -218,7 +277,11 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Msg>) {
     while let Some(msg) = rx.recv().await {
         let now = Instant::now();
         match msg {
-            Msg::Agent { node, address, instances } => w.agent(node, &address, instances, now),
+            Msg::Agent {
+                node,
+                address,
+                instances,
+            } => w.agent(node, &address, instances, now),
             Msg::Modules { modules, lobby, hidden } => {
                 w.modules = modules;
                 w.lobby = lobby;
@@ -243,7 +306,19 @@ async fn run(mut rx: mpsc::UnboundedReceiver<Msg>) {
                 let _ = reply.send(w.snapshot(started.elapsed() >= SETTLE));
             }
             Msg::Command { instance, line, reply } => w.ask(Some(instance), reply, |id| ToBridge::Command { id, line }),
-            Msg::Act { action, players, to, text, reply } => w.ask(w.proxy, reply, |id| ToBridge::Act { id, action, players, to, text }),
+            Msg::Act {
+                action,
+                players,
+                to,
+                text,
+                reply,
+            } => w.ask(w.proxy, reply, |id| ToBridge::Act {
+                id,
+                action,
+                players,
+                to,
+                text,
+            }),
             Msg::ForgetNode { node } => {
                 w.entries.retain(|_, e| e.node != Some(node));
             }
@@ -311,7 +386,10 @@ impl World {
         let mut listed = HashSet::new();
         for r in instances {
             listed.insert(r.id);
-            let alive = matches!(r.state, AgentState::Starting | AgentState::Running | AgentState::Stopping);
+            let alive = matches!(
+                r.state,
+                AgentState::Starting | AgentState::Running | AgentState::Stopping
+            );
             let Some(port) = r.port.filter(|_| alive) else {
                 // The agent saw it end, or it never ran: an observed end.
                 self.ended(r.id);
@@ -346,7 +424,12 @@ impl World {
             };
         }
         // The agent knows its node: what it no longer lists does not run there.
-        let gone: Vec<Uuid> = self.entries.iter().filter(|(id, e)| e.node == Some(node) && !listed.contains(id)).map(|(id, _)| *id).collect();
+        let gone: Vec<Uuid> = self
+            .entries
+            .iter()
+            .filter(|(id, e)| e.node == Some(node) && !listed.contains(id))
+            .map(|(id, _)| *id)
+            .collect();
         gone.into_iter().for_each(|id| self.ended(id));
     }
 
@@ -358,7 +441,11 @@ impl World {
                     s.protocol = Some(protocol);
                 }
             }
-            FromBridge::State { state, accepting, players } => {
+            FromBridge::State {
+                state,
+                accepting,
+                players,
+            } => {
                 if let Some(e) = self.entries.get_mut(&instance) {
                     let s = match state {
                         ServerState::Starting => LiveState::Starting,
@@ -377,8 +464,21 @@ impl World {
                 self.online = players;
             }
             FromBridge::Problem { server, kind, detail } => {
-                let since = self.problems.get(&(server, kind)).map(|p| p.since).unwrap_or_else(SystemTime::now);
-                self.problems.insert((server, kind), Problem { server, kind, detail, since, reporter: instance });
+                let since = self
+                    .problems
+                    .get(&(server, kind))
+                    .map(|p| p.since)
+                    .unwrap_or_else(SystemTime::now);
+                self.problems.insert(
+                    (server, kind),
+                    Problem {
+                        server,
+                        kind,
+                        detail,
+                        since,
+                        reporter: instance,
+                    },
+                );
                 self.witnessed_ends();
             }
             FromBridge::Recovered { server, kind } => {
@@ -386,7 +486,15 @@ impl World {
             }
             FromBridge::Result { id, ok, detail } => {
                 if let Some(reply) = self.commands.remove(&id) {
-                    let _ = reply.send(if ok { Ok(detail) } else { Err(if detail.is_empty() { "the command failed".into() } else { detail }) });
+                    let _ = reply.send(if ok {
+                        Ok(detail)
+                    } else {
+                        Err(if detail.is_empty() {
+                            "the command failed".into()
+                        } else {
+                            detail
+                        })
+                    });
                 }
             }
             FromBridge::Goodbye => {
@@ -416,7 +524,9 @@ impl World {
         let gone: Vec<Uuid> = self
             .entries
             .iter()
-            .filter(|(id, e)| e.state == LiveState::Unknown && self.problems.contains_key(&(**id, ProblemKind::Unreachable)))
+            .filter(|(id, e)| {
+                e.state == LiveState::Unknown && self.problems.contains_key(&(**id, ProblemKind::Unreachable))
+            })
             .map(|(id, _)| *id)
             .collect();
         for id in gone {
@@ -433,24 +543,47 @@ impl World {
             .filter(|(_, e)| !self.hidden.contains(&e.module))
             .map(|(id, e)| self.live(*id, e, &counts))
             .collect();
-        let mut modules: Vec<ModuleEntry> = self.modules.iter().filter(|m| !self.hidden.contains(&m.name)).cloned().collect();
+        let mut modules: Vec<ModuleEntry> = self
+            .modules
+            .iter()
+            .filter(|m| !self.hidden.contains(&m.name))
+            .cloned()
+            .collect();
         for m in &mut modules {
             m.players = instances.iter().filter(|i| i.module == m.name).map(|i| i.players).sum();
         }
-        Registry { version: 0, settled, lobby: self.lobby.clone(), modules, instances }
+        Registry {
+            version: 0,
+            settled,
+            lobby: self.lobby.clone(),
+            modules,
+            instances,
+        }
     }
 
     fn closing(&self, module: &str) -> bool {
-        self.modules.iter().find(|m| m.name == module).is_some_and(|m| m.closing)
+        self.modules
+            .iter()
+            .find(|m| m.name == module)
+            .is_some_and(|m| m.closing)
     }
 
     fn snapshot(&self, settled: bool) -> Snapshot {
         let counts = self.counts();
         Snapshot {
-            instances: self.entries.iter().map(|(id, e)| (self.live(*id, e, &counts), e.node)).collect(),
+            instances: self
+                .entries
+                .iter()
+                .map(|(id, e)| (self.live(*id, e, &counts), e.node))
+                .collect(),
             problems: self.problems.values().cloned().collect(),
             bridges: self.sessions.keys().copied().collect(),
-            old_bridges: self.sessions.iter().filter(|(_, s)| s.protocol.is_some_and(|p| p != bridge::PROTOCOL)).map(|(id, _)| *id).collect(),
+            old_bridges: self
+                .sessions
+                .iter()
+                .filter(|(_, s)| s.protocol.is_some_and(|p| p != bridge::PROTOCOL))
+                .map(|(id, _)| *id)
+                .collect(),
             online: self.online.clone(),
             settled,
         }
@@ -478,7 +611,15 @@ mod tests {
     use super::*;
 
     fn reported(id: u128, state: AgentState, ready: bool) -> Reported {
-        Reported { id: Uuid::from_u128(id), module: "smp".into(), slots: 50, bridge: false, port: Some(30000), state, ready }
+        Reported {
+            id: Uuid::from_u128(id),
+            module: "smp".into(),
+            slots: 50,
+            bridge: false,
+            port: Some(30000),
+            state,
+            ready,
+        }
     }
 
     #[test]
@@ -490,7 +631,10 @@ mod tests {
         assert_eq!(w.registry(true).instances[0].state, LiveState::Starting);
         w.agent(node, "10.0.0.2", vec![reported(1, AgentState::Running, true)], t0);
         let r = w.registry(true);
-        assert_eq!((r.instances[0].state, r.instances[0].address.as_str()), (LiveState::Ready, "10.0.0.2:30000"));
+        assert_eq!(
+            (r.instances[0].state, r.instances[0].address.as_str()),
+            (LiveState::Ready, "10.0.0.2:30000")
+        );
         // Nothing heard: the entry stays, as unknown after the tick.
         let later = t0 + QUIET + Duration::from_secs(1);
         for e in w.entries.values_mut() {
@@ -513,7 +657,11 @@ mod tests {
         let node = Uuid::from_u128(9);
         let t0 = Instant::now();
         w.agent(node, "10.0.0.2", vec![reported(1, AgentState::Running, true)], t0);
-        let problem = FromBridge::Problem { server: Uuid::from_u128(1), kind: ProblemKind::Unreachable, detail: "refused".into() };
+        let problem = FromBridge::Problem {
+            server: Uuid::from_u128(1),
+            kind: ProblemKind::Unreachable,
+            detail: "refused".into(),
+        };
         // While its agent reports it running, Velocity's report is only a notice.
         w.bridge(Uuid::from_u128(5), problem.clone(), t0);
         w.witnessed_ends();
@@ -530,18 +678,48 @@ mod tests {
         let node = Uuid::from_u128(9);
         let mut v = reported(5, AgentState::Running, true);
         v.module = "velocity".into();
-        w.agent(node, "127.0.0.1", vec![reported(1, AgentState::Running, true), v], Instant::now());
+        w.agent(
+            node,
+            "127.0.0.1",
+            vec![reported(1, AgentState::Running, true), v],
+            Instant::now(),
+        );
         w.hidden.insert("velocity".into());
-        w.modules = vec![ModuleEntry { name: "smp".into(), label: Some("SMP".into()), icon: None, order: 1, closing: false, players: 0 }];
+        w.modules = vec![ModuleEntry {
+            name: "smp".into(),
+            label: Some("SMP".into()),
+            icon: None,
+            order: 1,
+            closing: false,
+            players: 0,
+        }];
         let before = w.registry(true);
-        let steve = |instance: Option<u128>| OnlinePlayer { id: Uuid::from_u128(77), name: "Steve".into(), instance: instance.map(Uuid::from_u128) };
-        w.bridge(Uuid::from_u128(5), FromBridge::Online { players: vec![steve(Some(1))] }, Instant::now());
+        let steve = |instance: Option<u128>| OnlinePlayer {
+            id: Uuid::from_u128(77),
+            name: "Steve".into(),
+            instance: instance.map(Uuid::from_u128),
+        };
+        w.bridge(
+            Uuid::from_u128(5),
+            FromBridge::Online {
+                players: vec![steve(Some(1))],
+            },
+            Instant::now(),
+        );
         let r = w.registry(true);
         assert_eq!(r.instances.len(), 1);
         assert_eq!((r.instances[0].players, r.modules[0].players), (1, 1));
-        assert!(same(&before, &r), "a player who joins is no reason to send Velocity the list again");
+        assert!(
+            same(&before, &r),
+            "a player who joins is no reason to send Velocity the list again"
+        );
         // Once Velocity is seen to end, nobody is online.
-        w.agent(node, "127.0.0.1", vec![reported(1, AgentState::Running, true)], Instant::now());
+        w.agent(
+            node,
+            "127.0.0.1",
+            vec![reported(1, AgentState::Running, true)],
+            Instant::now(),
+        );
         assert!(w.snapshot(true).online.is_empty() && w.proxy.is_none());
     }
 
@@ -550,19 +728,52 @@ mod tests {
         let mut w = World::default();
         let ask = |w: &mut World| {
             let (reply, rx) = oneshot::channel();
-            w.ask(w.proxy, reply, |id| ToBridge::Act { id, action: Action::Kick, players: vec![], to: None, text: "bye".into() });
+            w.ask(w.proxy, reply, |id| ToBridge::Act {
+                id,
+                action: Action::Kick,
+                players: vec![],
+                to: None,
+                text: "bye".into(),
+            });
             rx
         };
         assert!(ask(&mut w).try_recv().unwrap().unwrap_err().contains("not connected"));
         let velocity = Uuid::from_u128(5);
         let (tx, mut out) = mpsc::unbounded_channel();
-        w.sessions.insert(velocity, Session { id: 1, tx, protocol: None });
-        w.bridge(velocity, FromBridge::Hello { protocol: 1, instance: velocity, version: "0".into(), module: "velocity".into(), slots: 1 }, Instant::now());
+        w.sessions.insert(
+            velocity,
+            Session {
+                id: 1,
+                tx,
+                protocol: None,
+            },
+        );
+        w.bridge(
+            velocity,
+            FromBridge::Hello {
+                protocol: 1,
+                instance: velocity,
+                version: "0".into(),
+                module: "velocity".into(),
+                slots: 1,
+            },
+            Instant::now(),
+        );
         assert_eq!(w.snapshot(true).old_bridges, vec![velocity]);
         w.bridge(velocity, FromBridge::Online { players: vec![] }, Instant::now());
         let mut rx = ask(&mut w);
-        let Some(ToBridge::Act { id, .. }) = out.blocking_recv() else { panic!("no action reached the bridge") };
-        w.bridge(velocity, FromBridge::Result { id, ok: false, detail: "Steve left".into() }, Instant::now());
+        let Some(ToBridge::Act { id, .. }) = out.blocking_recv() else {
+            panic!("no action reached the bridge")
+        };
+        w.bridge(
+            velocity,
+            FromBridge::Result {
+                id,
+                ok: false,
+                detail: "Steve left".into(),
+            },
+            Instant::now(),
+        );
         assert_eq!(rx.try_recv().unwrap(), Err("Steve left".into()));
     }
 }

@@ -76,7 +76,11 @@ pub fn decide(w: &Want, h: &Have, now: Instant) -> Action {
     }
     if h.running {
         // A higher restart number restarts it once: stop now, start again once it is gone.
-        return if w.persistent && w.restart > h.restart && w.complete { Action::Stop } else { Action::Wait };
+        return if w.persistent && w.restart > h.restart && w.complete {
+            Action::Stop
+        } else {
+            Action::Wait
+        };
     }
     if !w.persistent && h.started_once {
         return Action::Wait;
@@ -123,41 +127,260 @@ mod tests {
         let now = Instant::now();
         let later = Some(now + Duration::from_secs(60));
         let earlier = Some(now - Duration::from_secs(1));
-        let persistent = Want { listed: true, persistent: true, restart: 2, spec: 5, complete: true, ..Default::default() };
-        let disposable = Want { persistent: false, ..persistent.clone() };
+        let persistent = Want {
+            listed: true,
+            persistent: true,
+            restart: 2,
+            spec: 5,
+            complete: true,
+            ..Default::default()
+        };
+        let disposable = Want {
+            persistent: false,
+            ..persistent.clone()
+        };
         let changed = |w: &Want| Want { spec: 6, ..w.clone() };
-        let off = |w: &Want| Want { offline: true, ..w.clone() };
+        let off = |w: &Want| Want {
+            offline: true,
+            ..w.clone()
+        };
         let h = Have::default;
         let cases: Vec<(&str, Want, Have, Action)> = vec![
             ("wanted and not running", persistent.clone(), h(), Action::Start),
-            ("wanted and running", persistent.clone(), Have { running: true, restart: 2, ..h() }, Action::Wait),
-            ("a restart while running", persistent.clone(), Have { running: true, restart: 1, ..h() }, Action::Stop),
-            ("a restart whose files are on the way", Want { complete: false, ..persistent.clone() }, Have { running: true, restart: 1, ..h() }, Action::Wait),
-            ("anything while stopping", persistent.clone(), Have { running: true, stopping: true, ..h() }, Action::Wait),
-            ("anything while preparing", persistent.clone(), Have { busy: true, ..h() }, Action::Wait),
-            ("switched off while running", Want { listed: false, ..persistent.clone() }, Have { running: true, restart: 2, ..h() }, Action::Stop),
-            ("switched off and stopped", Want { listed: false, ..persistent.clone() }, h(), Action::Wait),
-            ("deleted while running", Want { delete: true, listed: false, ..persistent.clone() }, Have { running: true, ..h() }, Action::Stop),
-            ("deleted and stopped", Want { delete: true, listed: false, ..persistent.clone() }, h(), Action::Remove),
-            ("deleted and removed", Want { delete: true, listed: false, ..persistent.clone() }, Have { removed: true, ..h() }, Action::Wait),
-            ("failed, waiting", persistent.clone(), Have { failed: true, restart: 2, retry_at: later, tried: 5, ..h() }, Action::Wait),
-            ("failed, wait over", persistent.clone(), Have { failed: true, restart: 2, retry_at: earlier, tried: 5, ..h() }, Action::Start),
-            ("failed, then restarted from the panel", Want { restart: 3, ..persistent.clone() }, Have { failed: true, restart: 2, retry_at: later, tried: 5, ..h() }, Action::Start),
-            ("failed, waiting, then a change", changed(&persistent), Have { failed: true, restart: 2, retry_at: later, tried: 5, ..h() }, Action::Start),
-            ("started after a restart", Want { restart: 3, ..persistent.clone() }, Have { restart: 3, ..h() }, Action::Start),
+            (
+                "wanted and running",
+                persistent.clone(),
+                Have {
+                    running: true,
+                    restart: 2,
+                    ..h()
+                },
+                Action::Wait,
+            ),
+            (
+                "a restart while running",
+                persistent.clone(),
+                Have {
+                    running: true,
+                    restart: 1,
+                    ..h()
+                },
+                Action::Stop,
+            ),
+            (
+                "a restart whose files are on the way",
+                Want {
+                    complete: false,
+                    ..persistent.clone()
+                },
+                Have {
+                    running: true,
+                    restart: 1,
+                    ..h()
+                },
+                Action::Wait,
+            ),
+            (
+                "anything while stopping",
+                persistent.clone(),
+                Have {
+                    running: true,
+                    stopping: true,
+                    ..h()
+                },
+                Action::Wait,
+            ),
+            (
+                "anything while preparing",
+                persistent.clone(),
+                Have { busy: true, ..h() },
+                Action::Wait,
+            ),
+            (
+                "switched off while running",
+                Want {
+                    listed: false,
+                    ..persistent.clone()
+                },
+                Have {
+                    running: true,
+                    restart: 2,
+                    ..h()
+                },
+                Action::Stop,
+            ),
+            (
+                "switched off and stopped",
+                Want {
+                    listed: false,
+                    ..persistent.clone()
+                },
+                h(),
+                Action::Wait,
+            ),
+            (
+                "deleted while running",
+                Want {
+                    delete: true,
+                    listed: false,
+                    ..persistent.clone()
+                },
+                Have { running: true, ..h() },
+                Action::Stop,
+            ),
+            (
+                "deleted and stopped",
+                Want {
+                    delete: true,
+                    listed: false,
+                    ..persistent.clone()
+                },
+                h(),
+                Action::Remove,
+            ),
+            (
+                "deleted and removed",
+                Want {
+                    delete: true,
+                    listed: false,
+                    ..persistent.clone()
+                },
+                Have { removed: true, ..h() },
+                Action::Wait,
+            ),
+            (
+                "failed, waiting",
+                persistent.clone(),
+                Have {
+                    failed: true,
+                    restart: 2,
+                    retry_at: later,
+                    tried: 5,
+                    ..h()
+                },
+                Action::Wait,
+            ),
+            (
+                "failed, wait over",
+                persistent.clone(),
+                Have {
+                    failed: true,
+                    restart: 2,
+                    retry_at: earlier,
+                    tried: 5,
+                    ..h()
+                },
+                Action::Start,
+            ),
+            (
+                "failed, then restarted from the panel",
+                Want {
+                    restart: 3,
+                    ..persistent.clone()
+                },
+                Have {
+                    failed: true,
+                    restart: 2,
+                    retry_at: later,
+                    tried: 5,
+                    ..h()
+                },
+                Action::Start,
+            ),
+            (
+                "failed, waiting, then a change",
+                changed(&persistent),
+                Have {
+                    failed: true,
+                    restart: 2,
+                    retry_at: later,
+                    tried: 5,
+                    ..h()
+                },
+                Action::Start,
+            ),
+            (
+                "started after a restart",
+                Want {
+                    restart: 3,
+                    ..persistent.clone()
+                },
+                Have { restart: 3, ..h() },
+                Action::Start,
+            ),
             // A disposable UUID is started exactly once.
             ("disposable, first start", disposable.clone(), h(), Action::Start),
-            ("disposable, ended", disposable.clone(), Have { started_once: true, ..h() }, Action::Wait),
-            ("disposable, ended, then a change", changed(&disposable), Have { started_once: true, ..h() }, Action::Wait),
-            ("disposable, no longer listed while running", Want { listed: false, ..disposable.clone() }, Have { running: true, ..h() }, Action::Stop),
+            (
+                "disposable, ended",
+                disposable.clone(),
+                Have {
+                    started_once: true,
+                    ..h()
+                },
+                Action::Wait,
+            ),
+            (
+                "disposable, ended, then a change",
+                changed(&disposable),
+                Have {
+                    started_once: true,
+                    ..h()
+                },
+                Action::Wait,
+            ),
+            (
+                "disposable, no longer listed while running",
+                Want {
+                    listed: false,
+                    ..disposable.clone()
+                },
+                Have { running: true, ..h() },
+                Action::Stop,
+            ),
             // While the core is unreachable, the stored list starts persistent servers only and
             // never stops or removes anything.
             ("offline, persistent", off(&persistent), h(), Action::Start),
-            ("offline, persistent, running", off(&persistent), Have { running: true, restart: 1, ..h() }, Action::Wait),
+            (
+                "offline, persistent, running",
+                off(&persistent),
+                Have {
+                    running: true,
+                    restart: 1,
+                    ..h()
+                },
+                Action::Wait,
+            ),
             ("offline, disposable", off(&disposable), h(), Action::Wait),
-            ("offline, not listed but running", off(&Want { listed: false, ..persistent.clone() }), Have { running: true, ..h() }, Action::Wait),
-            ("offline, deleted", off(&Want { delete: true, ..persistent.clone() }), h(), Action::Wait),
-            ("offline, failed, waiting", off(&persistent), Have { failed: true, restart: 2, retry_at: later, tried: 5, ..h() }, Action::Wait),
+            (
+                "offline, not listed but running",
+                off(&Want {
+                    listed: false,
+                    ..persistent.clone()
+                }),
+                Have { running: true, ..h() },
+                Action::Wait,
+            ),
+            (
+                "offline, deleted",
+                off(&Want {
+                    delete: true,
+                    ..persistent.clone()
+                }),
+                h(),
+                Action::Wait,
+            ),
+            (
+                "offline, failed, waiting",
+                off(&persistent),
+                Have {
+                    failed: true,
+                    restart: 2,
+                    retry_at: later,
+                    tried: 5,
+                    ..h()
+                },
+                Action::Wait,
+            ),
         ];
         for (name, w, h, want) in cases {
             assert_eq!(decide(&w, &h, now), want, "{name}");
@@ -167,7 +390,14 @@ mod tests {
     #[test]
     fn backoff() {
         let s = Duration::from_secs;
-        for (n, want) in [(1, s(1)), (2, s(2)), (3, s(4)), (9, s(256)), (10, s(300)), (1000, s(300))] {
+        for (n, want) in [
+            (1, s(1)),
+            (2, s(2)),
+            (3, s(4)),
+            (9, s(256)),
+            (10, s(300)),
+            (1000, s(300)),
+        ] {
             assert_eq!(crash_delay(n), want, "crash_delay({n})");
         }
         for n in 1..=100u32 {

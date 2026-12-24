@@ -179,11 +179,17 @@ impl ChunkGenerator for Platform {
         let (bx, bz) = (chunk.x() * 16, chunk.z() * 16);
         // A barrier box one block wider than the platform, then the floor and air inside it,
         // leaves a floor walled by barriers.
-        let (Some((x0, x1)), Some((z0, z1))) = (local(self.x - HALF - 1, self.x + HALF + 1, bx), local(self.z - HALF - 1, self.z + HALF + 1, bz)) else {
+        let (Some((x0, x1)), Some((z0, z1))) = (
+            local(self.x - HALF - 1, self.x + HALF + 1, bx),
+            local(self.z - HALF - 1, self.z + HALF + 1, bz),
+        ) else {
             return;
         };
         chunk.fill_cuboid(x0, FLOOR_Y, z0, x1, FLOOR_Y + WALL, z1, self.barrier);
-        if let (Some((x0, x1)), Some((z0, z1))) = (local(self.x - HALF, self.x + HALF, bx), local(self.z - HALF, self.z + HALF, bz)) {
+        if let (Some((x0, x1)), Some((z0, z1))) = (
+            local(self.x - HALF, self.x + HALF, bx),
+            local(self.z - HALF, self.z + HALF, bz),
+        ) {
             chunk.fill_cuboid(x0, FLOOR_Y, z0, x1, FLOOR_Y, z1, self.floor);
             chunk.fill_cuboid(x0, FLOOR_Y + 1, z0, x1, FLOOR_Y + WALL, z1, 0);
         }
@@ -210,14 +216,28 @@ impl Plugin for Lobby {
     }
 
     fn on_load(&self, context: Context) -> Result<()> {
-        let world = context.get_server().get_world_by_name("minecraft:overworld").ok_or("overworld not found")?;
+        let world = context
+            .get_server()
+            .get_world_by_name("minecraft:overworld")
+            .ok_or("overworld not found")?;
         let spawn = world.get_spawn_location().pos;
         let state = |name| resolve_block_state(name, &[]).ok_or("unknown block");
-        let platform = Platform { x: spawn.x, z: spawn.z, floor: state("minecraft:stone")?, barrier: state("minecraft:barrier")? };
+        let platform = Platform {
+            x: spawn.x,
+            z: spawn.z,
+            floor: state("minecraft:stone")?,
+            barrier: state("minecraft:barrier")?,
+        };
         world.set_chunk_generator(GeneratorManager::register(platform));
         world.set_game_rule(GameRule::SpawnMobs, GameRuleValue::Bool(false));
 
-        context.register_event_handler(MenuUpdate { channel: messages::menu_channel() }, EventPriority::Normal, true)?;
+        context.register_event_handler(
+            MenuUpdate {
+                channel: messages::menu_channel(),
+            },
+            EventPriority::Normal,
+            true,
+        )?;
         context.register_event_handler(Join, EventPriority::Normal, false)?;
         context.register_event_handler(UseItem, EventPriority::Normal, true)?;
         context.register_event_handler(Click, EventPriority::Normal, true)?;

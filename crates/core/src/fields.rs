@@ -46,7 +46,18 @@ pub struct Field {
 
 impl Field {
     pub fn new(name: &str, label: &str, kind: Kind) -> Field {
-        Field { name: name.into(), label: label.into(), help: None, kind, default: None, required: false, min: None, max: None, step: None, options: vec![] }
+        Field {
+            name: name.into(),
+            label: label.into(),
+            help: None,
+            kind,
+            default: None,
+            required: false,
+            min: None,
+            max: None,
+            step: None,
+            options: vec![],
+        }
     }
 
     pub fn help(mut self, help: &str) -> Field {
@@ -80,7 +91,11 @@ impl Field {
         let v = value.trim();
         let wrong = |why: String| Err(format!("{}: {why}", self.label));
         if v.is_empty() {
-            return if self.required { wrong("it cannot stay empty".into()) } else { Ok(String::new()) };
+            return if self.required {
+                wrong("it cannot stay empty".into())
+            } else {
+                Ok(String::new())
+            };
         }
         // Values end up on one line of a configuration file.
         if v.len() > 4096 || v.chars().any(char::is_control) {
@@ -102,7 +117,14 @@ impl Field {
                         Some(range) => wrong(format!("use a number {range}")),
                         None => Ok(n.to_string()),
                     },
-                    Err(_) => wrong(if whole { "use a whole number" } else { "use a number, such as 1.5" }.into()),
+                    Err(_) => wrong(
+                        if whole {
+                            "use a whole number"
+                        } else {
+                            "use a number, such as 1.5"
+                        }
+                        .into(),
+                    ),
                 }
             }
             Kind::Switch if v == "true" || v == "false" => Ok(v.to_string()),
@@ -131,18 +153,44 @@ mod tests {
 
     #[test]
     fn values_are_checked_and_put_in_normal_form() {
-        let slots = Field::new("slots", "Player limit", Kind::Number).range(1.0, 1000.0).required();
-        let cores = Field::new("cpus", "Core limit", Kind::Number).range(0.1, 64.0).step(0.1);
+        let slots = Field::new("slots", "Player limit", Kind::Number)
+            .range(1.0, 1000.0)
+            .required();
+        let cores = Field::new("cpus", "Core limit", Kind::Number)
+            .range(0.1, 64.0)
+            .step(0.1);
         let memory = Field::new("memory", "Memory", Kind::Size).range(256.0, 1e6);
         let mut difficulty = Field::new("DIFFICULTY", "Difficulty", Kind::Choice);
         difficulty.options = vec!["easy".into(), "hard".into()];
         let allowlist = Field::new("ALLOWLIST", "Allowlist", Kind::Switch);
         let motd = Field::new("MOTD", "Greeting", Kind::Text);
-        let good = [(&slots, " 32 ", "32"), (&cores, "1.50", "1.5"), (&cores, "2", "2"), (&cores, "", ""), (&memory, "2048", "2G"), (&memory, "1536m", "1536M"), (&difficulty, "hard", "hard"), (&allowlist, "true", "true"), (&motd, "Hi: \"all\"", "Hi: \"all\"")];
+        let good = [
+            (&slots, " 32 ", "32"),
+            (&cores, "1.50", "1.5"),
+            (&cores, "2", "2"),
+            (&cores, "", ""),
+            (&memory, "2048", "2G"),
+            (&memory, "1536m", "1536M"),
+            (&difficulty, "hard", "hard"),
+            (&allowlist, "true", "true"),
+            (&motd, "Hi: \"all\"", "Hi: \"all\""),
+        ];
         for (f, v, want) in good {
             assert_eq!(f.check(v).as_deref(), Ok(want), "{} {v:?}", f.name);
         }
-        let bad = [(&slots, "", "cannot stay empty"), (&slots, "0", "from 1 to 1000"), (&slots, "2.5", "whole number"), (&slots, "NaN", "whole number"), (&slots, "many", "whole number"), (&cores, "two", "such as 1.5"), (&memory, "100M", "from 256"), (&memory, "lots", "such as 4G"), (&difficulty, "medium", "easy, hard"), (&allowlist, "yes", "true or false"), (&motd, "one\ntwo", "one line")];
+        let bad = [
+            (&slots, "", "cannot stay empty"),
+            (&slots, "0", "from 1 to 1000"),
+            (&slots, "2.5", "whole number"),
+            (&slots, "NaN", "whole number"),
+            (&slots, "many", "whole number"),
+            (&cores, "two", "such as 1.5"),
+            (&memory, "100M", "from 256"),
+            (&memory, "lots", "such as 4G"),
+            (&difficulty, "medium", "easy, hard"),
+            (&allowlist, "yes", "true or false"),
+            (&motd, "one\ntwo", "one line"),
+        ];
         for (f, v, want) in bad {
             let e = f.check(v).unwrap_err();
             assert!(e.contains(want), "{} {v:?}: {want:?} not in {e:?}", f.name);

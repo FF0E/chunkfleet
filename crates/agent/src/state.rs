@@ -40,7 +40,10 @@ pub struct Saved {
 
 impl State {
     pub fn load(path: &Path) -> State {
-        std::fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default()
+        std::fs::read(path)
+            .ok()
+            .and_then(|d| serde_json::from_slice(&d).ok())
+            .unwrap_or_default()
     }
 
     /// Writes the state if it differs from what was saved last. The loop calls this every two seconds,
@@ -79,7 +82,12 @@ pub fn free_port(taken: &BTreeSet<u16>, min: u16, max: u16) -> Option<u16> {
 pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     let tmp = path.with_extension("tmp");
     {
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
         f.write_all(data)?;
         f.sync_all()?;
     }
@@ -94,7 +102,19 @@ mod tests {
     #[test]
     fn ports() {
         let mut s = State::default();
-        s.instances.insert(Uuid::nil(), Saved { persistent: true, port: 30000, management: Some((30001, "x".into())), extra: BTreeMap::new(), started: true, launched: None, slots: None, uses: vec![] });
+        s.instances.insert(
+            Uuid::nil(),
+            Saved {
+                persistent: true,
+                port: 30000,
+                management: Some((30001, "x".into())),
+                extra: BTreeMap::new(),
+                started: true,
+                launched: None,
+                slots: None,
+                uses: vec![],
+            },
+        );
         let taken = s.ports();
         assert_eq!(free_port(&taken, 30000, 30999), Some(30002));
         assert_eq!(free_port(&taken, 30000, 30001), None);
@@ -108,7 +128,19 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         s.save(&path, &mut saved).unwrap();
         assert!(!path.exists(), "nothing changed, so nothing is written");
-        s.instances.insert(Uuid::nil(), Saved { persistent: true, port: 30000, management: None, extra: BTreeMap::new(), started: true, launched: None, slots: None, uses: vec![] });
+        s.instances.insert(
+            Uuid::nil(),
+            Saved {
+                persistent: true,
+                port: 30000,
+                management: None,
+                extra: BTreeMap::new(),
+                started: true,
+                launched: None,
+                slots: None,
+                uses: vec![],
+            },
+        );
         s.save(&path, &mut saved).unwrap();
         assert_eq!(State::load(&path).instances.len(), 1);
         std::fs::remove_file(&path).unwrap();

@@ -18,7 +18,12 @@ pub struct Config {
 
 impl Config {
     pub fn load(path: &std::path::Path) -> Result<Config> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}: run the install command from the Nodes page first", path.display()))?;
+        let text = std::fs::read_to_string(path).with_context(|| {
+            format!(
+                "cannot read {}: run the install command from the Nodes page first",
+                path.display()
+            )
+        })?;
         serde_json::from_str(&text).with_context(|| format!("{} is not valid", path.display()))
     }
 
@@ -57,7 +62,10 @@ impl Link {
                 .build()
                 .into()
         };
-        Link { quick: agent(10), slow: agent(30 * 60) }
+        Link {
+            quick: agent(10),
+            slow: agent(30 * 60),
+        }
     }
 
     pub fn sync(&self, config: &Config, report: &Sync) -> Result<Outcome> {
@@ -78,11 +86,18 @@ impl Link {
     pub fn download(&self, config: &Config, sha256: &str, out: &mut impl Write) -> Result<()> {
         let mut resp = self
             .slow
-            .get(format!("{}/api/agent/store/{sha256}", config.core.trim_end_matches('/')))
+            .get(format!(
+                "{}/api/agent/store/{sha256}",
+                config.core.trim_end_matches('/')
+            ))
             .header("Authorization", format!("Bearer {}", config.token))
             .call()?;
         if resp.status().as_u16() != 200 {
-            bail!("the core answered {} for the store file {sha256}: {}", resp.status(), error_text(&mut resp));
+            bail!(
+                "the core answered {} for the store file {sha256}: {}",
+                resp.status(),
+                error_text(&mut resp)
+            );
         }
         let mut reader = resp.into_body().into_reader();
         let mut hasher = Sha256::new();
@@ -117,20 +132,42 @@ impl Link {
         let mut resp = self
             .quick
             .post(format!("{}/api/agent/enroll", core.trim_end_matches('/')))
-            .send_json(Enroll { token, protocol: messages::agent::PROTOCOL, facts })?;
+            .send_json(Enroll {
+                token,
+                protocol: messages::agent::PROTOCOL,
+                facts,
+            })?;
         if resp.status().as_u16() != 200 {
-            bail!("the core refused the install token ({}): {}", resp.status(), error_text(&mut resp));
+            bail!(
+                "the core refused the install token ({}): {}",
+                resp.status(),
+                error_text(&mut resp)
+            );
         }
-        let e: Enrolled = resp.body_mut().read_json().map_err(|e| anyhow!("unreadable answer from the core: {e}"))?;
+        let e: Enrolled = resp
+            .body_mut()
+            .read_json()
+            .map_err(|e| anyhow!("unreadable answer from the core: {e}"))?;
         Ok(e.token)
     }
 }
 
 /// The reason in an error answer from the core, which sends `{"error": "..."}`.
 fn error_text(resp: &mut ureq::http::Response<ureq::Body>) -> String {
-    let text = resp.body_mut().with_config().limit(4096).read_to_string().unwrap_or_default();
+    let text = resp
+        .body_mut()
+        .with_config()
+        .limit(4096)
+        .read_to_string()
+        .unwrap_or_default();
     serde_json::from_str::<serde_json::Value>(&text)
         .ok()
         .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(String::from))
-        .unwrap_or_else(|| if text.trim().is_empty() { "no reason given".into() } else { text.trim().chars().take(200).collect() })
+        .unwrap_or_else(|| {
+            if text.trim().is_empty() {
+                "no reason given".into()
+            } else {
+                text.trim().chars().take(200).collect()
+            }
+        })
 }

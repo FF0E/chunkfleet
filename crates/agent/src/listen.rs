@@ -13,7 +13,9 @@ use std::time::Duration;
 pub fn answers_status(address: &str, port: u16) -> bool {
     let host = if address == "0.0.0.0" { "127.0.0.1" } else { address };
     let Ok(ip) = host.parse::<IpAddr>() else { return false };
-    let Ok(mut s) = TcpStream::connect_timeout(&SocketAddr::new(ip, port), Duration::from_secs(2)) else { return false };
+    let Ok(mut s) = TcpStream::connect_timeout(&SocketAddr::new(ip, port), Duration::from_secs(2)) else {
+        return false;
+    };
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
     // Handshake (protocol version, address, port, next state 1 = status), then the status request.
@@ -33,7 +35,11 @@ pub fn answers_status(address: &str, port: u16) -> bool {
     // A status answer starts with its length, then packet id 0 and the JSON's length.
     let mut head = [0u8; 8];
     let Ok(n) = s.read(&mut head) else { return false };
-    n >= 3 && head[..n].iter().position(|b| b & 0x80 == 0).is_some_and(|end| head.get(end + 1) == Some(&0x00))
+    n >= 3
+        && head[..n]
+            .iter()
+            .position(|b| b & 0x80 == 0)
+            .is_some_and(|end| head.get(end + 1) == Some(&0x00))
 }
 
 fn varint(out: &mut Vec<u8>, mut n: u32) {
@@ -64,7 +70,12 @@ pub fn listening(pid: u32) -> Vec<SocketAddr> {
     let mut out = Vec::new();
     for (file, v6) in [("/proc/net/tcp", false), ("/proc/net/tcp6", true)] {
         if let Ok(text) = std::fs::read_to_string(format!("/proc/{pid}/{}", file.trim_start_matches("/proc/"))) {
-            out.extend(parse(&text, v6).into_iter().filter(|(_, inode)| inodes.contains(inode)).map(|(a, _)| a));
+            out.extend(
+                parse(&text, v6)
+                    .into_iter()
+                    .filter(|(_, inode)| inodes.contains(inode))
+                    .map(|(a, _)| a),
+            );
         }
     }
     out
@@ -78,9 +89,19 @@ pub fn parse(text: &str, v6: bool) -> Vec<(SocketAddr, String)> {
         if f.len() < 10 || f[3] != "0A" {
             continue; // 0A is LISTEN
         }
-        let Some((ip, port)) = f[1].split_once(':') else { continue };
-        let Ok(port) = u16::from_str_radix(port, 16) else { continue };
-        let ip = if v6 { parse_v6(ip) } else { u32::from_str_radix(ip, 16).ok().map(|n| IpAddr::V4(Ipv4Addr::from(n.swap_bytes()))) };
+        let Some((ip, port)) = f[1].split_once(':') else {
+            continue;
+        };
+        let Ok(port) = u16::from_str_radix(port, 16) else {
+            continue;
+        };
+        let ip = if v6 {
+            parse_v6(ip)
+        } else {
+            u32::from_str_radix(ip, 16)
+                .ok()
+                .map(|n| IpAddr::V4(Ipv4Addr::from(n.swap_bytes())))
+        };
         if let Some(ip) = ip {
             out.push((SocketAddr::new(ip, port), f[9].to_string()));
         }
@@ -126,11 +147,18 @@ pub fn judge(sockets: &[SocketAddr], address: &str, port: u16, ignore: &[u16]) -
     if sockets.iter().any(|s| s.port() == port && Some(normal(s.ip())) == want) {
         return Placement::Right;
     }
-    let elsewhere: Vec<String> = sockets.iter().filter(|s| !ignore.contains(&s.port())).map(|s| SocketAddr::new(normal(s.ip()), s.port()).to_string()).collect();
+    let elsewhere: Vec<String> = sockets
+        .iter()
+        .filter(|s| !ignore.contains(&s.port()))
+        .map(|s| SocketAddr::new(normal(s.ip()), s.port()).to_string())
+        .collect();
     if elsewhere.is_empty() {
         Placement::NotYet
     } else {
-        Placement::Wrong(format!("it listens on {} instead of {address}:{port}", elsewhere.join(", ")))
+        Placement::Wrong(format!(
+            "it listens on {} instead of {address}:{port}",
+            elsewhere.join(", ")
+        ))
     }
 }
 
@@ -144,7 +172,13 @@ mod tests {
     #[test]
     fn parses_proc_tables() {
         let v4 = parse(TCP, false);
-        assert_eq!(v4, vec![("127.0.0.1:30001".parse().unwrap(), "1111".into()), ("0.0.0.0:25565".parse().unwrap(), "2222".into())]);
+        assert_eq!(
+            v4,
+            vec![
+                ("127.0.0.1:30001".parse().unwrap(), "1111".into()),
+                ("0.0.0.0:25565".parse().unwrap(), "2222".into())
+            ]
+        );
         let v6 = parse(TCP6, true);
         assert_eq!(v6[0].0, "[::]:25565".parse().unwrap());
         assert_eq!(normal(v6[1].0.ip()), "127.0.0.1".parse::<IpAddr>().unwrap());
@@ -153,13 +187,30 @@ mod tests {
     #[test]
     fn judges_placement() {
         let s = |list: &[&str]| list.iter().map(|a| a.parse().unwrap()).collect::<Vec<SocketAddr>>();
-        assert_eq!(judge(&s(&["127.0.0.1:30001", "127.0.0.1:30002"]), "127.0.0.1", 30001, &[30002]), Placement::Right);
+        assert_eq!(
+            judge(
+                &s(&["127.0.0.1:30001", "127.0.0.1:30002"]),
+                "127.0.0.1",
+                30001,
+                &[30002]
+            ),
+            Placement::Right
+        );
         assert_eq!(judge(&s(&["[::]:25565"]), "0.0.0.0", 25565, &[]), Placement::Right);
-        assert_eq!(judge(&s(&["127.0.0.1:30002"]), "127.0.0.1", 30001, &[30002]), Placement::NotYet);
+        assert_eq!(
+            judge(&s(&["127.0.0.1:30002"]), "127.0.0.1", 30001, &[30002]),
+            Placement::NotYet
+        );
         assert_eq!(judge(&s(&[]), "10.0.0.2", 30001, &[]), Placement::NotYet);
         // Pumpkin's silent fallback.
-        assert_eq!(judge(&s(&["0.0.0.0:25565"]), "10.0.0.2", 30001, &[30002]), Placement::Wrong("it listens on 0.0.0.0:25565 instead of 10.0.0.2:30001".into()));
+        assert_eq!(
+            judge(&s(&["0.0.0.0:25565"]), "10.0.0.2", 30001, &[30002]),
+            Placement::Wrong("it listens on 0.0.0.0:25565 instead of 10.0.0.2:30001".into())
+        );
         // Every address is not the game address.
-        assert!(matches!(judge(&s(&["0.0.0.0:30001"]), "10.0.0.2", 30001, &[]), Placement::Wrong(_)));
+        assert!(matches!(
+            judge(&s(&["0.0.0.0:30001"]), "10.0.0.2", 30001, &[]),
+            Placement::Wrong(_)
+        ));
     }
 }

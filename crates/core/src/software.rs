@@ -16,11 +16,18 @@ pub const DEFAULT_JAVA: u32 = 25;
 const MAX_DOWNLOAD: u64 = 1 << 30;
 
 async fn json(store: &Store, url: &str) -> Result<Value> {
-    let resp = store.http().get(url).send().await.with_context(|| format!("cannot reach {url}"))?;
+    let resp = store
+        .http()
+        .get(url)
+        .send()
+        .await
+        .with_context(|| format!("cannot reach {url}"))?;
     if !resp.status().is_success() {
         bail!("{url} answered {}", resp.status());
     }
-    resp.json().await.with_context(|| format!("{url} sent something other than JSON"))
+    resp.json()
+        .await
+        .with_context(|| format!("{url} sent something other than JSON"))
 }
 
 /// A build from PaperMC's service, pinned when a version of a module is activated.
@@ -38,7 +45,9 @@ pub struct PaperBuild {
 pub async fn paper_build(store: &Store, project: &str, version: &str, build: Option<&str>) -> Result<PaperBuild> {
     let of_version = format!("{FILL}/{project}/versions/{version}");
     let found = match build {
-        Some(b) => json(store, &format!("{of_version}/builds/{b}")).await.with_context(|| format!("{project} {version} has no build {b}"))?,
+        Some(b) => json(store, &format!("{of_version}/builds/{b}"))
+            .await
+            .with_context(|| format!("{project} {version} has no build {b}"))?,
         None => json(store, &format!("{of_version}/builds"))
             .await?
             .as_array()
@@ -53,10 +62,22 @@ pub async fn paper_build(store: &Store, project: &str, version: &str, build: Opt
     let info = json(store, &of_version).await?;
     Ok(PaperBuild {
         build: found["id"].as_u64().unwrap_or(0),
-        url: dl["url"].as_str().context("a build without a download address")?.to_string(),
-        sha256: dl["checksums"]["sha256"].as_str().context("a build without a SHA-256")?.to_string(),
-        java: info["version"]["java"]["version"]["minimum"].as_u64().map(|v| v as u32).unwrap_or(DEFAULT_JAVA),
-        flags: info["version"]["java"]["flags"]["recommended"].as_array().map(|a| a.iter().filter_map(|f| f.as_str().map(String::from)).collect()).unwrap_or_default(),
+        url: dl["url"]
+            .as_str()
+            .context("a build without a download address")?
+            .to_string(),
+        sha256: dl["checksums"]["sha256"]
+            .as_str()
+            .context("a build without a SHA-256")?
+            .to_string(),
+        java: info["version"]["java"]["version"]["minimum"]
+            .as_u64()
+            .map(|v| v as u32)
+            .unwrap_or(DEFAULT_JAVA),
+        flags: info["version"]["java"]["flags"]["recommended"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|f| f.as_str().map(String::from)).collect())
+            .unwrap_or_default(),
     })
 }
 
@@ -72,9 +93,14 @@ fn adoptium_arch(arch: &str) -> Result<&'static str> {
 /// Downloads the newest Java runtime of a feature version for one architecture, checked against
 /// Adoptium's fingerprint.
 pub async fn java(store: &Store, feature: u32, arch: &str) -> Result<String> {
-    let url = format!("https://api.adoptium.net/v3/assets/latest/{feature}/hotspot?architecture={}&image_type=jre&os=linux&vendor=eclipse", adoptium_arch(arch)?);
+    let url = format!(
+        "https://api.adoptium.net/v3/assets/latest/{feature}/hotspot?architecture={}&image_type=jre&os=linux&vendor=eclipse",
+        adoptium_arch(arch)?
+    );
     let list = json(store, &url).await?;
-    let pkg = &list.get(0).with_context(|| format!("Adoptium has no Java {feature} for {arch}"))?["binary"]["package"];
+    let pkg = &list
+        .get(0)
+        .with_context(|| format!("Adoptium has no Java {feature} for {arch}"))?["binary"]["package"];
     let link = pkg["link"].as_str().context("no download address")?;
     let sha = pkg["checksum"].as_str().context("no checksum")?;
     store.download(link, Some(sha), FileKind::TarGz, MAX_DOWNLOAD).await
@@ -110,7 +136,14 @@ pub async fn fabric_key(store: &Store, game: &str, build: Option<&str>) -> Resul
 /// Fabric's server launcher by its key. Fabric publishes no fingerprint; the core keeps the one it computes.
 pub async fn fabric(store: &Store, key: &str) -> Result<String> {
     let versions = key.strip_prefix("fabric/").context("not one of Fabric's keys")?;
-    store.download(&format!("https://meta.fabricmc.net/v2/versions/loader/{versions}/server/jar"), None, FileKind::File, MAX_DOWNLOAD).await
+    store
+        .download(
+            &format!("https://meta.fabricmc.net/v2/versions/loader/{versions}/server/jar"),
+            None,
+            FileKind::File,
+            MAX_DOWNLOAD,
+        )
+        .await
 }
 
 /// Pumpkin's file name for a processor architecture.
@@ -130,27 +163,39 @@ pub async fn pumpkin_tag(store: &Store, version: &str) -> Result<String> {
     }
     let list = json(store, "https://api.github.com/repos/Pumpkin-MC/Pumpkin/releases?per_page=100").await.context("cannot read Pumpkin's releases from GitHub; a full release tag such as 0.2.2+26.3-26.60 in the module works without it")?;
     list.as_array()
-        .and_then(|a| a.iter().filter_map(|r| r["tag_name"].as_str()).find(|t| t.split('+').next() == Some(version)))
+        .and_then(|a| {
+            a.iter()
+                .filter_map(|r| r["tag_name"].as_str())
+                .find(|t| t.split('+').next() == Some(version))
+        })
         .map(String::from)
         .with_context(|| format!("Pumpkin has no release {version}"))
 }
 
 /// Downloads Pumpkin's program for one architecture.
 pub async fn pumpkin(store: &Store, tag: &str, arch: &str) -> Result<String> {
-    let url = format!("https://github.com/Pumpkin-MC/Pumpkin/releases/download/{}/{}", tag.replace('+', "%2B"), pumpkin_asset(arch)?);
+    let url = format!(
+        "https://github.com/Pumpkin-MC/Pumpkin/releases/download/{}/{}",
+        tag.replace('+', "%2B"),
+        pumpkin_asset(arch)?
+    );
     store.download(&url, None, FileKind::Program, MAX_DOWNLOAD).await
 }
 
 /// Velocity's jar for a build.
 pub async fn plain(store: &Store, b: &PaperBuild) -> Result<String> {
-    store.download(&b.url, Some(&b.sha256), FileKind::File, MAX_DOWNLOAD).await
+    store
+        .download(&b.url, Some(&b.sha256), FileKind::File, MAX_DOWNLOAD)
+        .await
 }
 
 /// Prepares Paper or Folia once: downloads the launcher, runs it in its patch only mode with the
 /// core's own Java, and stores the folder as an archive. The launcher keeps the fixed name
 /// `launcher.jar` inside it, which the agent's profile starts.
 pub async fn prepare_paper(store: &Store, data: &Path, b: &PaperBuild, java_home: &Path) -> Result<String> {
-    let launcher = store.download(&b.url, Some(&b.sha256), FileKind::File, MAX_DOWNLOAD).await?;
+    let launcher = store
+        .download(&b.url, Some(&b.sha256), FileKind::File, MAX_DOWNLOAD)
+        .await?;
     let work = data.join("work").join(format!("prepare-{}", b.sha256));
     let _ = tokio::fs::remove_dir_all(&work).await;
     tokio::fs::create_dir_all(&work).await?;
@@ -181,7 +226,9 @@ pub async fn prepare_paper(store: &Store, data: &Path, b: &PaperBuild, java_home
         Ok(())
     })
     .await??;
-    let sha = store.put_file(&archive, FileKind::TarGz, &format!("prepared from {}", b.url)).await?;
+    let sha = store
+        .put_file(&archive, FileKind::TarGz, &format!("prepared from {}", b.url))
+        .await?;
     let _ = tokio::fs::remove_file(&archive).await;
     let _ = tokio::fs::remove_dir_all(&work).await;
     Ok(sha)
@@ -197,7 +244,12 @@ fn reason(stderr: &[u8]) -> String {
         .rev()
         .find(|l| l.starts_with("Caused by:"))
         .or_else(|| lines.iter().find(|l| l.contains("Exception") || l.contains("Error:")))
-        .or_else(|| lines.iter().rev().find(|l| !l.starts_with("at ") && !l.starts_with("...")))
+        .or_else(|| {
+            lines
+                .iter()
+                .rev()
+                .find(|l| !l.starts_with("at ") && !l.starts_with("..."))
+        })
         .map(|l| l.to_string())
         .unwrap_or_else(|| "no message".to_string())
 }
@@ -236,7 +288,10 @@ mod tests {
     #[test]
     fn reasons() {
         let trace = b"Exception in thread \"main\" java.lang.RuntimeException: x\n\tat a.b(c)\nCaused by: java.net.ConnectException: refused\n\tat d.e(f)\nCaused by: javax.net.ssl.SSLHandshakeException: PKIX path building failed\n\t... 29 more\n";
-        assert_eq!(super::reason(trace), "Caused by: javax.net.ssl.SSLHandshakeException: PKIX path building failed");
+        assert_eq!(
+            super::reason(trace),
+            "Caused by: javax.net.ssl.SSLHandshakeException: PKIX path building failed"
+        );
         assert_eq!(super::reason(b"plain failure\n"), "plain failure");
         assert_eq!(super::reason(b""), "no message");
     }

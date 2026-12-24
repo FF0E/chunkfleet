@@ -28,8 +28,11 @@ pub fn call(port: u16, secret: &str, method: &str, params: Value, timeout: Durat
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
     let mut request = format!("ws://127.0.0.1:{port}/").into_client_request()?;
-    request.headers_mut().insert("Authorization", format!("Bearer {secret}").parse()?);
-    let (mut ws, _) = client(request, stream).map_err(|e| anyhow!("the management interface refused the connection: {e}"))?;
+    request
+        .headers_mut()
+        .insert("Authorization", format!("Bearer {secret}").parse()?);
+    let (mut ws, _) =
+        client(request, stream).map_err(|e| anyhow!("the management interface refused the connection: {e}"))?;
     let params = if params.is_null() { json!([]) } else { params };
     let msg = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
     ws.send(Message::Text(msg.to_string().into()))?;
@@ -42,7 +45,10 @@ pub fn call(port: u16, secret: &str, method: &str, params: Value, timeout: Durat
                 }
                 let _ = ws.close(None);
                 if let Some(err) = v.get("error") {
-                    bail!("{method}: {}", err.get("message").and_then(Value::as_str).unwrap_or("refused"));
+                    bail!(
+                        "{method}: {}",
+                        err.get("message").and_then(Value::as_str).unwrap_or("refused")
+                    );
                 }
                 return Ok(v.get("result").cloned().unwrap_or(Value::Null));
             }

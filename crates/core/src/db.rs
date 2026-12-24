@@ -7,7 +7,12 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 /// The embedded migrations, in order.
-const MIGRATIONS: &[(i32, &str)] = &[(1, include_str!("migrations/0001_panel.sql")), (2, include_str!("migrations/0002_settings.sql")), (3, include_str!("migrations/0003_history.sql")), (4, include_str!("migrations/0004_modules.sql"))];
+const MIGRATIONS: &[(i32, &str)] = &[
+    (1, include_str!("migrations/0001_panel.sql")),
+    (2, include_str!("migrations/0002_settings.sql")),
+    (3, include_str!("migrations/0003_history.sql")),
+    (4, include_str!("migrations/0004_modules.sql")),
+];
 
 pub async fn open(url: &str) -> Result<PgPool> {
     let pool = PgPoolOptions::new()
@@ -26,13 +31,22 @@ pub async fn migrate(pool: &PgPool) -> Result<()> {
         .execute(pool)
         .await?;
     for (version, body) in MIGRATIONS {
-        let done: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM migrations WHERE version = $1)").bind(version).fetch_one(pool).await?;
+        let done: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM migrations WHERE version = $1)")
+            .bind(version)
+            .fetch_one(pool)
+            .await?;
         if done {
             continue;
         }
         let mut tx = pool.begin().await?;
-        sqlx::raw_sql(*body).execute(&mut *tx).await.with_context(|| format!("migration {version}"))?;
-        sqlx::query("INSERT INTO migrations (version) VALUES ($1)").bind(version).execute(&mut *tx).await?;
+        sqlx::raw_sql(*body)
+            .execute(&mut *tx)
+            .await
+            .with_context(|| format!("migration {version}"))?;
+        sqlx::query("INSERT INTO migrations (version) VALUES ($1)")
+            .bind(version)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         tracing::info!("applied migration {version}");
     }
@@ -41,15 +55,20 @@ pub async fn migrate(pool: &PgPool) -> Result<()> {
 
 /// One setting from the settings table.
 pub async fn setting(pool: &PgPool, name: &str) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar("SELECT value FROM settings WHERE name = $1").bind(name).fetch_optional(pool).await?)
+    Ok(sqlx::query_scalar("SELECT value FROM settings WHERE name = $1")
+        .bind(name)
+        .fetch_optional(pool)
+        .await?)
 }
 
 pub async fn set_setting(pool: &PgPool, name: &str, value: &str) -> Result<()> {
-    sqlx::query("INSERT INTO settings (name, value) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value")
-        .bind(name)
-        .bind(value)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "INSERT INTO settings (name, value) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(name)
+    .bind(value)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

@@ -22,16 +22,34 @@ pub struct Notice {
 }
 
 fn n(text: String, link: &str) -> Notice {
-    Notice { text, link: link.to_string() }
+    Notice {
+        text,
+        link: link.to_string(),
+    }
 }
 
 pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
     let mut out = Vec::new();
-    let nodes: Vec<(Uuid, String, bool)> = sqlx::query_as("SELECT id, name, token_hash IS NOT NULL FROM nodes ORDER BY name").fetch_all(&app.pool).await?;
-    let names: HashMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>("SELECT instance, name FROM modules WHERE instance IS NOT NULL").fetch_all(&app.pool).await?.into_iter().collect();
-    let label = |id: &Uuid| names.get(id).map(|m| format!("{m} ({})", short(id))).unwrap_or_else(|| short(id));
+    let nodes: Vec<(Uuid, String, bool)> =
+        sqlx::query_as("SELECT id, name, token_hash IS NOT NULL FROM nodes ORDER BY name")
+            .fetch_all(&app.pool)
+            .await?;
+    let names: HashMap<Uuid, String> =
+        sqlx::query_as::<_, (Uuid, String)>("SELECT instance, name FROM modules WHERE instance IS NOT NULL")
+            .fetch_all(&app.pool)
+            .await?
+            .into_iter()
+            .collect();
+    let label = |id: &Uuid| {
+        names
+            .get(id)
+            .map(|m| format!("{m} ({})", short(id)))
+            .unwrap_or_else(|| short(id))
+    };
     let now = unix_now();
-    let machines = db::setting(&app.pool, keys::MACHINES_URL).await?.unwrap_or_else(|| "CORE".into());
+    let machines = db::setting(&app.pool, keys::MACHINES_URL)
+        .await?
+        .unwrap_or_else(|| "CORE".into());
     {
         let seen = app.seen.lock().unwrap();
         for (id, name, enrolled) in &nodes {
@@ -39,8 +57,14 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
                 continue;
             }
             match seen.get(id) {
-                None if app.started.elapsed() > SILENT * 2 => out.push(n(format!("Node {name} has not called since the core started."), "/nodes")),
-                Some(s) if s.at.elapsed() >= SILENT => out.push(n(format!("Node {name} has been silent for {}.", ago(s.at.elapsed())), "/nodes")),
+                None if app.started.elapsed() > SILENT * 2 => out.push(n(
+                    format!("Node {name} has not called since the core started."),
+                    "/nodes",
+                )),
+                Some(s) if s.at.elapsed() >= SILENT => out.push(n(
+                    format!("Node {name} has been silent for {}.", ago(s.at.elapsed())),
+                    "/nodes",
+                )),
                 _ => {}
             }
             let Some(s) = seen.get(id) else { continue };
@@ -56,14 +80,32 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
                 if i.state == State::Failed
                     && let Some(e) = &i.error
                 {
-                    out.push(n(format!("{} on node {name} does not start: {e}", label(&i.id)), "/instances"));
+                    out.push(n(
+                        format!("{} on node {name} does not start: {e}", label(&i.id)),
+                        "/instances",
+                    ));
                 }
                 if let Some(exit) = &i.last_exit
                     && now - exit.at < CRASH_SHOWN
                 {
                     match exit.kind {
-                        ExitKind::OutOfMemory => out.push(n(format!("{} on node {name} was killed for using more memory than its limit, {} ago.", label(&i.id), ago(Duration::from_secs((now - exit.at) as u64))), "/instances")),
-                        ExitKind::Crash => out.push(n(format!("{} on node {name} crashed {} ago: {}.", label(&i.id), ago(Duration::from_secs((now - exit.at) as u64)), exit.detail), "/instances")),
+                        ExitKind::OutOfMemory => out.push(n(
+                            format!(
+                                "{} on node {name} was killed for using more memory than its limit, {} ago.",
+                                label(&i.id),
+                                ago(Duration::from_secs((now - exit.at) as u64))
+                            ),
+                            "/instances",
+                        )),
+                        ExitKind::Crash => out.push(n(
+                            format!(
+                                "{} on node {name} crashed {} ago: {}.",
+                                label(&i.id),
+                                ago(Duration::from_secs((now - exit.at) as u64)),
+                                exit.detail
+                            ),
+                            "/instances",
+                        )),
                         ExitKind::Clean => {}
                     }
                 }
@@ -72,10 +114,23 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
     }
     let live = app.game.snapshot().await;
     for p in &live.problems {
-        let since = p.since.duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(now);
+        let since = p
+            .since
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(now);
         let text = match p.kind {
-            ProblemKind::Unreachable => format!("Velocity cannot reach {}: {}. A closed firewall is the usual cause. Since {} ago.", label(&p.server), p.detail, ago(Duration::from_secs((now - since).max(0) as u64))),
-            ProblemKind::LoginRefused => format!("{} refused a login through Velocity: {}. A wrong forwarding secret is the usual cause.", label(&p.server), p.detail),
+            ProblemKind::Unreachable => format!(
+                "Velocity cannot reach {}: {}. A closed firewall is the usual cause. Since {} ago.",
+                label(&p.server),
+                p.detail,
+                ago(Duration::from_secs((now - since).max(0) as u64))
+            ),
+            ProblemKind::LoginRefused => format!(
+                "{} refused a login through Velocity: {}. A wrong forwarding secret is the usual cause.",
+                label(&p.server),
+                p.detail
+            ),
         };
         out.push(n(text, "/instances"));
     }
@@ -87,16 +142,30 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
     }
     let running: HashSet<&String> = {
         let seen = app.seen.lock().unwrap();
-        seen.values().flat_map(|s| &s.report.instances).filter(|i| matches!(i.state, State::Running | State::Starting)).filter_map(|i| names.get(&i.id)).collect()
+        seen.values()
+            .flat_map(|s| &s.report.instances)
+            .filter(|i| matches!(i.state, State::Running | State::Starting))
+            .filter_map(|i| names.get(&i.id))
+            .collect()
     };
     for (module, why) in app.waiting.lock().unwrap().values().flatten() {
-        let how = if running.contains(module) { "keeps running as it is until its new version is ready" } else { "is switched on but not running yet" };
+        let how = if running.contains(module) {
+            "keeps running as it is until its new version is ready"
+        } else {
+            "is switched on but not running yet"
+        };
         out.push(n(format!("{module} {how}: {why}."), "/modules"));
     }
-    let modules: Vec<(String, bool, Option<Uuid>, bool)> = sqlx::query_as("SELECT name, switched_on, persistent_node, layer FROM modules ORDER BY name").fetch_all(&app.pool).await?;
+    let modules: Vec<(String, bool, Option<Uuid>, bool)> =
+        sqlx::query_as("SELECT name, switched_on, persistent_node, layer FROM modules ORDER BY name")
+            .fetch_all(&app.pool)
+            .await?;
     for (name, on, node, layer) in &modules {
         if *on && node.is_none() && !layer {
-            out.push(n(format!("{name} is switched on, but no node is chosen for it."), "/modules"));
+            out.push(n(
+                format!("{name} is switched on, but no node is chosen for it."),
+                "/modules",
+            ));
         }
     }
     // A node's switched on servers against its memory budget.
@@ -107,7 +176,9 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
     .await?;
     let mut need: std::collections::BTreeMap<String, (i64, i64)> = Default::default();
     for (node, budget, m, values) in planned {
-        let mb = serde_json::from_value(m).map(|m| crate::settings::applied(&m, &values).memory_mb() as i64).unwrap_or(0);
+        let mb = serde_json::from_value(m)
+            .map(|m| crate::settings::applied(&m, &values).memory_mb() as i64)
+            .unwrap_or(0);
         let e = need.entry(node).or_insert((budget, 0));
         e.1 += mb;
     }
@@ -120,13 +191,19 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
         out.push(n("No module is chosen as the lobby, so Velocity has nowhere to put players who join. Choose one on the Settings page.".into(), "/settings"));
     }
     if !live.settled {
-        out.push(n("The core started moments ago; the list of running servers is still rebuilding.".into(), "/instances"));
+        out.push(n(
+            "The core started moments ago; the list of running servers is still rebuilding.".into(),
+            "/instances",
+        ));
     }
     Ok(out)
 }
 
 fn unix_now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 fn short(id: &Uuid) -> String {

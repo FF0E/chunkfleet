@@ -41,15 +41,31 @@ use std::time::Instant;
 use uuid::Uuid;
 
 fn flag(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
 }
 
 #[tokio::main]
 async fn main() {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).with_target(false).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with_target(false)
+        .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let command = args.first().filter(|a| !a.starts_with("--")).map(String::as_str).unwrap_or("serve");
-    let config = || Config::load(&flag(&args, "--config").map(Into::into).unwrap_or_else(Config::default_path));
+    let command = args
+        .first()
+        .filter(|a| !a.starts_with("--"))
+        .map(String::as_str)
+        .unwrap_or("serve");
+    let config = || {
+        Config::load(
+            &flag(&args, "--config")
+                .map(Into::into)
+                .unwrap_or_else(Config::default_path),
+        )
+    };
     let result = match command {
         "serve" => match config() {
             Ok(c) => serve(c).await,
@@ -64,10 +80,18 @@ async fn main() {
             Err(e) => Err(e),
         },
         "version" => {
-            println!("{} core {} (agent link {}, bridge link {})", messages::NAME, messages::BUILD, messages::agent::PROTOCOL, messages::bridge::PROTOCOL);
+            println!(
+                "{} core {} (agent link {}, bridge link {})",
+                messages::NAME,
+                messages::BUILD,
+                messages::agent::PROTOCOL,
+                messages::bridge::PROTOCOL
+            );
             Ok(())
         }
-        other => Err(anyhow::anyhow!("unknown command {other:?}; see the top of crates/core/src/main.rs")),
+        other => Err(anyhow::anyhow!(
+            "unknown command {other:?}; see the top of crates/core/src/main.rs"
+        )),
     };
     if let Err(e) = result {
         eprintln!("error: {e:#}");
@@ -81,7 +105,9 @@ async fn serve(config: Config) -> Result<()> {
         // Only when there was none, as when `init` was skipped.
         tracing::warn!("made the admin password, shown only this once: {password}");
     }
-    tokio::fs::create_dir_all(&config.data).await.with_context(|| format!("cannot make {}", config.data.display()))?;
+    tokio::fs::create_dir_all(&config.data)
+        .await
+        .with_context(|| format!("cannot make {}", config.data.display()))?;
     let store = store::Store::open(&config.data, pool.clone()).await?;
     let app = Arc::new(App {
         pool,
@@ -111,22 +137,40 @@ async fn serve(config: Config) -> Result<()> {
         .route("/api/bridge", axum::routing::get(bridge))
         .fallback(web::pages)
         .with_state(app.clone());
-    let listener = tokio::net::TcpListener::bind(&config.listen).await.with_context(|| format!("cannot listen on {}", config.listen))?;
-    tracing::info!("{} core {} listening on {}", messages::NAME, messages::BUILD, config.listen);
+    let listener = tokio::net::TcpListener::bind(&config.listen)
+        .await
+        .with_context(|| format!("cannot listen on {}", config.listen))?;
+    tracing::info!(
+        "{} core {} listening on {}",
+        messages::NAME,
+        messages::BUILD,
+        config.listen
+    );
     axum::serve(listener, router).await?;
     Ok(())
 }
 
 /// A bridge's WebSocket, signed in with the token of its one instance.
 async fn bridge(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
-    let token = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    let token = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
     let id: Option<Uuid> = if token.is_empty() {
         None
     } else {
-        sqlx::query_scalar("SELECT id FROM instances WHERE bridge_token = $1 AND deleted_at IS NULL").bind(token).fetch_optional(&app.pool).await.ok().flatten()
+        sqlx::query_scalar("SELECT id FROM instances WHERE bridge_token = $1 AND deleted_at IS NULL")
+            .bind(token)
+            .fetch_optional(&app.pool)
+            .await
+            .ok()
+            .flatten()
     };
     match id {
-        Some(id) => ws.on_upgrade(move |socket| async move { app.game.serve(id, socket).await }).into_response(),
+        Some(id) => ws
+            .on_upgrade(move |socket| async move { app.game.serve(id, socket).await })
+            .into_response(),
         None => web::unauthorized("this bridge's token is not known: its instance has ended or was removed"),
     }
 }
@@ -143,13 +187,26 @@ pub async fn push_modules(app: &App) {
         if layer {
             continue;
         }
-        let Ok(m) = serde_json::from_value::<modules::Manifest>(manifest) else { continue };
+        let Ok(m) = serde_json::from_value::<modules::Manifest>(manifest) else {
+            continue;
+        };
         let m = settings::applied(&m, &values);
         if m.platform() == Some(messages::agent::Platform::Velocity) {
             hidden.insert(name.clone());
         }
-        let label = if m.menu == Some(false) { None } else { m.label.or_else(|| m.menu.map(|_| name.clone())) };
-        modules.push(ModuleEntry { name, label, icon: m.icon, order: m.order, closing, players: 0 });
+        let label = if m.menu == Some(false) {
+            None
+        } else {
+            m.label.or_else(|| m.menu.map(|_| name.clone()))
+        };
+        modules.push(ModuleEntry {
+            name,
+            label,
+            icon: m.icon,
+            order: m.order,
+            closing,
+            players: 0,
+        });
     }
     let lobby = db::setting(&app.pool, keys::LOBBY).await.ok().flatten();
     app.game.modules(modules, lobby, hidden);
@@ -189,8 +246,14 @@ async fn init(config: Config, args: &[String]) -> Result<()> {
         }
     }
     match auth::ensure_password(&pool).await? {
-        Some(password) => println!("The panel's admin password, shown only this once:\n\n    {password}\n\nKeep it somewhere safe. This makes a new one: {}", reset_command()),
-        None => println!("The admin password stays as it was. This makes a new one: {}", reset_command()),
+        Some(password) => println!(
+            "The panel's admin password, shown only this once:\n\n    {password}\n\nKeep it somewhere safe. This makes a new one: {}",
+            reset_command()
+        ),
+        None => println!(
+            "The admin password stays as it was. This makes a new one: {}",
+            reset_command()
+        ),
     }
     Ok(())
 }
@@ -198,6 +261,8 @@ async fn init(config: Config, args: &[String]) -> Result<()> {
 async fn reset(config: Config) -> Result<()> {
     let pool = db::open(&config.database).await?;
     let password = auth::reset_password(&pool).await?;
-    println!("The new admin password, shown only this once:\n\n    {password}\n\nEvery browser that was signed in is signed out.");
+    println!(
+        "The new admin password, shown only this once:\n\n    {password}\n\nEvery browser that was signed in is signed out."
+    );
     Ok(())
 }

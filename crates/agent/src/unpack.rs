@@ -45,7 +45,9 @@ pub fn unzip(archive: &Path, dest: &Path) -> Result<()> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             dir.create_dir_all(parent)?;
         }
-        let mut out = dir.create(&path).with_context(|| format!("cannot write {}", path.display()))?;
+        let mut out = dir
+            .create(&path)
+            .with_context(|| format!("cannot write {}", path.display()))?;
         io::copy(&mut entry, &mut out)?;
         let exec = entry.unix_mode().is_some_and(|m| m & 0o111 != 0);
         dir.set_permissions(&path, Permissions::from_mode(if exec { 0o755 } else { 0o644 }))?;
@@ -77,17 +79,27 @@ pub fn untar_gz(archive: &Path, dest: &Path) -> Result<()> {
             let mode = entry.header().mode().unwrap_or(0o644);
             let mut out = dir.create(&path)?;
             io::copy(&mut entry, &mut out)?;
-            dir.set_permissions(&path, Permissions::from_mode(if mode & 0o111 != 0 { 0o755 } else { 0o644 }))?;
+            dir.set_permissions(
+                &path,
+                Permissions::from_mode(if mode & 0o111 != 0 { 0o755 } else { 0o644 }),
+            )?;
         } else if kind.is_symlink() {
             let target = entry.link_name()?.context("a link without a target")?.into_owned();
             if !stays_inside(&path, &target) {
                 bail!("the link {} points outside its folder", path.display());
             }
             dir.symlink(&target, &path)?;
-        } else if kind.is_pax_global_extensions() || kind.is_pax_local_extensions() || kind.is_gnu_longname() || kind.is_gnu_longlink() {
+        } else if kind.is_pax_global_extensions()
+            || kind.is_pax_local_extensions()
+            || kind.is_gnu_longname()
+            || kind.is_gnu_longlink()
+        {
             continue;
         } else {
-            bail!("the archive entry {} is neither a file, a folder nor a link", path.display());
+            bail!(
+                "the archive entry {} is neither a file, a folder nor a link",
+                path.display()
+            );
         }
     }
     open_up(&dir, Path::new("."))
@@ -174,17 +186,33 @@ mod tests {
     #[test]
     fn unzips_files_and_folders() {
         let t = tmp("ok");
-        make_zip(&t.join("a.zip"), &[("module.toml", b"name = \"x\"", None), ("plugins/x.jar", b"jar", None), ("start.sh", b"#!/bin/sh", Some(0o755))]);
+        make_zip(
+            &t.join("a.zip"),
+            &[
+                ("module.toml", b"name = \"x\"", None),
+                ("plugins/x.jar", b"jar", None),
+                ("start.sh", b"#!/bin/sh", Some(0o755)),
+            ],
+        );
         unzip(&t.join("a.zip"), &t.join("out")).unwrap();
         assert_eq!(std::fs::read(t.join("out/plugins/x.jar")).unwrap(), b"jar");
         use std::os::unix::fs::PermissionsExt as _;
-        assert_eq!(std::fs::metadata(t.join("out/start.sh")).unwrap().permissions().mode() & 0o777, 0o755);
+        assert_eq!(
+            std::fs::metadata(t.join("out/start.sh")).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
     }
 
     #[test]
     fn refuses_links_before_writing() {
         let t = tmp("link");
-        make_zip(&t.join("a.zip"), &[("first.txt", b"x", None), ("evil", b"/etc/passwd", Some(S_IFLNK | 0o777))]);
+        make_zip(
+            &t.join("a.zip"),
+            &[
+                ("first.txt", b"x", None),
+                ("evil", b"/etc/passwd", Some(S_IFLNK | 0o777)),
+            ],
+        );
         let err = unzip(&t.join("a.zip"), &t.join("out")).unwrap_err();
         assert!(err.to_string().contains("link"), "{err}");
         assert!(!t.join("out").exists(), "nothing may be written before the check");
@@ -200,7 +228,10 @@ mod tests {
 
     #[test]
     fn links_in_tarballs() {
-        assert!(stays_inside(Path::new("legal/java.base/LICENSE"), Path::new("../java.base/x")));
+        assert!(stays_inside(
+            Path::new("legal/java.base/LICENSE"),
+            Path::new("../java.base/x")
+        ));
         assert!(!stays_inside(Path::new("a"), Path::new("../x")));
         assert!(!stays_inside(Path::new("a/b"), Path::new("../../../etc/passwd")));
         assert!(!stays_inside(Path::new("a"), Path::new("/etc/passwd")));

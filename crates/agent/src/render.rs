@@ -25,7 +25,11 @@ pub fn fill(text: &str, values: &BTreeMap<String, String>) -> Result<String, Vec
             None
         }
     });
-    if missing.is_empty() { Ok(out) } else { Err(missing.into_iter().collect()) }
+    if missing.is_empty() {
+        Ok(out)
+    } else {
+        Err(missing.into_iter().collect())
+    }
 }
 
 /// Walks the text once, replacing each placeholder with what `f` returns, or keeping it.
@@ -57,7 +61,8 @@ fn scan(text: &str, mut f: impl FnMut(&str) -> Option<String>) -> String {
 
 fn valid(name: &str) -> bool {
     let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_ascii_uppercase()) && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    chars.next().is_some_and(|c| c.is_ascii_uppercase())
+        && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
 #[cfg(test)]
@@ -71,22 +76,39 @@ mod tests {
     #[test]
     fn fills_known_names() {
         let v = values(&[("PG_HOST", "10.0.0.5"), ("PORT", "30001"), ("ODD", "${PG_HOST}")]);
-        assert_eq!(fill("address: '${PG_HOST}:5432' port=${PORT}", &v).unwrap(), "address: '10.0.0.5:5432' port=30001");
+        assert_eq!(
+            fill("address: '${PG_HOST}:5432' port=${PORT}", &v).unwrap(),
+            "address: '10.0.0.5:5432' port=30001"
+        );
         // A filled value is not read again.
         assert_eq!(fill("${ODD}", &v).unwrap(), "${PG_HOST}");
     }
 
     #[test]
     fn names_missing_values() {
-        assert_eq!(fill("${A} ${B} ${A}", &values(&[("B", "x")])).unwrap_err(), vec!["A".to_string()]);
+        assert_eq!(
+            fill("${A} ${B} ${A}", &values(&[("B", "x")])).unwrap_err(),
+            vec!["A".to_string()]
+        );
     }
 
     #[test]
     fn leaves_other_text_alone() {
         let v = values(&[]);
-        for text in ["${lower}", "${}", "${A-B}", "$PG_HOST", "${UNCLOSED", "cost: $5 {x}", "${ok?}"] {
+        for text in [
+            "${lower}",
+            "${}",
+            "${A-B}",
+            "$PG_HOST",
+            "${UNCLOSED",
+            "cost: $5 {x}",
+            "${ok?}",
+        ] {
             assert_eq!(fill(text, &v).unwrap(), text);
         }
-        assert_eq!(names("${A} ${b} ${C_2}").into_iter().collect::<Vec<_>>(), vec!["A", "C_2"]);
+        assert_eq!(
+            names("${A} ${b} ${C_2}").into_iter().collect::<Vec<_>>(),
+            vec!["A", "C_2"]
+        );
     }
 }

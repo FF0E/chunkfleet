@@ -57,14 +57,21 @@ pub fn paper_velocity(text: Option<&str>) -> String {
         return out;
     };
     // The proxies block runs until the next line with content at the left edge.
-    let block_end = (proxies + 1..lines.len()).find(|&i| content(lines[i]) && indent(lines[i]) == 0).unwrap_or(lines.len());
+    let block_end = (proxies + 1..lines.len())
+        .find(|&i| content(lines[i]) && indent(lines[i]) == 0)
+        .unwrap_or(lines.len());
     let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
     match (proxies + 1..block_end).find(|&i| lines[i] == "  velocity:") {
         None => {
-            out.splice(proxies + 1..proxies + 1, ["  velocity:", "    enabled: true", "    online-mode: true"].map(String::from));
+            out.splice(
+                proxies + 1..proxies + 1,
+                ["  velocity:", "    enabled: true", "    online-mode: true"].map(String::from),
+            );
         }
         Some(velocity) => {
-            let v_end = (velocity + 1..block_end).find(|&i| content(lines[i]) && indent(lines[i]) <= 2).unwrap_or(block_end);
+            let v_end = (velocity + 1..block_end)
+                .find(|&i| content(lines[i]) && indent(lines[i]) <= 2)
+                .unwrap_or(block_end);
             let mut missing = Vec::new();
             for key in ["enabled", "online-mode"] {
                 let prefix = format!("    {key}:");
@@ -141,14 +148,28 @@ mod tests {
     #[test]
     fn properties() {
         let text = "#Minecraft server properties\nserver-ip=\nserver-port=25565\nmotd=A server\nonline-mode=true\n";
-        let out = set_properties(text, &[("server-ip", "10.0.0.2".into()), ("server-port", "30001".into()), ("online-mode", "false".into()), ("management-server-port", "30002".into())]);
-        assert_eq!(out, "#Minecraft server properties\nserver-ip=10.0.0.2\nserver-port=30001\nmotd=A server\nonline-mode=false\nmanagement-server-port=30002\n");
+        let out = set_properties(
+            text,
+            &[
+                ("server-ip", "10.0.0.2".into()),
+                ("server-port", "30001".into()),
+                ("online-mode", "false".into()),
+                ("management-server-port", "30002".into()),
+            ],
+        );
+        assert_eq!(
+            out,
+            "#Minecraft server properties\nserver-ip=10.0.0.2\nserver-port=30001\nmotd=A server\nonline-mode=false\nmanagement-server-port=30002\n"
+        );
         assert_eq!(set_properties("", &[("eula", "true".into())]), "eula=true\n");
     }
 
     #[test]
     fn paper_global_missing() {
-        assert_eq!(paper_velocity(None), "proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n");
+        assert_eq!(
+            paper_velocity(None),
+            "proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n"
+        );
     }
 
     #[test]
@@ -163,17 +184,35 @@ mod tests {
     #[test]
     fn paper_global_partial() {
         let no_velocity = "proxies:\n  proxy-protocol: false\nmisc:\n  x: 1\n";
-        assert_eq!(paper_velocity(Some(no_velocity)), "proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n  proxy-protocol: false\nmisc:\n  x: 1\n");
+        assert_eq!(
+            paper_velocity(Some(no_velocity)),
+            "proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n  proxy-protocol: false\nmisc:\n  x: 1\n"
+        );
         let no_proxies = "# header\nmisc:\n  x: 1\n";
-        assert_eq!(paper_velocity(Some(no_proxies)), "# header\nmisc:\n  x: 1\nproxies:\n  velocity:\n    enabled: true\n    online-mode: true\n");
+        assert_eq!(
+            paper_velocity(Some(no_proxies)),
+            "# header\nmisc:\n  x: 1\nproxies:\n  velocity:\n    enabled: true\n    online-mode: true\n"
+        );
         let no_enabled = "proxies:\n  velocity:\n    secret: ''\n";
-        assert_eq!(paper_velocity(Some(no_enabled)), "proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n    secret: ''\n");
+        assert_eq!(
+            paper_velocity(Some(no_enabled)),
+            "proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n    secret: ''\n"
+        );
     }
 
     #[test]
     fn toml_edits_keep_the_rest() {
-        let text = "# Pumpkin\nseed = \"0\"\n\n[networking.java]\naddress = \"0.0.0.0:25565\" # default\nmotd = \"hi\"\n";
-        let out = edit_toml(text, &[("networking.java.address", TomlValue::Str("10.0.0.2:30001".into())), ("networking.proxy.velocity.enabled", TomlValue::Bool(true)), ("networking.java.max_players", TomlValue::Int(50))]).unwrap();
+        let text =
+            "# Pumpkin\nseed = \"0\"\n\n[networking.java]\naddress = \"0.0.0.0:25565\" # default\nmotd = \"hi\"\n";
+        let out = edit_toml(
+            text,
+            &[
+                ("networking.java.address", TomlValue::Str("10.0.0.2:30001".into())),
+                ("networking.proxy.velocity.enabled", TomlValue::Bool(true)),
+                ("networking.java.max_players", TomlValue::Int(50)),
+            ],
+        )
+        .unwrap();
         let doc: DocumentMut = out.parse().unwrap();
         assert_eq!(doc["networking"]["java"]["address"].as_str(), Some("10.0.0.2:30001"));
         assert_eq!(doc["networking"]["java"]["motd"].as_str(), Some("hi"));

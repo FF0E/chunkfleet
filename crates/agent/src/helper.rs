@@ -69,7 +69,11 @@ pub fn error_of(child: &mut Child) -> String {
         let _ = e.read_to_string(&mut s);
     }
     let s = s.trim();
-    if s.is_empty() { "the helper failed without a word".to_string() } else { s.to_string() }
+    if s.is_empty() {
+        "the helper failed without a word".to_string()
+    } else {
+        s.to_string()
+    }
 }
 
 /// `agent helper`: reads one job and does it.
@@ -79,7 +83,9 @@ pub fn main() -> i32 {
         eprintln!("cannot read the job: {e}");
         return 2;
     }
-    let result = serde_json::from_slice::<Job>(&input).context("cannot read the job").and_then(|job| run(&job));
+    let result = serde_json::from_slice::<Job>(&input)
+        .context("cannot read the job")
+        .and_then(|job| run(&job));
     match result {
         Ok(()) => 0,
         Err(e) => {
@@ -133,7 +139,8 @@ fn prepare(p: &Prepare) -> Result<()> {
     }
     for rel in &p.render {
         let path = p.dir.join(rel);
-        let text = std::fs::read_to_string(&path).with_context(|| format!("the module names {rel} for placeholders, but has no such text file"))?;
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("the module names {rel} for placeholders, but has no such text file"))?;
         match crate::render::fill(&text, &p.values) {
             Ok(filled) => std::fs::write(&path, filled)?,
             Err(missing) => bail!("{rel} needs values for {}", missing.join(", ")),
@@ -152,7 +159,11 @@ fn replace_matching(p: &Prepare, pattern: &str) -> Result<()> {
     }
     let named = |dir: &Path| -> Vec<std::ffi::OsString> {
         let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-        entries.filter(|e| e.file_type().is_ok_and(|t| !t.is_dir())).map(|e| e.file_name()).filter(|n| n.to_str().is_some_and(|n| matches(name, n))).collect()
+        entries
+            .filter(|e| e.file_type().is_ok_and(|t| !t.is_dir()))
+            .map(|e| e.file_name())
+            .filter(|n| n.to_str().is_some_and(|n| matches(name, n)))
+            .collect()
     };
     let target = p.dir.join(folder);
     for old in named(&target) {
@@ -174,8 +185,12 @@ fn replace_matching(p: &Prepare, pattern: &str) -> Result<()> {
 
 /// Whether a file name fits a pattern, in which every * stands for any text.
 fn matches(pattern: &str, name: &str) -> bool {
-    let Some((first, rest)) = pattern.split_once('*') else { return pattern == name };
-    let Some(mut left) = name.strip_prefix(first) else { return false };
+    let Some((first, rest)) = pattern.split_once('*') else {
+        return pattern == name;
+    };
+    let Some(mut left) = name.strip_prefix(first) else {
+        return false;
+    };
     let mut parts: Vec<&str> = rest.split('*').collect();
     let last = parts.pop().unwrap_or("");
     for part in parts {
@@ -215,13 +230,20 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
     remove(to)?;
     let src = std::fs::File::open(from).with_context(|| format!("cannot read {}", from.display()))?;
     let mode = src.metadata()?.permissions().mode();
-    let dst = std::fs::OpenOptions::new().write(true).create_new(true).open(to).with_context(|| format!("cannot write {}", to.display()))?;
+    let dst = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)
+        .with_context(|| format!("cannot write {}", to.display()))?;
     if rustix::fs::ioctl_ficlone(&dst, &src).is_err() {
         let mut src = src;
         let mut dst = &dst;
         std::io::copy(&mut src, &mut dst)?;
     }
-    std::fs::set_permissions(to, std::fs::Permissions::from_mode(if mode & 0o111 != 0 { 0o755 } else { 0o644 }))?;
+    std::fs::set_permissions(
+        to,
+        std::fs::Permissions::from_mode(if mode & 0o111 != 0 { 0o755 } else { 0o644 }),
+    )?;
     Ok(())
 }
 
@@ -299,10 +321,20 @@ mod tests {
             },
         };
         prepare(&job).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join("plugins/LuckPerms/config.yml")).unwrap(), "address: '10.0.0.5'");
-        assert_eq!(std::fs::read_to_string(dir.join("plugins/Extra.jar")).unwrap(), "pinned");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("plugins/LuckPerms/config.yml")).unwrap(),
+            "address: '10.0.0.5'"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("plugins/Extra.jar")).unwrap(),
+            "pinned"
+        );
         assert!(!dir.join("module.toml").exists());
-        assert!(std::fs::read_to_string(dir.join("server.properties")).unwrap().contains("motd=Hello"));
+        assert!(
+            std::fs::read_to_string(dir.join("server.properties"))
+                .unwrap()
+                .contains("motd=Hello")
+        );
         // The server makes a world and a stray plugin file; a later start keeps the world and
         // replaces plugins/ whole.
         std::fs::create_dir_all(dir.join("world")).unwrap();
@@ -314,21 +346,45 @@ mod tests {
         prepare(&job).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("world/level.dat")).unwrap(), "world");
         assert!(!dir.join("plugins/stray.jar").exists());
-        assert_eq!(std::fs::read_to_string(dir.join("plugins/LuckPerms.jar")).unwrap(), "lp2");
-        assert_eq!(std::fs::read_to_string(dir.join("plugins/LuckPerms/config.yml")).unwrap(), "address: '10.0.0.6'");
-        assert_eq!(std::fs::read_to_string(dir.join("plugins/Extra.jar")).unwrap(), "pinned");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("plugins/LuckPerms.jar")).unwrap(),
+            "lp2"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("plugins/LuckPerms/config.yml")).unwrap(),
+            "address: '10.0.0.6'"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("plugins/Extra.jar")).unwrap(),
+            "pinned"
+        );
         // With a pattern only the jars are the module's own. An old one goes, also under another name,
         // and what a plugin keeps in its folder stays.
-        std::fs::rename(layer.join("plugins/LuckPerms.jar"), layer.join("plugins/LuckPerms-5.6.jar")).unwrap();
+        std::fs::rename(
+            layer.join("plugins/LuckPerms.jar"),
+            layer.join("plugins/LuckPerms-5.6.jar"),
+        )
+        .unwrap();
         std::fs::write(dir.join("plugins/LuckPerms/data.db"), "kept").unwrap();
         std::fs::write(dir.join("plugins/stray.jar"), "x").unwrap();
         job.managed = vec!["plugins/*.jar".into()];
         prepare(&job).unwrap();
-        let mut jars: Vec<_> = std::fs::read_dir(dir.join("plugins")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let mut jars: Vec<_> = std::fs::read_dir(dir.join("plugins"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
         jars.sort();
         assert_eq!(jars, ["Extra.jar", "LuckPerms", "LuckPerms-5.6.jar"]);
-        assert_eq!(std::fs::read_to_string(dir.join("plugins/LuckPerms/data.db")).unwrap(), "kept");
-        assert!(matches("*", "a.jar") && matches("a*b*.jar", "axxbyy.jar") && !matches("*.jar", "a.jar.bak") && !matches("ab*bc", "abc"));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("plugins/LuckPerms/data.db")).unwrap(),
+            "kept"
+        );
+        assert!(
+            matches("*", "a.jar")
+                && matches("a*b*.jar", "axxbyy.jar")
+                && !matches("*.jar", "a.jar.bak")
+                && !matches("ab*bc", "abc")
+        );
         // A missing value names the setting.
         job.values.clear();
         let err = prepare(&job).unwrap_err().to_string();

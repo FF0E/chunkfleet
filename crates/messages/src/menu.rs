@@ -32,6 +32,8 @@ impl Menu {
     pub fn from_bytes(data: &[u8]) -> Option<Menu> {
         let mut v: serde_json::Value = serde_json::from_slice(data).ok()?;
         let name = if v.get("modules").is_some() { "modules" } else { "modes" };
-        Some(Menu { modules: serde_json::from_value(v.get_mut(name)?.take()).ok()? })
+        Some(Menu {
+            modules: serde_json::from_value(v.get_mut(name)?.take()).ok()?,
+        })
     }
 }

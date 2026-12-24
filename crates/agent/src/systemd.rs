@@ -48,7 +48,10 @@ impl Cpu {
     fn properties(self) -> [String; 3] {
         [
             format!("CPUWeight={}", self.weight.unwrap_or(100).clamp(1, 10000)),
-            format!("CPUQuota={}", self.limit.map(|l| format!("{}%", l.max(1))).unwrap_or_default()),
+            format!(
+                "CPUQuota={}",
+                self.limit.map(|l| format!("{}%", l.max(1))).unwrap_or_default()
+            ),
             // A server at its limit pauses until the period ends. Systemd's 100 ms is two ticks, which
             // players feel; a fifth of that they do not.
             "CPUQuotaPeriodSec=20ms".to_string(),
@@ -90,8 +93,14 @@ pub fn properties(s: &Start) -> Vec<String> {
     props.extend(s.cpu.properties());
     if s.persistent {
         props.extend(
-            ["Restart=on-failure", "RestartSec=10", "StartLimitIntervalSec=600", "StartLimitBurst=5", "TimeoutStopSec=300"]
-                .map(String::from),
+            [
+                "Restart=on-failure",
+                "RestartSec=10",
+                "StartLimitIntervalSec=600",
+                "StartLimitBurst=5",
+                "TimeoutStopSec=300",
+            ]
+            .map(String::from),
         );
     }
     props
@@ -151,9 +160,16 @@ pub fn show(units: &[String], props: &[&str]) -> Result<HashMap<String, HashMap<
     if units.is_empty() {
         return Ok(out);
     }
-    let mut args = vec!["show".to_string(), "--timestamp=unix".to_string(), format!("--property={}", props.join(","))];
+    let mut args = vec![
+        "show".to_string(),
+        "--timestamp=unix".to_string(),
+        format!("--property={}", props.join(",")),
+    ];
     args.extend(units.iter().cloned());
-    let output = Command::new("systemctl").args(&args).output().context("systemctl show")?;
+    let output = Command::new("systemctl")
+        .args(&args)
+        .output()
+        .context("systemctl show")?;
     if !output.status.success() {
         bail!("systemctl show: {}", String::from_utf8_lossy(&output.stderr).trim());
     }
@@ -168,7 +184,10 @@ pub fn show(units: &[String], props: &[&str]) -> Result<HashMap<String, HashMap<
             continue;
         }
         // systemctl answers in the order asked; Id names the unit for a loaded one.
-        let key = units.get(i).cloned().unwrap_or_else(|| st.get("Id").cloned().unwrap_or_default());
+        let key = units
+            .get(i)
+            .cloned()
+            .unwrap_or_else(|| st.get("Id").cloned().unwrap_or_default());
         out.insert(key, st);
     }
     Ok(out)
@@ -177,7 +196,14 @@ pub fn show(units: &[String], props: &[&str]) -> Result<HashMap<String, HashMap<
 /// Every instance unit systemd knows, for adoption after the agent restarted.
 pub fn list_instance_units() -> Result<Vec<Uuid>> {
     let output = Command::new("systemctl")
-        .args(["list-units", "--all", "--plain", "--no-legend", "--type=service", "mc-*"])
+        .args([
+            "list-units",
+            "--all",
+            "--plain",
+            "--no-legend",
+            "--type=service",
+            "mc-*",
+        ])
         .output()
         .context("systemctl list-units")?;
     Ok(String::from_utf8_lossy(&output.stdout)
@@ -263,19 +289,34 @@ pub fn environment_file(env: &[(String, String)]) -> Result<String> {
         if value.contains(['\r', '\n']) {
             bail!("the environment variable {name} holds a line break, which systemd cannot pass on");
         }
-        let escaped = value.replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$");
+        let escaped = value
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('`', "\\`")
+            .replace('$', "\\$");
         out.push_str(&format!("{name}=\"{escaped}\"\n"));
     }
     Ok(out)
 }
 
 fn run(program: &str, args: &[String]) -> Result<()> {
-    let output = Command::new(program).args(args).output().with_context(|| format!("cannot run {program}"))?;
+    let output = Command::new(program)
+        .args(args)
+        .output()
+        .with_context(|| format!("cannot run {program}"))?;
     if output.status.success() {
         return Ok(());
     }
     let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    Err(anyhow!("{program} {}: {}", args.first().map(String::as_str).unwrap_or(""), if said.is_empty() { output.status.to_string() } else { said }))
+    Err(anyhow!(
+        "{program} {}: {}",
+        args.first().map(String::as_str).unwrap_or(""),
+        if said.is_empty() {
+            output.status.to_string()
+        } else {
+            said
+        }
+    ))
 }
 
 #[cfg(test)]
@@ -297,13 +338,24 @@ mod tests {
     #[test]
     fn exit_texts() {
         let st = |r: &str, c: &str, s: &str| -> HashMap<String, String> {
-            [("Result", r), ("ExecMainCode", c), ("ExecMainStatus", s)].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+            [("Result", r), ("ExecMainCode", c), ("ExecMainStatus", s)]
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
         };
         let cases = [
             (st("exit-code", "1", "1"), "exit status 1", ExitKind::Crash),
             (st("signal", "2", "9"), "signal: killed", ExitKind::Crash),
-            (st("oom-kill", "2", "9"), "signal: killed (out of memory)", ExitKind::OutOfMemory),
-            (st("core-dump", "3", "6"), "signal: aborted (core dumped)", ExitKind::Crash),
+            (
+                st("oom-kill", "2", "9"),
+                "signal: killed (out of memory)",
+                ExitKind::OutOfMemory,
+            ),
+            (
+                st("core-dump", "3", "6"),
+                "signal: aborted (core dumped)",
+                ExitKind::Crash,
+            ),
             // A unit that ended cleanly is gone at once, and systemd answers with defaults.
             (st("success", "0", "0"), "exit status 0", ExitKind::Clean),
             (st("success", "1", "143"), "exit status 143", ExitKind::Clean),
@@ -333,15 +385,31 @@ mod tests {
             dir: Path::new("/d"),
             env_file: Path::new("/e.env"),
             memory_mb: 4096,
-            cpu: Cpu { weight: Some(50_000), limit: Some(150) },
+            cpu: Cpu {
+                weight: Some(50_000),
+                limit: Some(150),
+            },
             persistent: true,
             command: &[],
         };
         let p = properties(&s);
-        for want in ["MemoryMax=4096M", "MemorySwapMax=0", "CPUWeight=10000", "CPUQuota=150%", "Restart=on-failure", "StartLimitBurst=5", "TimeoutStopSec=300", "EnvironmentFile=/e.env"] {
+        for want in [
+            "MemoryMax=4096M",
+            "MemorySwapMax=0",
+            "CPUWeight=10000",
+            "CPUQuota=150%",
+            "Restart=on-failure",
+            "StartLimitBurst=5",
+            "TimeoutStopSec=300",
+            "EnvironmentFile=/e.env",
+        ] {
             assert!(p.contains(&want.to_string()), "no {want} in {p:?}");
         }
-        let disposable = properties(&Start { persistent: false, cpu: Cpu::default(), ..s });
+        let disposable = properties(&Start {
+            persistent: false,
+            cpu: Cpu::default(),
+            ..s
+        });
         assert!(!disposable.iter().any(|p| p.starts_with("Restart=")));
         // Without settings of its own a server has the normal weight, and an empty quota is no limit.
         assert!(disposable.contains(&"CPUWeight=100".to_string()) && disposable.contains(&"CPUQuota=".to_string()));

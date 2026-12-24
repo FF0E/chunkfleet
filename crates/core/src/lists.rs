@@ -43,12 +43,22 @@ pub type Waiting = BTreeMap<String, String>;
 /// one out.
 pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
     let mut db = app.pool.acquire().await?;
-    let chosen: HashMap<String, String> = pairs(&mut db, "SELECT name, value FROM settings").await?.into_iter().collect();
+    let chosen: HashMap<String, String> = pairs(&mut db, "SELECT name, value FROM settings")
+        .await?
+        .into_iter()
+        .collect();
     let forwarding = chosen.get(keys::FORWARDING_SECRET).cloned().unwrap_or_default();
     let lobby = chosen.get(keys::LOBBY);
     let machines = chosen.get(keys::MACHINES_URL).cloned().unwrap_or_default();
-    let network: BTreeMap<String, String> = pairs(&mut db, "SELECT name, value FROM network_values").await?.into_iter().collect();
-    let software_shas: HashMap<String, String> = pairs(&mut db, "SELECT key, sha256 FROM software WHERE sha256 IS NOT NULL").await?.into_iter().collect();
+    let network: BTreeMap<String, String> = pairs(&mut db, "SELECT name, value FROM network_values")
+        .await?
+        .into_iter()
+        .collect();
+    let software_shas: HashMap<String, String> =
+        pairs(&mut db, "SELECT key, sha256 FROM software WHERE sha256 IS NOT NULL")
+            .await?
+            .into_iter()
+            .collect();
     let rows: Vec<(String, String, Value, Value)> =
         sqlx::query_as("SELECT m.name, v.sha256, v.manifest, m.setting_values FROM modules m JOIN module_versions v ON v.sha256 = m.active WHERE m.layer").fetch_all(&mut *db).await?;
     let mut known_layers: HashMap<String, (String, Manifest, Value)> = HashMap::new();
@@ -76,20 +86,36 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
         let m = settings::applied(&serde_json::from_value(manifest)?, &own_values);
         let Some(platform) = m.platform() else { continue };
         if !m.persistent() {
-            wait(module, instance, "modules that start fresh servers need the scheduler, which comes with stage two".into());
+            wait(
+                module,
+                instance,
+                "modules that start fresh servers need the scheduler, which comes with stage two".into(),
+            );
             continue;
         }
         let Some(pin) = pinned.and_then(|p| serde_json::from_value::<Pin>(p).ok()) else {
-            wait(module, instance, "waiting for the core to pin its server software".into());
+            wait(
+                module,
+                instance,
+                "waiting for the core to pin its server software".into(),
+            );
             continue;
         };
         let Some(arch) = node.arch.clone() else {
-            wait(module, instance, format!("waiting for the agent on {} to report its processor", node.name));
+            wait(
+                module,
+                instance,
+                format!("waiting for the agent on {} to report its processor", node.name),
+            );
             continue;
         };
         // Shared layers, copied first, with their own settings.
         if let Some(b) = m.base.iter().find(|b| !known_layers.contains_key(*b)) {
-            wait(module, instance, format!("it needs the shared layer {b}, which has not been uploaded"));
+            wait(
+                module,
+                instance,
+                format!("it needs the shared layer {b}, which has not been uploaded"),
+            );
             continue;
         }
         let layers: Vec<&(String, Manifest, Value)> = m.base.iter().map(|b| &known_layers[b]).collect();
@@ -124,7 +150,10 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
         let mut render = Vec::new();
         let mut managed = Vec::new();
         for lm in layers.iter().map(|(_, lm, _)| lm).chain(std::iter::once(&m)) {
-            files.extend(lm.files.iter().map(|f| PinnedFile { path: f.path.clone(), sha256: f.sha256.clone() }));
+            files.extend(lm.files.iter().map(|f| PinnedFile {
+                path: f.path.clone(),
+                sha256: f.sha256.clone(),
+            }));
             render.extend(lm.render.iter().cloned());
             managed.extend(lm.managed.iter().cloned());
         }
@@ -136,7 +165,11 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
             match (bridge_jar.clone(), bridge_token) {
                 (Some(jar), Some(token)) => Some(BridgeSpec { jar, token }),
                 _ => {
-                    wait(module, instance, "waiting for the bridge jar and the instance's token".into());
+                    wait(
+                        module,
+                        instance,
+                        "waiting for the bridge jar and the instance's token".into(),
+                    );
                     continue;
                 }
             }
@@ -196,19 +229,54 @@ pub async fn for_node(app: &App, node: &NodeRow) -> Result<(List, Waiting)> {
     }
     // Velocity first, then the lobby, then the rest: after a cold start the agent starts them in
     // this order.
-    specs.sort_by_key(|s| (s.platform != Platform::Velocity, Some(&s.module) != lobby, s.module.clone()));
-    let sizes: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>("SELECT sha256, size FROM files WHERE sha256 = ANY($1)").bind(used.keys().collect::<Vec<_>>()).fetch_all(&mut *db).await?.into_iter().collect();
-    let files = used.into_iter().map(|(sha, kind)| StoreFile { size: sizes.get(&sha).copied().unwrap_or(0) as u64, sha256: sha, kind }).collect();
+    specs.sort_by_key(|s| {
+        (
+            s.platform != Platform::Velocity,
+            Some(&s.module) != lobby,
+            s.module.clone(),
+        )
+    });
+    let sizes: HashMap<String, i64> =
+        sqlx::query_as::<_, (String, i64)>("SELECT sha256, size FROM files WHERE sha256 = ANY($1)")
+            .bind(used.keys().collect::<Vec<_>>())
+            .fetch_all(&mut *db)
+            .await?
+            .into_iter()
+            .collect();
+    let files = used
+        .into_iter()
+        .map(|(sha, kind)| StoreFile {
+            size: sizes.get(&sha).copied().unwrap_or(0) as u64,
+            sha256: sha,
+            kind,
+        })
+        .collect();
     // Named for a week, so an agent that was away for days hears of it too.
-    let delete: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM instances WHERE node = $1 AND persistent AND deleted_at > now() - interval '7 days'").bind(node.id).fetch_all(&mut *db).await?;
+    let delete: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM instances WHERE node = $1 AND persistent AND deleted_at > now() - interval '7 days'",
+    )
+    .bind(node.id)
+    .fetch_all(&mut *db)
+    .await?;
     let node_settings = NodeSettings {
         game_address: node.game_address.clone(),
         port_min: node.port_min as u16,
         port_max: node.port_max as u16,
         compression: node.compression,
-        core: if node.core_url.is_empty() { machines } else { node.core_url.clone() },
+        core: if node.core_url.is_empty() {
+            machines
+        } else {
+            node.core_url.clone()
+        },
     };
-    let mut list = List { version: 0, node: node_settings, files, instances: specs, hold, delete };
+    let mut list = List {
+        version: 0,
+        node: node_settings,
+        files,
+        instances: specs,
+        hold,
+        delete,
+    };
     list.version = fingerprint(&list);
     Ok((list, waiting))
 }

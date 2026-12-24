@@ -37,7 +37,13 @@ pub fn routes() -> axum::Router<Arc<App>> {
 async fn node_of(app: &App, headers: &HeaderMap) -> Option<NodeRow> {
     let token = headers.get("authorization")?.to_str().ok()?.strip_prefix("Bearer ")?;
     let hash = token_hash(token)?;
-    sqlx::query_as::<_, NodeRow>(sqlx::AssertSqlSafe(format!("SELECT {NODE_COLUMNS} FROM nodes WHERE token_hash = $1"))).bind(hash).fetch_optional(&app.pool).await.ok()?
+    sqlx::query_as::<_, NodeRow>(sqlx::AssertSqlSafe(format!(
+        "SELECT {NODE_COLUMNS} FROM nodes WHERE token_hash = $1"
+    )))
+    .bind(hash)
+    .fetch_optional(&app.pool)
+    .await
+    .ok()?
 }
 
 #[derive(Deserialize)]
@@ -52,9 +58,15 @@ struct Enroll {
 /// once, and only for a day.
 async fn enroll(State(app): State<Arc<App>>, Json(e): Json<Enroll>) -> Response {
     if e.protocol != PROTOCOL {
-        return (StatusCode::from_u16(STATUS_UNSUPPORTED).unwrap(), Json(serde_json::json!({"error": "this agent's link version is not supported by the core"}))).into_response();
+        return (
+            StatusCode::from_u16(STATUS_UNSUPPORTED).unwrap(),
+            Json(serde_json::json!({"error": "this agent's link version is not supported by the core"})),
+        )
+            .into_response();
     }
-    let Some(hash) = token_hash(&e.token) else { return unauthorized("that is not an install token") };
+    let Some(hash) = token_hash(&e.token) else {
+        return unauthorized("that is not an install token");
+    };
     let token = new_token();
     let row: Option<(Uuid, String)> = match sqlx::query_as(
         "UPDATE nodes SET token_hash = $1, enroll_hash = NULL, enroll_expires = NULL, arch = $2, facts = $3 \
@@ -70,20 +82,31 @@ async fn enroll(State(app): State<Arc<App>>, Json(e): Json<Enroll>) -> Response 
         Ok(r) => r,
         Err(err) => return bad(StatusCode::INTERNAL_SERVER_ERROR, &format!("{err}")),
     };
-    let Some((id, name)) = row else { return unauthorized("this install token is unknown, used already, or older than a day: make a new command on the Nodes page") };
+    let Some((id, name)) = row else {
+        return unauthorized(
+            "this install token is unknown, used already, or older than a day: make a new command on the Nodes page",
+        );
+    };
     tracing::info!("node {name} ({id}) enrolled from {}", e.facts.hostname);
     app.resolve.notify_one();
     Json(serde_json::json!({"token": token})).into_response()
 }
 
 async fn sync(State(app): State<Arc<App>>, headers: HeaderMap, Json(report): Json<Sync>) -> Response {
-    let Some(node) = node_of(&app, &headers).await else { return unauthorized("this node's token is not known: the node was removed in the panel") };
+    let Some(node) = node_of(&app, &headers).await else {
+        return unauthorized("this node's token is not known: the node was removed in the panel");
+    };
     let theirs = report.protocol;
     match handle(&app, &node, report).await {
         Ok(Some(answer)) => Json(answer).into_response(),
         Ok(None) => {
-            let error = format!("the core speaks link version {PROTOCOL}, the agent {theirs}: update the agent from this core");
-            (StatusCode::from_u16(STATUS_UNSUPPORTED).unwrap(), Json(serde_json::json!({"error": error}))).into_response()
+            let error =
+                format!("the core speaks link version {PROTOCOL}, the agent {theirs}: update the agent from this core");
+            (
+                StatusCode::from_u16(STATUS_UNSUPPORTED).unwrap(),
+                Json(serde_json::json!({"error": error})),
+            )
+                .into_response()
         }
         Err(e) => {
             tracing::warn!("sync of node {}: {e:#}", node.name);
@@ -96,7 +119,12 @@ async fn sync(State(app): State<Arc<App>>, headers: HeaderMap, Json(report): Jso
 /// runs there. Only the list is held back, which it might misread.
 async fn handle(app: &Arc<App>, node: &NodeRow, report: Sync) -> anyhow::Result<Option<SyncAnswer>> {
     if node.arch.as_deref() != Some(report.facts.arch.as_str()) {
-        sqlx::query("UPDATE nodes SET arch = $1, facts = $2 WHERE id = $3").bind(&report.facts.arch).bind(serde_json::to_value(&report.facts)?).bind(node.id).execute(&app.pool).await?;
+        sqlx::query("UPDATE nodes SET arch = $1, facts = $2 WHERE id = $3")
+            .bind(&report.facts.arch)
+            .bind(serde_json::to_value(&report.facts)?)
+            .bind(node.id)
+            .execute(&app.pool)
+            .await?;
         app.resolve.notify_one();
     }
     let previous = app.seen.lock().unwrap().get(&node.id).map(|s| s.report.clone());
@@ -112,25 +140,54 @@ async fn handle(app: &Arc<App>, node: &NodeRow, report: Sync) -> anyhow::Result<
     .bind(&ids)
     .fetch_all(&app.pool)
     .await?;
-    let meta: HashMap<Uuid, (String, Manifest)> = meta.into_iter().filter_map(|(id, name, m, values)| Some((id, (name, crate::settings::applied(&serde_json::from_value(m).ok()?, &values))))).collect();
+    let meta: HashMap<Uuid, (String, Manifest)> = meta
+        .into_iter()
+        .filter_map(|(id, name, m, values)| {
+            Some((
+                id,
+                (
+                    name,
+                    crate::settings::applied(&serde_json::from_value(m).ok()?, &values),
+                ),
+            ))
+        })
+        .collect();
     let reported = report
         .instances
         .iter()
         .filter_map(|i| {
             let (module, m) = meta.get(&i.id)?;
-            Some(Reported { id: i.id, module: module.clone(), slots: i.slots.unwrap_or(m.slots), bridge: m.bridge, port: i.port, state: i.state, ready: i.ready })
+            Some(Reported {
+                id: i.id,
+                module: module.clone(),
+                slots: i.slots.unwrap_or(m.slots),
+                bridge: m.bridge,
+                port: i.port,
+                state: i.state,
+                ready: i.ready,
+            })
         })
         .collect();
     app.game.agent(node.id, node.game_address.clone(), reported);
 
     let (held, supported) = (report.list, report.protocol == PROTOCOL);
-    app.seen.lock().unwrap().insert(node.id, Seen { at: Instant::now(), report, unsupported: !supported });
+    app.seen.lock().unwrap().insert(
+        node.id,
+        Seen {
+            at: Instant::now(),
+            report,
+            unsupported: !supported,
+        },
+    );
     if !supported {
         return Ok(None);
     }
     let (list, waiting) = lists::for_node(app, node).await?;
     app.waiting.lock().unwrap().insert(node.id, waiting);
-    Ok(Some(SyncAnswer { list: (held != list.version).then_some(list), requests: app.take_requests(node.id) }))
+    Ok(Some(SyncAnswer {
+        list: (held != list.version).then_some(list),
+        requests: app.take_requests(node.id),
+    }))
 }
 
 /// Keeps how runs ended in the history: a crash, or a kill for using too much memory, also when
@@ -138,7 +195,9 @@ async fn handle(app: &Arc<App>, node: &NodeRow, report: Sync) -> anyhow::Result<
 async fn record_events(app: &App, previous: Option<&Sync>, report: &Sync) -> anyhow::Result<()> {
     for i in &report.instances {
         let Some(exit) = &i.last_exit else { continue };
-        let before = previous.and_then(|p| p.instances.iter().find(|x| x.id == i.id)).and_then(|x| x.last_exit.as_ref());
+        let before = previous
+            .and_then(|p| p.instances.iter().find(|x| x.id == i.id))
+            .and_then(|x| x.last_exit.as_ref());
         if before.is_some_and(|b| b.at == exit.at) {
             continue;
         }
@@ -168,7 +227,14 @@ async fn store_file(State(app): State<Arc<App>>, headers: HeaderMap, Path(sha): 
     match tokio::fs::File::open(app.store.path(&sha)).await {
         Ok(f) => {
             let len = f.metadata().await.map(|m| m.len()).unwrap_or(0);
-            ([(header::CONTENT_TYPE, "application/octet-stream".to_string()), (header::CONTENT_LENGTH, len.to_string())], Body::from_stream(tokio_util::io::ReaderStream::new(f))).into_response()
+            (
+                [
+                    (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+                    (header::CONTENT_LENGTH, len.to_string()),
+                ],
+                Body::from_stream(tokio_util::io::ReaderStream::new(f)),
+            )
+                .into_response()
         }
         Err(e) => bad(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
@@ -183,7 +249,10 @@ async fn binary(Path(arch): Path<String>) -> Response {
         _ => &[],
     };
     if data.is_empty() {
-        return bad(StatusCode::NOT_FOUND, &format!("this core was built without the agent for {arch}"));
+        return bad(
+            StatusCode::NOT_FOUND,
+            &format!("this core was built without the agent for {arch}"),
+        );
     }
     ([(header::CONTENT_TYPE, "application/octet-stream")], data).into_response()
 }
@@ -192,13 +261,18 @@ async fn binary(Path(arch): Path<String>) -> Response {
 /// uses the same way to the core that its install command used.
 async fn install_script(headers: HeaderMap) -> Response {
     let core = request_origin(&headers);
-    let script = include_str!("install-agent.sh").replace("{{CORE}}", &core).replace("{{NAME}}", messages::NAME);
+    let script = include_str!("install-agent.sh")
+        .replace("{{CORE}}", &core)
+        .replace("{{NAME}}", messages::NAME);
     ([(header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8")], script).into_response()
 }
 
 /// The scheme and host a request came in by, as Cloudflare passes them on.
 pub fn request_origin(headers: &HeaderMap) -> String {
     let host = headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or("127.0.0.1");
-    let proto = headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).unwrap_or("http");
+    let proto = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("http");
     format!("{proto}://{host}")
 }

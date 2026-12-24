@@ -50,6 +50,14 @@ pub async fn pages(uri: Uri) -> Response {
     };
     // Built assets carry a fingerprint in their names, so they may be kept for good; the page
     // itself is checked every time.
-    let cache = if name.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
-    ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, cache)], file.contents()).into_response()
+    let cache = if name.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        [(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, cache)],
+        file.contents(),
+    )
+        .into_response()
 }

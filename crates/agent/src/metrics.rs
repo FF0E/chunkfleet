@@ -8,7 +8,9 @@ pub fn facts() -> Facts {
     Facts {
         hostname: rustix::system::uname().nodename().to_string_lossy().into_owned(),
         arch: std::env::consts::ARCH.to_string(),
-        cpus: std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1),
+        cpus: std::thread::available_parallelism()
+            .map(|n| n.get() as u32)
+            .unwrap_or(1),
         memory_mb: meminfo("MemTotal"),
         addresses: addresses(),
     }
@@ -45,13 +47,20 @@ impl Cpu {
     pub fn usage(&mut self, dir: &Path) -> Usage {
         let now = cpu_times();
         let cpu = match (self.last, now) {
-            (Some((busy0, total0)), Some((busy1, total1))) if total1 > total0 => (busy1.saturating_sub(busy0)) as f32 * 100.0 / (total1 - total0) as f32,
+            (Some((busy0, total0)), Some((busy1, total1))) if total1 > total0 => {
+                (busy1.saturating_sub(busy0)) as f32 * 100.0 / (total1 - total0) as f32
+            }
             _ => 0.0,
         };
         self.last = now;
         let total = meminfo("MemTotal");
         let (free, size) = disk(dir);
-        Usage { cpu: (cpu * 10.0).round() / 10.0, memory_used_mb: total.saturating_sub(meminfo("MemAvailable")), disk_free_mb: free, disk_total_mb: size }
+        Usage {
+            cpu: (cpu * 10.0).round() / 10.0,
+            memory_used_mb: total.saturating_sub(meminfo("MemAvailable")),
+            disk_free_mb: free,
+            disk_total_mb: size,
+        }
     }
 }
 
@@ -81,7 +90,10 @@ fn meminfo(key: &str) -> u64 {
 /// Free and total space of the file system holding the folder, in MB.
 fn disk(dir: &Path) -> (u64, u64) {
     match rustix::fs::statvfs(dir) {
-        Ok(st) => (st.f_bavail * st.f_frsize / (1 << 20), st.f_blocks * st.f_frsize / (1 << 20)),
+        Ok(st) => (
+            st.f_bavail * st.f_frsize / (1 << 20),
+            st.f_blocks * st.f_frsize / (1 << 20),
+        ),
         Err(_) => (0, 0),
     }
 }

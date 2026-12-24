@@ -48,20 +48,31 @@ pub async fn reset_password(pool: &PgPool) -> Result<String> {
 }
 
 pub async fn is_admin(pool: &PgPool, password: &str) -> Result<bool> {
-    let Some(hash) = token_hash(password) else { return Ok(false) };
+    let Some(hash) = token_hash(password) else {
+        return Ok(false);
+    };
     Ok(db::setting(pool, keys::ADMIN_HASH).await?.is_some_and(|h| h == hash))
 }
 
 /// The password a request carries: the session cookie, or an Authorization header for scripts.
 pub fn presented(headers: &HeaderMap) -> Option<String> {
-    if let Some(v) = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")) {
+    if let Some(v) = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+    {
         return Some(v.trim().to_string());
     }
     let name = cookie_name();
-    headers.get_all("cookie").iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|pair| {
-        let (k, v) = pair.trim().split_once('=')?;
-        (k == name).then(|| v.to_string())
-    })
+    headers
+        .get_all("cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|pair| {
+            let (k, v) = pair.trim().split_once('=')?;
+            (k == name).then(|| v.to_string())
+        })
 }
 
 /// A write is refused when another origin's page sent it. Browsers say where a request comes
@@ -74,7 +85,10 @@ pub fn same_origin(method: &Method, headers: &HeaderMap) -> bool {
     if let Some(site) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
         return site == "same-origin" || site == "none";
     }
-    match (headers.get("origin").and_then(|v| v.to_str().ok()), headers.get("host").and_then(|v| v.to_str().ok())) {
+    match (
+        headers.get("origin").and_then(|v| v.to_str().ok()),
+        headers.get("host").and_then(|v| v.to_str().ok()),
+    ) {
         (Some(origin), Some(host)) => origin.split_once("://").is_some_and(|(_, h)| h == host),
         (Some(_), None) => false,
         (None, _) => true,
@@ -85,7 +99,11 @@ pub fn same_origin(method: &Method, headers: &HeaderMap) -> bool {
 /// the cookie never travels over plain HTTP.
 pub fn session_cookie(password: &str, headers: &HeaderMap) -> String {
     let secure = headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
-    format!("{}={password}; Path=/; HttpOnly; SameSite=Lax{}", cookie_name(), if secure { "; Secure" } else { "" })
+    format!(
+        "{}={password}; Path=/; HttpOnly; SameSite=Lax{}",
+        cookie_name(),
+        if secure { "; Secure" } else { "" }
+    )
 }
 
 pub fn clear_cookie() -> String {
@@ -107,7 +125,10 @@ mod tests {
     #[test]
     fn finds_the_password() {
         let mut h = HeaderMap::new();
-        h.insert("cookie", HeaderValue::from_str(&format!("a=b; {}=secret; c=d", cookie_name())).unwrap());
+        h.insert(
+            "cookie",
+            HeaderValue::from_str(&format!("a=b; {}=secret; c=d", cookie_name())).unwrap(),
+        );
         assert_eq!(presented(&h).as_deref(), Some("secret"));
         h.insert("authorization", HeaderValue::from_static("Bearer other"));
         assert_eq!(presented(&h).as_deref(), Some("other"));

@@ -60,8 +60,15 @@ async fn once(app: &App) -> Result<()> {
     for (module, layer, sha, manifest, pinned) in rows {
         let m: Manifest = serde_json::from_value(manifest)?;
         for f in &m.files {
-            if let Err(e) = app.store.download(&f.url, Some(&f.sha256), FileKind::File, 1 << 30).await {
-                problems.insert(format!("{module}/{}", f.path), format!("Cannot fetch {} for {module}: {e:#}", f.path));
+            if let Err(e) = app
+                .store
+                .download(&f.url, Some(&f.sha256), FileKind::File, 1 << 30)
+                .await
+            {
+                problems.insert(
+                    format!("{module}/{}", f.path),
+                    format!("Cannot fetch {} for {module}: {e:#}", f.path),
+                );
             }
         }
         if layer {
@@ -71,12 +78,19 @@ async fn once(app: &App) -> Result<()> {
             Some(p) => p,
             None => match resolve_pin(app, &m).await {
                 Ok(p) => {
-                    sqlx::query("UPDATE module_versions SET pinned = $1 WHERE sha256 = $2").bind(serde_json::to_value(&p)?).bind(&sha).execute(&app.pool).await?;
+                    sqlx::query("UPDATE module_versions SET pinned = $1 WHERE sha256 = $2")
+                        .bind(serde_json::to_value(&p)?)
+                        .bind(&sha)
+                        .execute(&app.pool)
+                        .await?;
                     tracing::info!("{module}: pinned {}", p.build);
                     p
                 }
                 Err(e) => {
-                    problems.insert(format!("{module}/pin"), format!("Cannot find the server software for {module}: {e:#}"));
+                    problems.insert(
+                        format!("{module}/pin"),
+                        format!("Cannot find the server software for {module}: {e:#}"),
+                    );
                     continue;
                 }
             },
@@ -89,12 +103,18 @@ async fn once(app: &App) -> Result<()> {
         .await?;
         for arch in archs {
             if let Err(e) = ensure_software(app, &m, &pin, &arch).await {
-                problems.insert(format!("{module}/{arch}"), format!("Cannot fetch or prepare {} for {module} on {arch}: {e:#}", pin.build));
+                problems.insert(
+                    format!("{module}/{arch}"),
+                    format!("Cannot fetch or prepare {} for {module} on {arch}: {e:#}", pin.build),
+                );
             }
             if let Some(feature) = pin.java
                 && let Err(e) = ensure_java(app, feature, &arch).await
             {
-                problems.insert(format!("java/{feature}/{arch}"), format!("Cannot fetch Java {feature} for {arch}: {e:#}"));
+                problems.insert(
+                    format!("java/{feature}/{arch}"),
+                    format!("Cannot fetch Java {feature} for {arch}: {e:#}"),
+                );
             }
         }
     }
@@ -109,10 +129,16 @@ async fn ensure_bridge(app: &App) -> Result<()> {
     }
     let jar = crate::web::BRIDGE_JAR;
     if jar.is_empty() {
-        app.resolving.lock().unwrap().insert("bridge".into(), "This core was built without the bridge jar; build it with scripts/build.sh.".into());
+        app.resolving.lock().unwrap().insert(
+            "bridge".into(),
+            "This core was built without the bridge jar; build it with scripts/build.sh.".into(),
+        );
         return Ok(());
     }
-    let sha = app.store.put_bytes(jar, FileKind::File, "shipped with the core").await?;
+    let sha = app
+        .store
+        .put_bytes(jar, FileKind::File, "shipped with the core")
+        .await?;
     *app.bridge_jar.lock().unwrap() = Some(sha);
     Ok(())
 }
@@ -129,7 +155,11 @@ async fn resolve_pin(app: &App, m: &Manifest) -> Result<Pin> {
             Pin {
                 key: format!("{project}/{version}/{}", b.build),
                 java: Some(m.java.unwrap_or(b.java)),
-                flags: if m.flags.is_empty() { b.flags.clone() } else { m.flags.clone() },
+                flags: if m.flags.is_empty() {
+                    b.flags.clone()
+                } else {
+                    m.flags.clone()
+                },
                 build: format!("{project} {version} build {}", b.build),
                 paper: Some(b),
                 tag: None,
@@ -137,17 +167,36 @@ async fn resolve_pin(app: &App, m: &Manifest) -> Result<Pin> {
         }
         Platform::Fabric => {
             let key = software::fabric_key(store, &version, build).await?;
-            Pin { build: key.replace('/', " "), key, java: Some(m.java.unwrap_or(DEFAULT_JAVA)), flags: m.flags.clone(), paper: None, tag: None }
+            Pin {
+                build: key.replace('/', " "),
+                key,
+                java: Some(m.java.unwrap_or(DEFAULT_JAVA)),
+                flags: m.flags.clone(),
+                paper: None,
+                tag: None,
+            }
         }
         Platform::Pumpkin => {
             // Pumpkin writes a build behind the version, as in 0.2.2+26.3-26.60.
             let version = build.map_or(version.clone(), |b| format!("{version}+{b}"));
             let tag = software::pumpkin_tag(store, &version).await?;
-            Pin { key: format!("pumpkin/{tag}"), java: None, flags: vec![], build: format!("pumpkin {tag}"), paper: None, tag: Some(tag) }
+            Pin {
+                key: format!("pumpkin/{tag}"),
+                java: None,
+                flags: vec![],
+                build: format!("pumpkin {tag}"),
+                paper: None,
+                tag: Some(tag),
+            }
         }
-        Platform::Forge | Platform::Neoforge => {
-            Pin { key: String::new(), java: Some(m.java.unwrap_or(DEFAULT_JAVA)), flags: m.flags.clone(), build: format!("{} from the module's zip", platform.name()), paper: None, tag: None }
-        }
+        Platform::Forge | Platform::Neoforge => Pin {
+            key: String::new(),
+            java: Some(m.java.unwrap_or(DEFAULT_JAVA)),
+            flags: m.flags.clone(),
+            build: format!("{} from the module's zip", platform.name()),
+            paper: None,
+            tag: None,
+        },
     })
 }
 
@@ -161,7 +210,13 @@ pub fn software_key(platform: Platform, pin: &Pin, arch: &str) -> Option<String>
 }
 
 pub async fn software_sha(app: &App, key: &str) -> Result<Option<String>> {
-    Ok(sqlx::query_scalar::<_, Option<String>>("SELECT sha256 FROM software WHERE key = $1").bind(key).fetch_optional(&app.pool).await?.flatten())
+    Ok(
+        sqlx::query_scalar::<_, Option<String>>("SELECT sha256 FROM software WHERE key = $1")
+            .bind(key)
+            .fetch_optional(&app.pool)
+            .await?
+            .flatten(),
+    )
 }
 
 async fn set_software(app: &App, key: &str, sha: &str) -> Result<()> {
@@ -175,7 +230,9 @@ async fn set_software(app: &App, key: &str, sha: &str) -> Result<()> {
 
 async fn ensure_software(app: &App, m: &Manifest, pin: &Pin, arch: &str) -> Result<()> {
     let platform = m.platform.as_deref().and_then(platform_of).context("no platform")?;
-    let Some(key) = software_key(platform, pin, arch) else { return Ok(()) };
+    let Some(key) = software_key(platform, pin, arch) else {
+        return Ok(());
+    };
     if let Some(sha) = software_sha(app, &key).await?
         && app.store.has(&sha)
     {

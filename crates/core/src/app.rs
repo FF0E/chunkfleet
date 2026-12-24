@@ -126,10 +126,19 @@ impl App {
 
     /// The node an instance runs on, by its agent's last report.
     pub fn node_of(&self, instance: Uuid) -> Option<Uuid> {
-        self.seen.lock().unwrap().iter().find(|(_, s)| s.report.instances.iter().any(|i| i.id == instance)).map(|(n, _)| *n)
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, s)| s.report.instances.iter().any(|i| i.id == instance))
+            .map(|(n, _)| *n)
     }
 
     pub fn online(&self, node: Uuid) -> bool {
-        self.seen.lock().unwrap().get(&node).is_some_and(|s| s.at.elapsed() < SILENT)
+        self.seen
+            .lock()
+            .unwrap()
+            .get(&node)
+            .is_some_and(|s| s.at.elapsed() < SILENT)
     }
 }

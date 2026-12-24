@@ -48,7 +48,11 @@ impl Store {
     pub async fn open(data: &Path, pool: PgPool) -> Result<Store> {
         let dir = data.join("store");
         tokio::fs::create_dir_all(dir.join("tmp")).await?;
-        Ok(Store { dir, pool, http: http_client() })
+        Ok(Store {
+            dir,
+            pool,
+            http: http_client(),
+        })
     }
 
     pub fn http(&self) -> &reqwest::Client {
@@ -69,7 +73,10 @@ impl Store {
 
     /// The kind and size of a stored file.
     pub async fn meta(&self, sha256: &str) -> Result<Option<(FileKind, u64)>> {
-        let row: Option<(String, i64)> = sqlx::query_as("SELECT kind, size FROM files WHERE sha256 = $1").bind(sha256).fetch_optional(&self.pool).await?;
+        let row: Option<(String, i64)> = sqlx::query_as("SELECT kind, size FROM files WHERE sha256 = $1")
+            .bind(sha256)
+            .fetch_optional(&self.pool)
+            .await?;
         Ok(row.map(|(k, s)| (kind_of(&k), s as u64)))
     }
 
@@ -105,7 +112,10 @@ impl Store {
         {
             return Err(e).with_context(|| format!("cannot delete {sha256}"));
         }
-        sqlx::query("DELETE FROM files WHERE sha256 = $1").bind(sha256).execute(&self.pool).await?;
+        sqlx::query("DELETE FROM files WHERE sha256 = $1")
+            .bind(sha256)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
@@ -138,7 +148,12 @@ impl Store {
         {
             return Ok(sha.to_string());
         }
-        let resp = self.http.get(url).send().await.with_context(|| format!("cannot reach {url}"))?;
+        let resp = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .with_context(|| format!("cannot reach {url}"))?;
         if !resp.status().is_success() {
             bail!("{url} answered {}", resp.status());
         }

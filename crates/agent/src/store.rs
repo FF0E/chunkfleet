@@ -40,15 +40,24 @@ impl Store {
             for entry in std::fs::read_dir(&dir)?.flatten() {
                 if entry.file_name().to_string_lossy().starts_with(PART) {
                     let p = entry.path();
-                    let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+                    let _ = if p.is_dir() {
+                        std::fs::remove_dir_all(&p)
+                    } else {
+                        std::fs::remove_file(&p)
+                    };
                 }
             }
         }
         std::fs::set_permissions(paths.store(), std::fs::Permissions::from_mode(0o755))?;
         let shared: Arc<(Mutex<Shared>, Condvar)> = Arc::default();
         let worker = (paths.clone(), shared.clone());
-        std::thread::Builder::new().name("downloads".into()).spawn(move || download_loop(worker.0, worker.1))?;
-        Ok(Store { paths: paths.clone(), shared })
+        std::thread::Builder::new()
+            .name("downloads".into())
+            .spawn(move || download_loop(worker.0, worker.1))?;
+        Ok(Store {
+            paths: paths.clone(),
+            shared,
+        })
     }
 
     pub fn present(&self, f: &StoreFile) -> bool {
@@ -65,7 +74,10 @@ impl Store {
         let mut s = lock.lock().unwrap();
         let now = Instant::now();
         for f in files {
-            if self.present(f) || s.busy.as_deref() == Some(&f.sha256) || s.queue.iter().any(|(q, _)| q.sha256 == f.sha256) {
+            if self.present(f)
+                || s.busy.as_deref() == Some(&f.sha256)
+                || s.queue.iter().any(|(q, _)| q.sha256 == f.sha256)
+            {
                 continue;
             }
             if s.failed.get(&f.sha256).is_some_and(|(_, at, _)| now < *at) {
@@ -78,7 +90,13 @@ impl Store {
 
     /// Why the last try to fetch a file failed, if it did.
     pub fn error(&self, sha256: &str) -> Option<String> {
-        self.shared.0.lock().unwrap().failed.get(sha256).map(|(e, _, _)| e.clone())
+        self.shared
+            .0
+            .lock()
+            .unwrap()
+            .failed
+            .get(sha256)
+            .map(|(e, _, _)| e.clone())
     }
 
     /// Every file the store holds, by SHA-256.
@@ -135,7 +153,10 @@ fn download_loop(paths: Paths, shared: Arc<(Mutex<Shared>, Condvar)>) {
             Err(e) => {
                 let n = s.failed.get(&file.sha256).map(|(_, _, n)| n + 1).unwrap_or(1);
                 eprintln!("cannot fetch the store file {}: {e:#}", file.sha256);
-                s.failed.insert(file.sha256.clone(), (format!("{e:#}"), Instant::now() + crash_delay(n), n));
+                s.failed.insert(
+                    file.sha256.clone(),
+                    (format!("{e:#}"), Instant::now() + crash_delay(n), n),
+                );
             }
         }
     }
@@ -158,7 +179,11 @@ fn fetch(paths: &Paths, link: &Link, config: &Config, f: &StoreFile) -> Result<(
             FileKind::Zip | FileKind::TarGz => {
                 let tmp = paths.store().join("unpacked").join(format!("{PART}{}", f.sha256));
                 let _ = std::fs::remove_dir_all(&tmp);
-                let unpacked = if f.kind == FileKind::Zip { unpack::unzip(&part, &tmp) } else { unpack::untar_gz(&part, &tmp) };
+                let unpacked = if f.kind == FileKind::Zip {
+                    unpack::unzip(&part, &tmp)
+                } else {
+                    unpack::untar_gz(&part, &tmp)
+                };
                 if let Err(e) = unpacked {
                     let _ = std::fs::remove_dir_all(&tmp);
                     return Err(e).context("cannot unpack it");

@@ -38,7 +38,11 @@ pub struct Params {
 /// Velocity is the one public entry point and listens on every address. Everything else
 /// listens on the node's game address only.
 pub fn bind_address(spec: &InstanceSpec, node: &NodeSettings) -> String {
-    if spec.platform == Platform::Velocity { "0.0.0.0".to_string() } else { node.game_address.clone() }
+    if spec.platform == Platform::Velocity {
+        "0.0.0.0".to_string()
+    } else {
+        node.game_address.clone()
+    }
 }
 
 /// Java's program inside an unpacked Java archive: `bin/java`, at the top or one folder down.
@@ -60,11 +64,18 @@ pub fn java_binary(paths: &Paths, sha256: &str) -> Result<PathBuf> {
 /// The command line that starts the server.
 pub fn command(spec: &InstanceSpec, paths: &Paths) -> Result<Vec<String>> {
     let java = || -> Result<String> {
-        let sha = spec.java.as_deref().with_context(|| format!("{} needs Java, and the list names none", spec.platform.name()))?;
+        let sha = spec
+            .java
+            .as_deref()
+            .with_context(|| format!("{} needs Java, and the list names none", spec.platform.name()))?;
         Ok(java_binary(paths, sha)?.display().to_string())
     };
     let jvm = |extra: &[String]| -> Result<Vec<String>> {
-        let mut c = vec![java()?, format!("-Xms{}M", spec.heap_mb), format!("-Xmx{}M", spec.heap_mb)];
+        let mut c = vec![
+            java()?,
+            format!("-Xms{}M", spec.heap_mb),
+            format!("-Xmx{}M", spec.heap_mb),
+        ];
         c.extend(spec.flags.iter().cloned());
         c.extend(extra.iter().cloned());
         Ok(c)
@@ -91,7 +102,9 @@ pub fn command(spec: &InstanceSpec, paths: &Paths) -> Result<Vec<String>> {
         }
         Platform::Velocity => jvm(&["-jar".into(), software])?,
         Platform::Fabric => jvm(&["-jar".into(), software, "nogui".into()])?,
-        Platform::Forge | Platform::Neoforge => bail!("Forge and NeoForge start from the files in their zip: the module must set start"),
+        Platform::Forge | Platform::Neoforge => {
+            bail!("Forge and NeoForge start from the files in their zip: the module must set start")
+        }
         Platform::Pumpkin => vec![software],
     })
 }
@@ -140,12 +153,24 @@ pub fn apply(p: &Params, dir: &Path) -> Result<()> {
         Platform::Fabric => vanilla(p, dir)?,
         Platform::Forge | Platform::Neoforge => {
             vanilla(p, dir)?;
-            std::fs::write(dir.join("user_jvm_args.txt"), format!("-Xms{0}M\n-Xmx{0}M\n", p.heap_mb))?;
+            std::fs::write(
+                dir.join("user_jvm_args.txt"),
+                format!("-Xms{0}M\n-Xmx{0}M\n", p.heap_mb),
+            )?;
             // Proxy Compatible Forge reads the secret from its own file.
             let path = dir.join("config/pcf-common.toml");
             let old = std::fs::read_to_string(&path).unwrap_or_default();
             std::fs::create_dir_all(dir.join("config"))?;
-            std::fs::write(&path, props::edit_toml(&old, &[("modernForwarding.forwardingSecret", TomlValue::Str(p.forwarding_secret.clone()))])?)?;
+            std::fs::write(
+                &path,
+                props::edit_toml(
+                    &old,
+                    &[(
+                        "modernForwarding.forwardingSecret",
+                        TomlValue::Str(p.forwarding_secret.clone()),
+                    )],
+                )?,
+            )?;
         }
         Platform::Pumpkin => pumpkin(p, dir)?,
         Platform::Velocity => velocity(p, dir)?,
@@ -168,7 +193,10 @@ fn vanilla(p: &Params, dir: &Path) -> Result<()> {
         ("server-port", p.port.to_string()),
         // Velocity checks accounts; the server trusts the forwarding secret instead.
         ("online-mode", "false".to_string()),
-        ("network-compression-threshold", if p.compression { "256" } else { "-1" }.to_string()),
+        (
+            "network-compression-threshold",
+            if p.compression { "256" } else { "-1" }.to_string(),
+        ),
         ("max-players", p.slots.to_string()),
         ("enable-status", "true".to_string()),
         ("enable-rcon", "false".to_string()),
@@ -200,14 +228,20 @@ fn pumpkin(p: &Params, dir: &Path) -> Result<()> {
         bail!("Pumpkin refuses every login with an empty forwarding secret");
     }
     let mut edits = vec![
-        ("networking.java.address", TomlValue::Str(format!("{}:{}", p.address, p.port))),
+        (
+            "networking.java.address",
+            TomlValue::Str(format!("{}:{}", p.address, p.port)),
+        ),
         ("networking.java.max_players", TomlValue::Int(i64::from(p.slots))),
         ("networking.java.compression.enabled", TomlValue::Bool(p.compression)),
         // Both switches must be on, or a join through Velocity fails. With them on, Pumpkin
         // ignores online_mode; it stays on in case the proxy is ever switched off by mistake.
         ("networking.proxy.enabled", TomlValue::Bool(true)),
         ("networking.proxy.velocity.enabled", TomlValue::Bool(true)),
-        ("networking.proxy.velocity.secret", TomlValue::Str(p.forwarding_secret.clone())),
+        (
+            "networking.proxy.velocity.secret",
+            TomlValue::Str(p.forwarding_secret.clone()),
+        ),
         ("networking.proxy.bungeecord.enabled", TomlValue::Bool(false)),
         // Bedrock is on by default and would let players in past Velocity.
         ("networking.bedrock.enabled", TomlValue::Bool(false)),
@@ -217,7 +251,10 @@ fn pumpkin(p: &Params, dir: &Path) -> Result<()> {
     match &p.management {
         Some((port, secret)) => edits.extend([
             ("networking.management.enabled", TomlValue::Bool(true)),
-            ("networking.management.address", TomlValue::Str(format!("127.0.0.1:{port}"))),
+            (
+                "networking.management.address",
+                TomlValue::Str(format!("127.0.0.1:{port}")),
+            ),
             ("networking.management.secret", TomlValue::Str(secret.clone())),
         ]),
         None => edits.push(("networking.management.enabled", TomlValue::Bool(false))),
@@ -287,13 +324,22 @@ mod tests {
     }
 
     fn node() -> NodeSettings {
-        NodeSettings { game_address: "10.0.0.2".into(), port_min: 30000, port_max: 30999, compression: false, core: "https://core".into() }
+        NodeSettings {
+            game_address: "10.0.0.2".into(),
+            port_min: 30000,
+            port_max: 30999,
+            compression: false,
+            core: "https://core".into(),
+        }
     }
 
     #[test]
     fn commands() {
         let paths = Paths::new("/tmp/agent-profile-test-none");
-        assert_eq!(command(&spec(Platform::Pumpkin), &paths).unwrap(), vec![format!("/tmp/agent-profile-test-none/store/files/{}", "b".repeat(64))]);
+        assert_eq!(
+            command(&spec(Platform::Pumpkin), &paths).unwrap(),
+            vec![format!("/tmp/agent-profile-test-none/store/files/{}", "b".repeat(64))]
+        );
         assert!(command(&spec(Platform::Paper), &paths).is_err(), "Paper without Java");
         assert!(command(&spec(Platform::Forge), &paths).is_err());
     }
@@ -301,14 +347,20 @@ mod tests {
     #[test]
     fn environments() {
         let mut s = spec(Platform::Velocity);
-        s.bridge = Some(BridgeSpec { jar: "d".repeat(64), token: "t".into() });
+        s.bridge = Some(BridgeSpec {
+            jar: "d".repeat(64),
+            token: "t".into(),
+        });
         let env = environment(&s, Path::new("/d"), &node());
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(get("VELOCITY_FORWARDING_SECRET"), Some("s3cr3t"));
         assert_eq!(get("BRIDGE_TOKEN"), Some("t"));
         assert_eq!(get("HOME"), Some("/d"));
         let pumpkin = environment(&spec(Platform::Pumpkin), Path::new("/d"), &node());
-        assert!(!pumpkin.iter().any(|(_, v)| v == "s3cr3t"), "Pumpkin reads its secret from pumpkin.toml");
+        assert!(
+            !pumpkin.iter().any(|(_, v)| v == "s3cr3t"),
+            "Pumpkin reads its secret from pumpkin.toml"
+        );
         assert_eq!(bind_address(&spec(Platform::Velocity), &node()), "0.0.0.0");
         assert_eq!(bind_address(&spec(Platform::Paper), &node()), "10.0.0.2");
     }
@@ -331,25 +383,65 @@ mod tests {
         };
         apply(&p, &dir).unwrap();
         let props = std::fs::read_to_string(dir.join("server.properties")).unwrap();
-        for line in ["server-ip=10.0.0.2", "server-port=30001", "online-mode=false", "network-compression-threshold=-1", "management-server-port=30002", "management-server-tls-enabled=false"] {
+        for line in [
+            "server-ip=10.0.0.2",
+            "server-port=30001",
+            "online-mode=false",
+            "network-compression-threshold=-1",
+            "management-server-port=30002",
+            "management-server-tls-enabled=false",
+        ] {
             assert!(props.contains(line), "{line} missing in {props}");
         }
-        assert!(std::fs::read_to_string(dir.join("config/paper-global.yml")).unwrap().contains("    enabled: true"));
-        let pumpkin = Params { platform: Platform::Pumpkin, ..p.clone() };
+        assert!(
+            std::fs::read_to_string(dir.join("config/paper-global.yml"))
+                .unwrap()
+                .contains("    enabled: true")
+        );
+        let pumpkin = Params {
+            platform: Platform::Pumpkin,
+            ..p.clone()
+        };
         apply(&pumpkin, &dir).unwrap();
-        let toml: toml_edit::DocumentMut = std::fs::read_to_string(dir.join("pumpkin.toml")).unwrap().parse().unwrap();
+        let toml: toml_edit::DocumentMut = std::fs::read_to_string(dir.join("pumpkin.toml"))
+            .unwrap()
+            .parse()
+            .unwrap();
         assert_eq!(toml["networking"]["java"]["address"].as_str(), Some("10.0.0.2:30001"));
         assert_eq!(toml["networking"]["bedrock"]["enabled"].as_bool(), Some(false));
-        assert_eq!(toml["networking"]["management"]["address"].as_str(), Some("127.0.0.1:30002"));
-        let no_secret = Params { forwarding_secret: String::new(), ..pumpkin.clone() };
+        assert_eq!(
+            toml["networking"]["management"]["address"].as_str(),
+            Some("127.0.0.1:30002")
+        );
+        let no_secret = Params {
+            forwarding_secret: String::new(),
+            ..pumpkin.clone()
+        };
         assert!(apply(&no_secret, &dir).is_err());
         std::fs::write(dir.join("velocity.toml"), "online-mode = false\n[servers]\nlobby = \"127.0.0.1:1\"\ntry = [\"lobby\"]\n[forced-hosts]\n\"lobby.example.com\" = [\"lobby\"]\n").unwrap();
-        apply(&Params { platform: Platform::Velocity, address: "0.0.0.0".into(), port: 25565, management: None, ..pumpkin }, &dir).unwrap();
-        let v: toml_edit::DocumentMut = std::fs::read_to_string(dir.join("velocity.toml")).unwrap().parse().unwrap();
+        apply(
+            &Params {
+                platform: Platform::Velocity,
+                address: "0.0.0.0".into(),
+                port: 25565,
+                management: None,
+                ..pumpkin
+            },
+            &dir,
+        )
+        .unwrap();
+        let v: toml_edit::DocumentMut = std::fs::read_to_string(dir.join("velocity.toml"))
+            .unwrap()
+            .parse()
+            .unwrap();
         assert_eq!(v["bind"].as_str(), Some("0.0.0.0:25565"));
         assert_eq!(v["online-mode"].as_bool(), Some(false), "the module's own keys stay");
         assert_eq!(v["config-version"].as_str(), Some("2.9"));
-        assert_eq!(v["servers"].as_table().unwrap().len(), 1, "only try is left in [servers]");
+        assert_eq!(
+            v["servers"].as_table().unwrap().len(),
+            1,
+            "only try is left in [servers]"
+        );
         assert!(v["forced-hosts"].as_table().unwrap().is_empty());
     }
 }

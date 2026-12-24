@@ -40,10 +40,17 @@ fn main() {
         "run" | "--root" | "--list" => run(&args),
         "enroll" => enroll(&args),
         "version" | "--version" => {
-            println!("{} agent {} (link version {})", messages::NAME, messages::BUILD, messages::agent::PROTOCOL);
+            println!(
+                "{} agent {} (link version {})",
+                messages::NAME,
+                messages::BUILD,
+                messages::agent::PROTOCOL
+            );
             Ok(())
         }
-        other => Err(anyhow::anyhow!("unknown command {other:?}; see the top of crates/agent/src/main.rs")),
+        other => Err(anyhow::anyhow!(
+            "unknown command {other:?}; see the top of crates/agent/src/main.rs"
+        )),
     };
     if let Err(e) = result {
         eprintln!("error: {e:#}");
@@ -52,7 +59,10 @@ fn main() {
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
 }
 
 fn run(args: &[String]) -> Result<()> {
@@ -61,12 +71,18 @@ fn run(args: &[String]) -> Result<()> {
     }
     let paths = Paths::new(flag(args, "--root").map(Into::into).unwrap_or_else(Paths::default_root));
     let fixed = match flag(args, "--list") {
-        Some(file) => Some(serde_json::from_slice(&std::fs::read(&file).with_context(|| format!("cannot read {file}"))?).with_context(|| format!("{file} is not a valid list"))?),
+        Some(file) => Some(
+            serde_json::from_slice(&std::fs::read(&file).with_context(|| format!("cannot read {file}"))?)
+                .with_context(|| format!("{file} is not a valid list"))?,
+        ),
         None => None,
     };
     let config = match (&fixed, link::Config::load(&paths.config())) {
         (_, Ok(c)) => c,
-        (Some(_), Err(_)) => link::Config { core: String::new(), token: String::new() },
+        (Some(_), Err(_)) => link::Config {
+            core: String::new(),
+            token: String::new(),
+        },
         (None, Err(e)) => return Err(e),
     };
     agent::Agent::new(paths, config, fixed)?.run()
@@ -78,7 +94,11 @@ fn enroll(args: &[String]) -> Result<()> {
     let paths = Paths::new(flag(args, "--root").map(Into::into).unwrap_or_else(Paths::default_root));
     std::fs::create_dir_all(paths.agent())?;
     let node_token = link::Link::new().enroll(&core, &token, &metrics::facts())?;
-    link::Config { core: core.trim_end_matches('/').to_string(), token: node_token }.save(&paths.config())?;
+    link::Config {
+        core: core.trim_end_matches('/').to_string(),
+        token: node_token,
+    }
+    .save(&paths.config())?;
     println!("This node is now known to the core at {core}.");
     Ok(())
 }

@@ -65,7 +65,11 @@ impl Paths {
     /// An instance's folder: persistent servers and disposable instances live apart, so a
     /// mistake in one never touches the other.
     pub fn instance_dir(&self, id: Uuid, persistent: bool) -> PathBuf {
-        let parent = if persistent { self.persistent() } else { self.instances() };
+        let parent = if persistent {
+            self.persistent()
+        } else {
+            self.instances()
+        };
         parent.join(id.to_string())
     }
 }
@@ -76,7 +80,8 @@ pub fn is_local(path: &str) -> bool {
     let p = Path::new(path);
     !path.is_empty()
         && !p.is_absolute()
-        && p.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+        && p.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
 }
 
 /// The SHA-256 becomes a file name, so it must be nothing else.
