@@ -26,15 +26,6 @@ pub fn kind_name(k: FileKind) -> &'static str {
     }
 }
 
-pub fn kind_of(s: &str) -> FileKind {
-    match s {
-        "program" => FileKind::Program,
-        "zip" => FileKind::Zip,
-        "tar_gz" => FileKind::TarGz,
-        _ => FileKind::File,
-    }
-}
-
 /// The client for every download service, with a plain user agent that names no project.
 pub fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
@@ -69,15 +60,6 @@ impl Store {
 
     pub fn has(&self, sha256: &str) -> bool {
         crate::modules::is_sha256(sha256) && self.path(sha256).is_file()
-    }
-
-    /// The kind and size of a stored file.
-    pub async fn meta(&self, sha256: &str) -> Result<Option<(FileKind, u64)>> {
-        let row: Option<(String, i64)> = sqlx::query_as("SELECT kind, size FROM files WHERE sha256 = $1")
-            .bind(sha256)
-            .fetch_optional(&self.pool)
-            .await?;
-        Ok(row.map(|(k, s)| (kind_of(&k), s as u64)))
     }
 
     /// Moves a finished temporary file into the store under its fingerprint.

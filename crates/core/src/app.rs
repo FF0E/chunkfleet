@@ -133,12 +133,4 @@ impl App {
             .find(|(_, s)| s.report.instances.iter().any(|i| i.id == instance))
             .map(|(n, _)| *n)
     }
-
-    pub fn online(&self, node: Uuid) -> bool {
-        self.seen
-            .lock()
-            .unwrap()
-            .get(&node)
-            .is_some_and(|s| s.at.elapsed() < SILENT)
-    }
 }

@@ -46,7 +46,6 @@ pub struct Problem {
     pub kind: ProblemKind,
     pub detail: String,
     pub since: SystemTime,
-    pub reporter: Uuid,
 }
 
 /// What the panel shows of the live list.
@@ -476,7 +475,6 @@ impl World {
                         kind,
                         detail,
                         since,
-                        reporter: instance,
                     },
                 );
                 self.witnessed_ends();

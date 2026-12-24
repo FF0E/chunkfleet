@@ -1,5 +1,5 @@
 //! The core: one program and one process with the web panel, the store, the link to the agents and
-//! the link to the bridges. The panel side (api, agents, lists, resolve, cleanup, notices) and the game
+//! the link to the bridges. The panel side (api, agents, bridges, lists, resolve, cleanup, notices) and the game
 //! side (game) are separate modules with a narrow interface, `game::Handle`, so they can be split
 //! into two processes later if that is ever needed.
 //!
@@ -14,6 +14,7 @@ mod agents;
 mod api;
 mod app;
 mod auth;
+mod bridges;
 mod cleanup;
 mod controls;
 mod db;
@@ -30,15 +31,9 @@ mod web;
 
 use anyhow::{Context, Result};
 use app::{App, Config};
-use axum::extract::{State, WebSocketUpgrade};
-use axum::http::HeaderMap;
-use axum::response::{IntoResponse, Response};
 use db::keys;
-use messages::bridge::ModuleEntry;
-use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use uuid::Uuid;
 
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
@@ -123,18 +118,11 @@ async fn serve(config: Config) -> Result<()> {
         config: config.clone(),
     });
     tokio::spawn(resolve::run(app.clone()));
-    let pusher = app.clone();
-    tokio::spawn(async move {
-        let mut every = tokio::time::interval(std::time::Duration::from_secs(10));
-        loop {
-            every.tick().await;
-            push_modules(&pusher).await;
-        }
-    });
+    tokio::spawn(bridges::keep_pushing(app.clone()));
     let router = axum::Router::new()
         .merge(api::routes(app.clone()))
         .merge(agents::routes())
-        .route("/api/bridge", axum::routing::get(bridge))
+        .merge(bridges::routes())
         .fallback(web::pages)
         .with_state(app.clone());
     let listener = tokio::net::TcpListener::bind(&config.listen)
@@ -148,68 +136,6 @@ async fn serve(config: Config) -> Result<()> {
     );
     axum::serve(listener, router).await?;
     Ok(())
-}
-
-/// A bridge's WebSocket, signed in with the token of its one instance.
-async fn bridge(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .unwrap_or("");
-    let id: Option<Uuid> = if token.is_empty() {
-        None
-    } else {
-        sqlx::query_scalar("SELECT id FROM instances WHERE bridge_token = $1 AND deleted_at IS NULL")
-            .bind(token)
-            .fetch_optional(&app.pool)
-            .await
-            .ok()
-            .flatten()
-    };
-    match id {
-        Some(id) => ws
-            .on_upgrade(move |socket| async move { app.game.serve(id, socket).await })
-            .into_response(),
-        None => web::unauthorized("this bridge's token is not known: its instance has ended or was removed"),
-    }
-}
-
-/// Hands the game side the modules for the registry: label, icon, order and whether one is
-/// closing, the lobby, and the modules Velocity itself runs.
-pub async fn push_modules(app: &App) {
-    let rows: Result<Vec<(String, bool, bool, serde_json::Value, serde_json::Value)>, _> =
-        sqlx::query_as("SELECT m.name, m.layer, m.closing, v.manifest, m.setting_values FROM modules m JOIN module_versions v ON v.sha256 = m.active").fetch_all(&app.pool).await;
-    let Ok(rows) = rows else { return };
-    let mut modules = Vec::new();
-    let mut hidden = HashSet::new();
-    for (name, layer, closing, manifest, values) in rows {
-        if layer {
-            continue;
-        }
-        let Ok(m) = serde_json::from_value::<modules::Manifest>(manifest) else {
-            continue;
-        };
-        let m = settings::applied(&m, &values);
-        if m.platform() == Some(messages::agent::Platform::Velocity) {
-            hidden.insert(name.clone());
-        }
-        let label = if m.menu == Some(false) {
-            None
-        } else {
-            m.label.or_else(|| m.menu.map(|_| name.clone()))
-        };
-        modules.push(ModuleEntry {
-            name,
-            label,
-            icon: m.icon,
-            order: m.order,
-            closing,
-            players: 0,
-        });
-    }
-    let lobby = db::setting(&app.pool, keys::LOBBY).await.ok().flatten();
-    app.game.modules(modules, lobby, hidden);
 }
 
 /// The command that makes a new admin password, as the install script lays things out.
