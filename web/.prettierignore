@@ -1,0 +1,6 @@
+# Generated, or kept as shadcn writes it, so that `npx shadcn add` and `diff` stay clean.
+build/
+.react-router/
+app/components/ui/
+package-lock.json
+skills-lock.json

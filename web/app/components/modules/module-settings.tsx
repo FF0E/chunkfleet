@@ -27,12 +27,18 @@ export function ModuleSettings({ module }: { module: Module }) {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const save = useMutation({
     mutationFn: () =>
-      request("PATCH", `/api/modules/${module.name}`, { values: Object.fromEntries(Object.entries(edits).map(([name, v]) => [name, v.trim() === "" ? null : v.trim()])) }),
+      request("PATCH", `/api/modules/${module.name}`, {
+        values: Object.fromEntries(Object.entries(edits).map(([name, v]) => [name, v.trim() === "" ? null : v.trim()])),
+      }),
     onSuccess: () => {
       const waits = module.switched_on && module.settings.some((s) => s.name in edits && !s.live);
       void invalidateAll();
       setEdits({});
-      toast.add({ type: "success", title: "Saved the settings", description: waits ? "The running server takes them at its next restart." : undefined });
+      toast.add({
+        type: "success",
+        title: "Saved the settings",
+        description: waits ? "The running server takes them at its next restart." : undefined,
+      });
     },
     onError: (error) => toast.add({ type: "error", title: "Could not save", description: sentence(error) }),
   });
@@ -49,7 +55,9 @@ export function ModuleSettings({ module }: { module: Module }) {
     <Card>
       <CardHeader>
         <CardTitle>Settings</CardTitle>
-        <CardDescription>What the module brings is the default. Your changes stay when you add a new version.</CardDescription>
+        <CardDescription>
+          What the module brings is the default. Your changes stay when you add a new version.
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <form
@@ -81,10 +89,18 @@ export function ModuleSettings({ module }: { module: Module }) {
                         value={shown}
                         onChange={(value) => edit(s, value)}
                         problem={problem(s)}
-                        placeholder={s.kind === "secret" && s.has_value ? "Set; type to replace" : (s.default ?? "") || "Not set"}
+                        placeholder={
+                          s.kind === "secret" && s.has_value ? "Set; type to replace" : (s.default ?? "") || "Not set"
+                        }
                       >
                         {set && (
-                          <Button type="button" variant="link" size="xs" className="h-auto p-0" onClick={() => edit(s, "")}>
+                          <Button
+                            type="button"
+                            variant="link"
+                            size="xs"
+                            className="h-auto p-0"
+                            onClick={() => edit(s, "")}
+                          >
                             {normal ? `Back to ${normal}` : "Clear"}
                           </Button>
                         )}

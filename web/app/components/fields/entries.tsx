@@ -19,7 +19,19 @@ import { instancesQuery, modulesQuery, playersQuery } from "~/lib/queries";
 
 type Option = { value: string; label: string };
 
-function Options({ id, items, value, onChange, placeholder }: { id: string; items: Option[]; value: string; onChange: (value: string) => void; placeholder?: string }) {
+function Options({
+  id,
+  items,
+  value,
+  onChange,
+  placeholder,
+}: {
+  id: string;
+  items: Option[];
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) {
   return (
     <Select items={items} value={value || null} onValueChange={(next) => next && onChange(next)}>
       <SelectTrigger id={id} className="w-full">
@@ -40,7 +52,15 @@ function Options({ id, items, value, onChange, placeholder }: { id: string; item
 
 // ChoiceEntry picks one of the options a field names.
 export function ChoiceEntry({ id, field, value, onChange }: EntryProps) {
-  return <Options id={id} items={field.options.map((o) => ({ value: o, label: o }))} value={value} onChange={onChange} placeholder="Choose one" />;
+  return (
+    <Options
+      id={id}
+      items={field.options.map((o) => ({ value: o, label: o }))}
+      value={value}
+      onChange={onChange}
+      placeholder="Choose one"
+    />
+  );
 }
 
 // useServers names the running servers players can be on: every one but Velocity.
@@ -59,7 +79,15 @@ export function InstanceEntry({ id, value, onChange, instance }: EntryProps) {
   const items = useServers()
     .filter((s) => s.id !== instance)
     .map((s) => ({ value: s.id, label: `${s.name} ${short(s.id)}, ${s.players ?? 0} of ${s.slots ?? "?"} players` }));
-  return <Options id={id} items={items} value={value} onChange={onChange} placeholder={items.length ? "Choose a server" : "No other server runs"} />;
+  return (
+    <Options
+      id={id}
+      items={items}
+      value={value}
+      onChange={onChange}
+      placeholder={items.length ? "Choose a server" : "No other server runs"}
+    />
+  );
 }
 
 type PlayerOption = Option & { where: string };
@@ -71,7 +99,11 @@ export function PlayersEntry({ id, value, onChange, instance }: EntryProps) {
   const online = useQuery({ ...playersQuery, refetchInterval: 2_000 }).data ?? [];
   const items: PlayerOption[] = online
     .filter((p) => p.instance !== instance)
-    .map((p) => ({ value: p.id, label: p.name, where: servers.find((s) => s.id === p.instance)?.name ?? "connecting" }));
+    .map((p) => ({
+      value: p.id,
+      label: p.name,
+      where: servers.find((s) => s.id === p.instance)?.name ?? "connecting",
+    }));
   const chosen = value === "" ? [] : value.split(",");
   const selected = items.filter((i) => chosen.includes(i.value));
   return (
@@ -91,7 +123,9 @@ export function PlayersEntry({ id, value, onChange, instance }: EntryProps) {
         <ComboboxChipsInput id={id} placeholder={selected.length === 0 ? "Choose players" : undefined} />
       </ComboboxChips>
       <ComboboxContent anchor={anchor}>
-        <ComboboxEmpty>{items.length === 0 ? "Nobody is online on another server." : "Nobody by that name."}</ComboboxEmpty>
+        <ComboboxEmpty>
+          {items.length === 0 ? "Nobody is online on another server." : "Nobody by that name."}
+        </ComboboxEmpty>
         <ComboboxList>
           {(i: PlayerOption) => (
             <ComboboxItem key={i.value} value={i}>

@@ -14,17 +14,26 @@ export function SecretCard({ set }: { set: boolean }) {
     mutationFn: () => request("PATCH", "/api/settings", { forwarding_secret: "generate" }),
     onSuccess: () => {
       void invalidateAll();
-      toast.add({ type: "success", title: "Made a new forwarding secret", description: "Restart Velocity and every server to use it." });
+      toast.add({
+        type: "success",
+        title: "Made a new forwarding secret",
+        description: "Restart Velocity and every server to use it.",
+      });
     },
-    onError: (error) => toast.add({ type: "error", title: "Could not make a new secret", description: sentence(error) }),
+    onError: (error) =>
+      toast.add({ type: "error", title: "Could not make a new secret", description: sentence(error) }),
   });
   return (
     <Card>
       <CardHeader>
         <CardTitle>Forwarding secret</CardTitle>
-        <CardDescription>Velocity signs each player's identity with it, and the servers refuse any login not signed with it.</CardDescription>
+        <CardDescription>
+          Velocity signs each player's identity with it, and the servers refuse any login not signed with it.
+        </CardDescription>
       </CardHeader>
-      <CardContent className="text-sm">{set ? "A secret is set. It is never shown." : "No secret is set: every login will be refused."}</CardContent>
+      <CardContent className="text-sm">
+        {set ? "A secret is set. It is never shown." : "No secret is set: every login will be refused."}
+      </CardContent>
       <CardFooter>
         <Confirm
           title="Make a new forwarding secret?"

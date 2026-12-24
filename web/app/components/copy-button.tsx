@@ -14,7 +14,11 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
       setCopied(true);
       setTimeout(() => setCopied(false), 2_000);
     } catch {
-      toast.add({ type: "error", title: "Could not copy", description: "This page is not served over HTTPS. Select the text and copy it yourself." });
+      toast.add({
+        type: "error",
+        title: "Could not copy",
+        description: "This page is not served over HTTPS. Select the text and copy it yourself.",
+      });
     }
   }
   return (

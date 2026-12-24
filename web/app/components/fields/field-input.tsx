@@ -15,7 +15,11 @@ export type EntryProps = {
 
 // FieldInput draws any field the core describes, a module's setting or an input of a control. The panel
 // knows kinds of fields, never modules, so a module can ask for anything without a change here.
-export function FieldInput({ problem, children, ...entry }: EntryProps & { problem?: string; children?: React.ReactNode }) {
+export function FieldInput({
+  problem,
+  children,
+  ...entry
+}: EntryProps & { problem?: string; children?: React.ReactNode }) {
   const { id, field, value, onChange } = entry;
   const help = (field.help ?? children) && (
     <FieldDescription>

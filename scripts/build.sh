@@ -19,7 +19,7 @@ TARGETS=(--target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl)
 
 echo "== the panel's pages, in the background"
 LOG=$(mktemp)
-(cd web && npm ci --silent && npm run -s typecheck && npm run -s lint && npm run -s build) > "$LOG" 2>&1 &
+(cd web && npm ci --silent && npm run -s typecheck && npm run -s lint && npm run -s format:check && npm run -s build) > "$LOG" 2>&1 &
 PAGES=$!
 
 echo "== the bridge"

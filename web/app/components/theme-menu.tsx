@@ -26,9 +26,15 @@ export function ThemeMenu() {
         <DropdownMenuGroup>
           <DropdownMenuLabel>Theme</DropdownMenuLabel>
           <DropdownMenuRadioGroup value={theme} onValueChange={(value: Theme) => setTheme(value)}>
-            <DropdownMenuRadioItem value="system" closeOnClick>System</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="light" closeOnClick>Light</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="dark" closeOnClick>Dark</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="system" closeOnClick>
+              System
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="light" closeOnClick>
+              Light
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem value="dark" closeOnClick>
+              Dark
+            </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
       </DropdownMenuContent>

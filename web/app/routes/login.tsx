@@ -76,8 +76,8 @@ export default function Login() {
                 />
                 <FieldError>{error}</FieldError>
                 <FieldDescription>
-                  The password was shown once, by the core's install script. <code>core reset-password</code> on the core's machine makes a new
-                  one.
+                  The password was shown once, by the core's install script. <code>core reset-password</code> on the
+                  core's machine makes a new one.
                 </FieldDescription>
               </Field>
             </FieldGroup>

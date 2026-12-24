@@ -32,7 +32,7 @@ pub fn standard(m: &Manifest) -> Vec<Setting> {
     let memory = Field::new("memory", "Memory", Kind::Size)
         .range(256.0, 1_048_576.0)
         .default(m.memory.as_deref().unwrap_or_default());
-    add("Resources", false, memory.help("The most one server may use, such as 4G or 1536M. Java gets this for its heap, minus a reserve of a quarter: at least 512 MB, and 640 MB from 2G on. A server above it is ended and starts again."));
+    add("Resources", false, memory.help("The most one server may use, such as 4G or 1536M. A server that goes above it is ended and starts again. Java's heap is this minus a reserve for what Java needs besides."));
     let mut cpus = Field::new("cpus", "Core limit", Kind::Number)
         .range(0.1, 1024.0)
         .step(0.1);
@@ -84,10 +84,16 @@ pub fn standard(m: &Manifest) -> Vec<Setting> {
     out
 }
 
-/// The settings the module declares for itself, each a placeholder in its files.
+/// The settings the module declares for itself, each a placeholder in its files, in the order its
+/// description has them. A version stored before that order was kept has them by name.
 pub fn own(m: &Manifest) -> Vec<Setting> {
-    m.settings
+    let ordered = m
+        .settings_order
         .iter()
+        .filter_map(|name| m.settings.get_key_value(name));
+    let others = m.settings.iter().filter(|(name, _)| !m.settings_order.contains(name));
+    ordered
+        .chain(others)
         .map(|(name, s)| Setting {
             group: if m.layer { "Settings" } else { "This module" },
             live: false,

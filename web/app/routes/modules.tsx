@@ -18,7 +18,12 @@ export default function Modules() {
   // Velocity first, then the menu's order, then by name.
   const runnable = modules
     .filter((m) => !m.layer)
-    .sort((a, b) => Number(b.platform === "velocity") - Number(a.platform === "velocity") || (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name));
+    .sort(
+      (a, b) =>
+        Number(b.platform === "velocity") - Number(a.platform === "velocity") ||
+        (a.order ?? 0) - (b.order ?? 0) ||
+        a.name.localeCompare(b.name),
+    );
   const layers = modules.filter((m) => m.layer);
   const add = (
     <div className="flex flex-wrap gap-2">
@@ -40,7 +45,9 @@ export default function Modules() {
               <PackageIcon />
             </EmptyMedia>
             <EmptyTitle>No modules yet</EmptyTitle>
-            <EmptyDescription>A module is a zip with module.toml at its top, such as a game or Velocity. Upload shared layers first.</EmptyDescription>
+            <EmptyDescription>
+              A module is a zip with module.toml at its top, such as a game or Velocity. Upload shared layers first.
+            </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{add}</EmptyContent>
         </Empty>

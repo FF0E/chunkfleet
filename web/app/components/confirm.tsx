@@ -23,7 +23,15 @@ type ConfirmProps = {
 };
 
 // Confirm asks before an action that stops, restarts or removes something.
-export function Confirm({ title, description, action, onConfirm, children, open: openProp, onOpenChange }: ConfirmProps) {
+export function Confirm({
+  title,
+  description,
+  action,
+  onConfirm,
+  children,
+  open: openProp,
+  onOpenChange,
+}: ConfirmProps) {
   const [ownOpen, setOwnOpen] = useState(false);
   const open = openProp ?? ownOpen;
   const setOpen = onOpenChange ?? setOwnOpen;

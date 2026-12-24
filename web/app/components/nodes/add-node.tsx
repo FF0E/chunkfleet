@@ -4,7 +4,15 @@ import { useState } from "react";
 
 import { InstallCommand } from "~/components/nodes/install-command";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "~/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "~/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
@@ -57,7 +65,9 @@ export function AddNode({ trigger }: { trigger?: React.ReactElement }) {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add a node</DialogTitle>
-          <DialogDescription>A node is a machine that runs servers. Name it, then run the command on that machine as root.</DialogDescription>
+          <DialogDescription>
+            A node is a machine that runs servers. Name it, then run the command on that machine as root.
+          </DialogDescription>
         </DialogHeader>
         {add.data ? (
           <InstallCommand command={add.data.command} />
@@ -66,7 +76,13 @@ export function AddNode({ trigger }: { trigger?: React.ReactElement }) {
             <FieldGroup>
               <Field data-invalid={problem ? true : undefined}>
                 <FieldLabel htmlFor="node-name">Name</FieldLabel>
-                <Input id="node-name" value={name} autoComplete="off" aria-invalid={problem ? true : undefined} onChange={(e) => setName(e.target.value)} />
+                <Input
+                  id="node-name"
+                  value={name}
+                  autoComplete="off"
+                  aria-invalid={problem ? true : undefined}
+                  onChange={(e) => setName(e.target.value)}
+                />
                 <FieldError>{problem}</FieldError>
                 <FieldDescription>Lowercase words joined by hyphens, such as node-1.</FieldDescription>
               </Field>

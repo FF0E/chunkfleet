@@ -3,19 +3,32 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
 import type { Route } from "./+types/instance";
+import { CopyButton } from "~/components/copy-button";
 import { Controls, ServerControls, useControl } from "~/components/instances/controls";
 import { InstanceLog } from "~/components/instances/instance-log";
 import { PlayersTable } from "~/components/instances/players-table";
-import { LastEnd, StateBadge } from "~/components/instances/state";
+import { LastEnd, ServerBadge } from "~/components/instances/state";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "~/components/ui/breadcrumb";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "~/components/ui/breadcrumb";
 import { Button } from "~/components/ui/button";
-import { ago, fromUnix, mb, percent, short } from "~/lib/format";
+import { ago, fromUnix, percent, short, size, used } from "~/lib/format";
 import { instanceQuery, instancesQuery, load, modulesQuery, playersQuery, queryClient } from "~/lib/queries";
 import type { InstanceDetail } from "~/lib/types";
 
 export function clientLoader({ params }: Route.ClientLoaderArgs) {
-  return load(queryClient.query(instanceQuery(params.id)), queryClient.query(instancesQuery), queryClient.query(modulesQuery), queryClient.query(playersQuery));
+  return load(
+    queryClient.query(instanceQuery(params.id)),
+    queryClient.query(instancesQuery),
+    queryClient.query(modulesQuery),
+    queryClient.query(playersQuery),
+  );
 }
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -35,8 +48,7 @@ function Facts({ instance, now }: { instance: InstanceDetail; now: number }) {
         {running?.players ?? 0} of {running?.slots ?? limits.slots}
       </Fact>
       <Fact label="Memory">
-        {running?.memory_mb ? `${mb(running.memory_mb)} of ` : ""}
-        {mb(limits.memory_mb)}
+        {running?.memory_mb ? used(running.memory_mb, limits.memory_mb) : `Up to ${size(limits.memory_mb)}`}
       </Fact>
       <Fact label="CPU, 100% is one core">
         {percent(running?.cpu ?? 0)}
@@ -44,7 +56,7 @@ function Facts({ instance, now }: { instance: InstanceDetail; now: number }) {
       </Fact>
       <Fact label="Priority">{limits.cpu_weight}</Fact>
       <Fact label="Node">
-        {running?.node_name ?? "None"}
+        {instance.node_name ?? "None"}
         {running?.port ? `, port ${running.port}` : ""}
       </Fact>
       <Fact label="Up since">{running?.since ? ago(fromUnix(running.since), now) : "Not running"}</Fact>
@@ -60,7 +72,9 @@ function RestartDue({ instance }: { instance: InstanceDetail }) {
     <Alert>
       <ArrowClockwiseIcon />
       <AlertTitle>A restart is due</AlertTitle>
-      <AlertDescription>It still runs with earlier settings or an earlier version. A restart brings the new ones.</AlertDescription>
+      <AlertDescription>
+        It still runs with earlier settings or an earlier version. A restart brings the new ones.
+      </AlertDescription>
       <AlertAction>
         <Button variant="outline" size="xs" onClick={() => start(restart)}>
           Restart
@@ -96,9 +110,9 @@ export default function InstancePage({ params }: Route.ComponentProps) {
         </Breadcrumb>
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-heading text-lg font-semibold">{name}</h1>
-          {running && <StateBadge instance={running} />}
+          <ServerBadge server={running} switchedOn={instance.switched_on} />
           <Link to={`/modules/${instance.module}`} className="text-sm underline underline-offset-4">
-            Settings of this module
+            Settings and versions
           </Link>
         </div>
         {running && (
@@ -110,11 +124,22 @@ export default function InstancePage({ params }: Route.ComponentProps) {
       <RestartDue instance={instance} />
       <Facts instance={instance} now={query.dataUpdatedAt} />
       <ServerControls instance={instance} />
-      <section className="flex flex-col gap-2">
-        <h2 className="font-heading text-base font-semibold">{instance.platform === "velocity" ? "Everyone online" : "Players"}</h2>
-        <PlayersTable instance={instance} />
-      </section>
-      {running && <InstanceLog id={instance.id} />}
+      {running && (
+        <section className="flex flex-col gap-2">
+          <h2 className="font-heading text-base font-semibold">
+            {instance.platform === "velocity" ? "Everyone online" : "Players"}
+          </h2>
+          <PlayersTable instance={instance} />
+        </section>
+      )}
+      {instance.node && <InstanceLog id={instance.id} />}
+      <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        Its folder{instance.node_name && ` on ${instance.node_name}`}:
+        <code translate="no" className="break-all text-foreground select-all">
+          {instance.folder}
+        </code>
+        <CopyButton text={instance.folder} />
+      </p>
     </Controls>
   );
 }

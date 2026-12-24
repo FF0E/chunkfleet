@@ -24,12 +24,20 @@ export function StateBadge({ instance }: { instance: RunningInstance }) {
   }
 }
 
+// ServerBadge is the state of a module's server, also while no agent reports it: off, or switched on and
+// waiting for its node.
+export function ServerBadge({ server, switchedOn }: { server?: RunningInstance | null; switchedOn: boolean }) {
+  if (server && switchedOn) return <StateBadge instance={server} />;
+  return <Badge variant="outline">{switchedOn ? "Waiting" : "Off"}</Badge>;
+}
+
 // LastEnd says why a server does not run as wanted, or how its last run ended.
 export function LastEnd({ instance, now }: { instance: RunningInstance; now: number }) {
   if (instance.error) return <span className="text-destructive">{instance.error}</span>;
   if (!instance.last_exit) return null;
   const when = ago(fromUnix(instance.last_exit.at), now);
-  if (instance.last_exit.kind === "out_of_memory") return <span className="text-destructive">Killed for using too much memory, {when}</span>;
+  if (instance.last_exit.kind === "out_of_memory")
+    return <span className="text-destructive">Killed for using too much memory, {when}</span>;
   if (instance.last_exit.kind === "crash")
     return (
       <span className="text-destructive">

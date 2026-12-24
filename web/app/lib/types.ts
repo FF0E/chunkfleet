@@ -2,7 +2,8 @@
 
 export type Session = { signed_in: boolean; name: string };
 
-export type Notice = { text: string; link: string };
+// A problem of the moment. link is the page it is about, command something to run on a machine.
+export type Notice = { text: string; link: string; command?: string };
 
 export type Facts = { hostname: string; arch: string; cpus: number; memory_mb: number; addresses: string[] };
 export type Usage = { cpu: number; memory_used_mb: number; disk_free_mb: number; disk_total_mb: number };
@@ -14,6 +15,7 @@ export type NodeInfo = {
   online: boolean;
   last_seen_seconds: number | null;
   agent_version: string | null;
+  update_command: string | null; // for an agent of another build than the core's
   core_used: string | null;
   facts: Facts | null;
   usage: Usage | null;
@@ -26,7 +28,6 @@ export type NodeInfo = {
   core_url: string;
   compression: boolean;
   arch: string | null;
-  accepts: string[];
 };
 
 // What the core asks for, a setting or an input of a control alike: crates/core/src/fields.rs.
@@ -53,29 +54,36 @@ export type Setting = FieldSpec & {
   problem: string | null; // why the module no longer allows what is set
 };
 
-export type Version = { sha256: string; origin: string; uploaded_at: string; active: boolean };
+// One upload of a module. runs names its server program, size is its zip's in bytes.
+export type Version = {
+  sha256: string;
+  origin: string;
+  uploaded_at: string;
+  runs: string | null;
+  size: number | null;
+  active: boolean;
+};
 
 // A module: something Chunkfleet can run, such as a game or Velocity, or a shared layer.
 export type Module = {
   name: string;
   layer: boolean;
-  active: string | null;
+  active: string;
   label: string | null;
   icon: string | null;
-  order: number | null;
-  platform: string | null;
+  order: number;
+  platform: string | null; // none for a shared layer
   version: string | null;
-  persistent: boolean | null;
-  bridge: boolean | null;
-  memory_mb: number | null;
-  slots: number | null;
+  persistent: boolean;
+  bridge: boolean;
+  memory_mb: number;
+  slots: number;
   base: string[];
   build: string | null;
+  lobby: boolean; // players join here
   versions: Version[];
   settings: Setting[];
   missing: string[];
-  closing: boolean;
-  nodes: string[];
   node: string | null;
   switched_on: boolean;
   restart: number;
@@ -90,6 +98,8 @@ export type LiveState = "starting" | "ready" | "ending" | "unknown";
 export type RunningInstance = {
   id: string;
   module: string | null;
+  label: string | null;
+  platform: string | null;
   node: string;
   node_name: string | null;
   state: AgentState;
@@ -102,6 +112,7 @@ export type RunningInstance = {
   error: string | null;
   cpu: number | null;
   memory_mb: number | null;
+  memory_limit_mb: number | null;
   players: number | null;
   slots: number | null;
   live_state: LiveState | null;
@@ -117,6 +128,7 @@ export type Control = {
   name: string;
   label: string;
   on: "instance" | "player";
+  group: string | null; // controls of one group share a menu
   fields: FieldSpec[];
   confirm: string | null;
   danger: boolean;
@@ -127,7 +139,11 @@ export type InstanceDetail = {
   module: string;
   label: string | null;
   platform: string | null;
-  running: RunningInstance | null;
+  node: string | null;
+  node_name: string | null;
+  switched_on: boolean;
+  folder: string; // where its world lies on its node
+  running: RunningInstance | null; // none while no agent reports it, as when it is off
   limits: { memory_mb: number; cpus: number | null; cpu_weight: number; slots: number };
   players: OnlinePlayer[];
   controls: Control[];

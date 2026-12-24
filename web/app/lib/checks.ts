@@ -16,7 +16,9 @@ export function numberProblem(value: string, min: number, max = Number.MAX_SAFE_
   if (value.trim() === "") return "Fill in a whole number.";
   const n = Number(value);
   if (!Number.isInteger(n) || n < min || n > max) {
-    return max === Number.MAX_SAFE_INTEGER ? `Use a whole number from ${min} up.` : `Use a whole number from ${min} to ${max}.`;
+    return max === Number.MAX_SAFE_INTEGER
+      ? `Use a whole number from ${min} up.`
+      : `Use a whole number from ${min} to ${max}.`;
   }
 }
 
@@ -24,14 +26,16 @@ export function numberProblem(value: string, min: number, max = Number.MAX_SAFE_
 export function addressProblem(value: string) {
   const v = value.trim();
   if (v === "") return undefined;
-  if (!/^https?:\/\/[^\s/]+$/.test(v.replace(/\/+$/, ""))) return "Use an address such as https://machines.example.net, without a path.";
+  if (!/^https?:\/\/[^\s/]+$/.test(v.replace(/\/+$/, "")))
+    return "Use an address such as https://machines.example.net, without a path.";
 }
 
 // ipProblem checks an IP address.
 export function ipProblem(value: string) {
   const v = value.trim();
   const v4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
-  if (!v4.test(v) && !(v.includes(":") && /^[0-9a-fA-F:.]+$/.test(v))) return "Use an IP address of the node, such as 10.0.0.2 or 127.0.0.1.";
+  if (!v4.test(v) && !(v.includes(":") && /^[0-9a-fA-F:.]+$/.test(v)))
+    return "Use an IP address of the node, such as 10.0.0.2 or 127.0.0.1.";
 }
 
 // placeholderProblem checks a network value's name, which becomes a placeholder.

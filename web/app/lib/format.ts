@@ -3,9 +3,25 @@ const tenths = new Intl.NumberFormat("en", { minimumFractionDigits: 1, maximumFr
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const time = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
-// mb shows megabytes, with a space that never breaks the line.
-export function mb(value: number) {
-  return `${number.format(value)}\u00a0MB`;
+const oneDecimal = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+
+// size shows an amount given in MB as people say it: 512 MB, 1.5 GB, 252 GB. The space never breaks the line.
+export function size(mb: number) {
+  if (mb < 1024) return `${number.format(mb)}\u00a0MB`;
+  const gb = mb / 1024;
+  return `${gb >= 100 ? number.format(Math.round(gb)) : oneDecimal.format(gb)}\u00a0GB`;
+}
+
+// used shows how much of a limit is taken, such as "2.6 of 3 GB".
+export function used(mb: number, limit: number) {
+  const [a, b] = [size(mb), size(limit)];
+  const unit = b.slice(-2);
+  return a.endsWith(unit) ? `${a.slice(0, -3)} of ${b}` : `${a} of ${b}`;
+}
+
+// bytes shows the size of a file.
+export function bytes(n: number) {
+  return size(Math.max(1, Math.round(n / (1024 * 1024))));
 }
 
 // percent shows a share that is already in percent, such as CPU.
@@ -16,6 +32,13 @@ export function percent(value: number) {
 // clock shows a time as the browser's language and time zone write it.
 export function clock(iso: string) {
   return time.format(new Date(iso));
+}
+
+const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+// when shows a time to the minute, for lists.
+export function when(iso: string) {
+  return day.format(new Date(iso));
 }
 
 // ago shows how long before now a time was, such as "3 minutes ago". now is

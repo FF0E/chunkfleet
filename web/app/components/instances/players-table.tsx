@@ -1,7 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
-import { DataTable, DataTableBody, DataTableCell, DataTableHead, DataTableHeader, DataTableRow } from "~/components/data-table";
+import {
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeader,
+  DataTableRow,
+} from "~/components/data-table";
 import { PlayerControls } from "~/components/instances/controls";
 import { instancesQuery } from "~/lib/queries";
 import type { InstanceDetail } from "~/lib/types";
@@ -11,7 +18,9 @@ export function PlayersTable({ instance }: { instance: InstanceDetail }) {
   const running = useQuery(instancesQuery).data?.running ?? [];
   const everyone = instance.platform === "velocity";
   if (instance.players.length === 0) {
-    return <p className="text-sm text-muted-foreground">{everyone ? "Nobody is online." : "Nobody is on this server."}</p>;
+    return (
+      <p className="text-sm text-muted-foreground">{everyone ? "Nobody is online." : "Nobody is on this server."}</p>
+    );
   }
   return (
     <DataTable>

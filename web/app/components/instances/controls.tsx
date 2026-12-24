@@ -1,4 +1,4 @@
-import { DotsThreeIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, DotsThreeIcon } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import { createContext, use, useState } from "react";
 
@@ -6,8 +6,21 @@ import { Confirm } from "~/components/confirm";
 import { FieldInput } from "~/components/fields/field-input";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
 import { FieldGroup } from "~/components/ui/field";
 import { Spinner } from "~/components/ui/spinner";
 import { toast } from "~/components/ui/toast";
@@ -22,22 +35,38 @@ type Start = (control: Control, player?: OnlinePlayer) => void;
 
 const StartContext = createContext<Start>(() => undefined);
 
-// Controls holds what can be done with one server and the players on it. The core describes each control;
-// this asks for its inputs or for a yes, runs it, and says how it went. Buttons and menus inside start
-// one with useControl, and none of them knows what a control does.
+// A control of a group is named with its group wherever it stands alone, as in a dialog's title.
+const title = (control: Control) => (control.group ? `${control.group}: ${control.label}` : control.label);
+
+// Controls holds what can be done with one server and the players on it. The core describes each control
+// and offers only those that fit how the server does right now. This asks for a control's inputs or for a
+// yes, runs it, and says how it went. Buttons and menus inside start one with useControl, and none of them
+// knows what a control does.
 export function Controls({ instance, children }: { instance: InstanceDetail; children: React.ReactNode }) {
   const [asked, setAsked] = useState<Asked | null>(null);
+  // What a control had to say, such as who is on the allowlist.
+  const [said, setSaid] = useState<{ title: string; text: string } | null>(null);
   const run = useMutation({
     mutationFn: ({ control, player, values }: Asked & { values: Record<string, string> }) =>
-      request("POST", `/api/instances/${instance.id}/controls/${control.name}`, { player: player?.id, values }),
-    onSuccess: (_, { control, player }) => {
+      request<{ message: string }>("POST", `/api/instances/${instance.id}/controls/${control.name}`, {
+        player: player?.id,
+        values,
+      }),
+    onSuccess: ({ message }, { control, player }) => {
       setAsked(null);
       void invalidateAll();
-      toast.add({ type: "success", title: control.label, description: player ? `Done for ${player.name}.` : "Done." });
+      if (message) setSaid({ title: title(control), text: message });
+      else
+        toast.add({
+          type: "success",
+          title: title(control),
+          description: player ? `Done for ${player.name}.` : "Done.",
+        });
     },
     onError: (error, { control }) => {
       // A dialog with inputs stays open and shows the reason itself.
-      if (control.fields.length === 0) toast.add({ type: "error", title: `Could not do it: ${control.label}`, description: sentence(error) });
+      if (control.fields.length === 0)
+        toast.add({ type: "error", title: `Could not do it: ${title(control)}`, description: sentence(error) });
     },
   });
   const start: Start = (control, player) => {
@@ -53,7 +82,7 @@ export function Controls({ instance, children }: { instance: InstanceDetail; chi
       <Confirm
         open={asked !== null && asked.control.fields.length === 0}
         onOpenChange={(open) => !open && setAsked(null)}
-        title={`${asked?.control.label ?? ""}: ${target}?`}
+        title={`${asked ? title(asked.control) : ""}: ${target}?`}
         description={asked?.control.confirm}
         action={asked?.control.label ?? ""}
         onConfirm={() => asked && run.mutate({ ...asked, values: {} })}
@@ -61,7 +90,7 @@ export function Controls({ instance, children }: { instance: InstanceDetail; chi
       <Dialog open={asked !== null && asked.control.fields.length > 0} onOpenChange={(open) => !open && setAsked(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{asked?.control.label}</DialogTitle>
+            <DialogTitle>{asked && title(asked.control)}</DialogTitle>
             <DialogDescription>{asked?.control.confirm ?? `${target}.`}</DialogDescription>
           </DialogHeader>
           {asked && (
@@ -76,6 +105,18 @@ export function Controls({ instance, children }: { instance: InstanceDetail; chi
           )}
         </DialogContent>
       </Dialog>
+      <Dialog open={said !== null} onOpenChange={(open) => !open && setSaid(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{said?.title}</DialogTitle>
+            <DialogDescription>{name}</DialogDescription>
+          </DialogHeader>
+          <p className="text-sm break-words">{said?.text}</p>
+          <DialogFooter>
+            <Button onClick={() => setSaid(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </StartContext>
   );
 }
@@ -84,9 +125,23 @@ export function useControl() {
   return use(StartContext);
 }
 
-function Inputs({ asked, instance, pending, error, onRun }: { asked: Asked; instance: string; pending: boolean; error: Error | null; onRun: (values: Record<string, string>) => void }) {
+function Inputs({
+  asked,
+  instance,
+  pending,
+  error,
+  onRun,
+}: {
+  asked: Asked;
+  instance: string;
+  pending: boolean;
+  error: Error | null;
+  onRun: (values: Record<string, string>) => void;
+}) {
   const { control } = asked;
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(control.fields.map((f) => [f.name, f.default ?? ""])));
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(control.fields.map((f) => [f.name, f.default ?? ""])),
+  );
   const [tried, setTried] = useState(false);
   const id = (name: string) => `control-${name}`;
   const problem = (name: string) => {
@@ -133,19 +188,44 @@ function Inputs({ asked, instance, pending, error, onRun }: { asked: Asked; inst
   );
 }
 
-// ServerControls are the buttons for the server as a whole.
+// ServerControls are the buttons for the server as a whole. Controls of one group share a menu.
 export function ServerControls({ instance }: { instance: InstanceDetail }) {
   const start = useControl();
-  const runs = instance.running?.state === "running" || instance.running?.state === "starting";
+  const controls = instance.controls.filter((c) => c.on === "instance");
+  // Each group once, where its first control stands.
+  const shown = controls.filter((c, i) => !c.group || controls.findIndex((x) => x.group === c.group) === i);
   return (
     <div className="flex flex-wrap gap-2">
-      {instance.controls
-        .filter((c) => c.on === "instance")
-        .map((c) => (
-          <Button key={c.name} variant={c.danger ? "destructive" : "outline"} size="sm" disabled={!runs} onClick={() => start(c)}>
+      {shown.map((c) =>
+        c.group ? (
+          <DropdownMenu key={c.group}>
+            <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+              {c.group}
+              <CaretDownIcon data-icon="inline-end" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-52">
+              <DropdownMenuGroup>
+                {controls
+                  .filter((x) => x.group === c.group)
+                  .map((x) => (
+                    <DropdownMenuItem key={x.name} onClick={() => start(x)}>
+                      {x.label}
+                    </DropdownMenuItem>
+                  ))}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Button
+            key={c.name}
+            variant={c.danger ? "destructive" : c.name === "start" ? "default" : "outline"}
+            size="sm"
+            onClick={() => start(c)}
+          >
             {c.label}
           </Button>
-        ))}
+        ),
+      )}
     </div>
   );
 }
@@ -155,7 +235,9 @@ export function PlayerControls({ instance, player }: { instance: InstanceDetail;
   const start = useControl();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={`What to do with ${player.name}`} />}>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon" aria-label={`What to do with ${player.name}`} />}
+      >
         <DotsThreeIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
@@ -163,7 +245,11 @@ export function PlayerControls({ instance, player }: { instance: InstanceDetail;
           {instance.controls
             .filter((c) => c.on === "player")
             .map((c) => (
-              <DropdownMenuItem key={c.name} variant={c.danger ? "destructive" : "default"} onClick={() => start(c, player)}>
+              <DropdownMenuItem
+                key={c.name}
+                variant={c.danger ? "destructive" : "default"}
+                onClick={() => start(c, player)}
+              >
                 {c.label}
               </DropdownMenuItem>
             ))}

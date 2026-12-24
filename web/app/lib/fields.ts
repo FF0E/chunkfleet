@@ -11,7 +11,8 @@ export function fieldProblem(field: FieldSpec, value: string): string | undefine
     case "number": {
       const whole = field.step === null || Number.isInteger(field.step);
       const n = Number(v);
-      if (!Number.isFinite(n) || (whole && !Number.isInteger(n)) || outside(n)) return `Use a ${whole ? "whole number" : "number"}${range}.`;
+      if (!Number.isFinite(n) || (whole && !Number.isInteger(n)) || outside(n))
+        return `Use a ${whole ? "whole number" : "number"}${range}.`;
       return undefined;
     }
     case "size": {

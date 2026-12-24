@@ -64,6 +64,10 @@ pub struct Manifest {
     pub managed: Vec<String>,
     #[serde(default)]
     pub settings: BTreeMap<String, Setting>,
+    /// The names of the settings in the order `module.toml` has them, which is the order of the panel's
+    /// form. `parse` fills it in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings_order: Vec<String>,
     #[serde(default)]
     pub files: Vec<Pinned>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -249,7 +253,13 @@ pub fn valid_setting(s: &str) -> bool {
 
 /// Reads and checks a description.
 pub fn parse(text: &str) -> Result<Manifest> {
-    let m: Manifest = toml::from_str(text).map_err(|e| anyhow!("{FILE}: {e}"))?;
+    let mut m: Manifest = toml::from_str(text).map_err(|e| anyhow!("{FILE}: {e}"))?;
+    // A second reading as a plain table, which keeps the order the file has.
+    let table: toml::Table = toml::from_str(text).map_err(|e| anyhow!("{FILE}: {e}"))?;
+    m.settings_order = match table.get("settings").and_then(|s| s.as_table()) {
+        Some(settings) => settings.keys().cloned().collect(),
+        None => vec![],
+    };
     check(&m)?;
     Ok(m)
 }
@@ -601,6 +611,9 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
                 Kind::Secret
             ]
         );
+        // The panel's form has them in the order the file does, not by name.
+        let shown: Vec<String> = crate::settings::own(&m).into_iter().map(|s| s.field.name).collect();
+        assert_eq!(shown, ["TEXT", "NUM", "DEC", "ON", "ONE", "KEY"]);
         assert_eq!(m.settings["DEC"].field("DEC").check("2.25").as_deref(), Ok("2.25"));
         assert!(m.settings["NUM"].field("NUM").check("2.5").is_err());
     }

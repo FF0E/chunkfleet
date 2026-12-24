@@ -4,7 +4,15 @@ import { useState } from "react";
 import { CopyButton } from "~/components/copy-button";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "~/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
 import { request, sentence } from "~/lib/api";
 
@@ -38,7 +46,9 @@ export function NewInstallCommand({ id, name }: { id: string; name: string }) {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Install the agent on {name}</DialogTitle>
-          <DialogDescription>Run this on the node as root, to install its agent or to install it again.</DialogDescription>
+          <DialogDescription>
+            Run this on the node as root, to install its agent or to install it again.
+          </DialogDescription>
         </DialogHeader>
         {make.isPending && <Spinner className="text-muted-foreground" />}
         {make.error && (

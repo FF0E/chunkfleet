@@ -1,4 +1,4 @@
-import { TrashIcon } from "@phosphor-icons/react";
+import { PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -17,7 +17,8 @@ import { invalidateAll } from "~/lib/queries";
 import type { NetworkValue } from "~/lib/types";
 
 // ValuesCard holds the values every module can use as placeholders, such as PostgreSQL's address and
-// LuckPerms's password. A secret is never shown again. Setting a name again replaces its value.
+// LuckPerms's password. A secret is never shown again. Changing one puts it into the form below, where
+// setting a name again replaces its value.
 export function ValuesCard({ values }: { values: NetworkValue[] }) {
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
@@ -33,12 +34,21 @@ export function ValuesCard({ values }: { values: NetworkValue[] }) {
     },
     onError: (error) => toast.add({ type: "error", title: "Could not save", description: sentence(error) }),
   });
+  const replaces = values.some((v) => v.name === name.trim());
+  function edit(v: NetworkValue) {
+    setName(v.name);
+    setValue(v.value ?? "");
+    setSecret(v.secret);
+    setProblem(undefined);
+    document.getElementById("value-value")?.focus();
+  }
   return (
     <Card>
       <CardHeader>
         <CardTitle>Values for all modules</CardTitle>
         <CardDescription>
-          Each fills the placeholder of its name, such as <code>{"${PG_HOST}"}</code>, in the files a module names. A server takes a change at its next start.
+          Each fills the placeholder of its name, such as <code>{"${PG_HOST}"}</code>, in the files a module names. A
+          server takes a change at its next start.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
@@ -49,7 +59,7 @@ export function ValuesCard({ values }: { values: NetworkValue[] }) {
                 <TableHead>Name</TableHead>
                 <TableHead>Value</TableHead>
                 <TableHead>
-                  <span className="sr-only">Remove</span>
+                  <span className="sr-only">Change or remove</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -59,8 +69,13 @@ export function ValuesCard({ values }: { values: NetworkValue[] }) {
                   <TableCell>
                     <code>{v.name}</code>
                   </TableCell>
-                  <TableCell className="max-w-64 truncate">{v.secret ? (v.has_value ? "Secret, set" : "Secret, empty") : v.value}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="max-w-64 truncate">
+                    {v.secret ? (v.has_value ? "Secret, set" : "Secret, empty") : v.value}
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
+                    <Button variant="ghost" size="icon" aria-label={`Change ${v.name}`} onClick={() => edit(v)}>
+                      <PencilSimpleIcon />
+                    </Button>
                     <Confirm
                       title={`Remove ${v.name}?`}
                       description="Modules that use it can no longer start until it has a value again."
@@ -91,12 +106,23 @@ export function ValuesCard({ values }: { values: NetworkValue[] }) {
             <div className="grid gap-4 sm:grid-cols-2">
               <Field data-invalid={problem ? true : undefined}>
                 <FieldLabel htmlFor="value-name">Name</FieldLabel>
-                <Input id="value-name" autoComplete="off" value={name} onChange={(e) => setName(e.target.value.toUpperCase())} />
+                <Input
+                  id="value-name"
+                  autoComplete="off"
+                  value={name}
+                  onChange={(e) => setName(e.target.value.toUpperCase())}
+                />
                 <FieldError>{problem}</FieldError>
               </Field>
               <Field>
                 <FieldLabel htmlFor="value-value">Value</FieldLabel>
-                <Input id="value-value" type={secret ? "password" : "text"} autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} />
+                <Input
+                  id="value-value"
+                  type={secret ? "password" : "text"}
+                  autoComplete="off"
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                />
               </Field>
             </div>
             <Field orientation="horizontal">
@@ -106,7 +132,7 @@ export function ValuesCard({ values }: { values: NetworkValue[] }) {
               </FieldLabel>
               <Button type="submit" variant="outline" size="sm" className="ml-auto" disabled={change.isPending}>
                 {change.isPending && <Spinner data-icon="inline-start" />}
-                Set value
+                {replaces ? `Replace ${name.trim()}` : "Add value"}
               </Button>
             </Field>
           </FieldGroup>

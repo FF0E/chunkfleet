@@ -1,12 +1,14 @@
 import { PlugsIcon, WarningIcon } from "@phosphor-icons/react";
 import { Link } from "react-router";
 
+import { CopyButton } from "~/components/copy-button";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { sentence } from "~/lib/api";
 import type { Notice } from "~/lib/types";
 
-// Notices shows the core's problems of the moment on every page, each with a
-// link to the page with the details, until they clear.
+// Notices shows the core's problems of the moment on every page, until they clear. Each leads to the
+// page of the server, module or node it is about. A command to run on a machine stands beside its
+// notice, ready to copy.
 export function Notices({ notices }: { notices: Notice[] }) {
   if (notices.length === 0) return null;
   return (
@@ -14,10 +16,18 @@ export function Notices({ notices }: { notices: Notice[] }) {
       <WarningIcon />
       <AlertTitle>{notices.length === 1 ? "1 problem" : `${notices.length} problems`}</AlertTitle>
       <AlertDescription>
-        <ul className="flex flex-col gap-1 break-words">
+        <ul className="flex flex-col gap-1.5 break-words">
           {notices.map((notice) => (
-            <li key={notice.text}>
+            <li key={notice.text} className="flex flex-col items-start gap-1">
               <Link to={notice.link}>{notice.text}</Link>
+              {notice.command && (
+                <span className="flex flex-wrap items-center gap-2">
+                  <code translate="no" className="bg-muted px-1.5 py-1 text-foreground select-all">
+                    {notice.command}
+                  </code>
+                  <CopyButton text={notice.command} />
+                </span>
+              )}
             </li>
           ))}
         </ul>

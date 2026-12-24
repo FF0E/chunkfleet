@@ -4,28 +4,37 @@ import { Link, data, useNavigate } from "react-router";
 
 import type { Route } from "./+types/module";
 import { Confirm } from "~/components/confirm";
-import { StateBadge } from "~/components/instances/state";
+import { ServerBadge } from "~/components/instances/state";
 import { ModuleRun } from "~/components/modules/module-run";
 import { ModuleSettings } from "~/components/modules/module-settings";
 import { ModuleVersions } from "~/components/modules/module-versions";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "~/components/ui/breadcrumb";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "~/components/ui/breadcrumb";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { toast } from "~/components/ui/toast";
 import { request, sentence } from "~/lib/api";
-import { short } from "~/lib/format";
 import { instancesQuery, invalidateAll, load, modulesQuery, nodesQuery, queryClient } from "~/lib/queries";
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   await load(queryClient.query(modulesQuery), queryClient.query(nodesQuery), queryClient.query(instancesQuery));
-  if (!queryClient.getQueryData(modulesQuery.queryKey)?.some((m) => m.name === params.name)) throw data(null, { status: 404 });
+  if (!queryClient.getQueryData(modulesQuery.queryKey)?.some((m) => m.name === params.name))
+    throw data(null, { status: 404 });
   return null;
 }
 
 export default function ModulePage({ params }: Route.ComponentProps) {
-  const module = useSuspenseQuery({ ...modulesQuery, refetchInterval: 10_000 }).data.find((m) => m.name === params.name);
+  const module = useSuspenseQuery({ ...modulesQuery, refetchInterval: 10_000 }).data.find(
+    (m) => m.name === params.name,
+  );
   const { running } = useSuspenseQuery({ ...instancesQuery, refetchInterval: 2_000 }).data;
   const nodes = useSuspenseQuery(nodesQuery).data;
   const navigate = useNavigate();
@@ -63,11 +72,15 @@ export default function ModulePage({ params }: Route.ComponentProps) {
         </Breadcrumb>
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="font-heading text-lg font-semibold">{name}</h1>
-          {module.layer && <Badge variant="outline">Shared layer</Badge>}
-          {server && module.switched_on && <StateBadge instance={server} />}
-          {server && module.switched_on && (
-            <Link to={`/instances/${server.id}`} className="text-sm underline underline-offset-4">
-              Open its server <code>{short(server.id)}</code>
+          {module.layer ? (
+            <Badge variant="outline">Shared layer</Badge>
+          ) : (
+            <ServerBadge server={server} switchedOn={module.switched_on} />
+          )}
+          {module.lobby && <Badge variant="outline">Lobby</Badge>}
+          {module.instance && (
+            <Link to={`/instances/${module.instance}`} className="text-sm underline underline-offset-4">
+              Players, controls and log
             </Link>
           )}
         </div>
@@ -82,7 +95,10 @@ export default function ModulePage({ params }: Route.ComponentProps) {
         <Alert>
           <ArrowClockwiseIcon />
           <AlertTitle>A restart is due</AlertTitle>
-          <AlertDescription>Its server still runs with earlier settings or an earlier version. A restart brings the new ones; its players go to the lobby.</AlertDescription>
+          <AlertDescription>
+            Its server still runs with earlier settings or an earlier version. A restart brings the new ones; its
+            players go to the lobby.
+          </AlertDescription>
           <AlertAction>
             <Button variant="outline" size="xs" disabled={restart.isPending} onClick={() => restart.mutate()}>
               Restart now
@@ -97,7 +113,11 @@ export default function ModulePage({ params }: Route.ComponentProps) {
           </div>
         )}
         <div className="lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          {module.settings.length > 0 ? <ModuleSettings key={module.name} module={module} /> : <p className="text-sm text-muted-foreground">This layer has no settings.</p>}
+          {module.settings.length > 0 ? (
+            <ModuleSettings key={module.name} module={module} />
+          ) : (
+            <p className="text-sm text-muted-foreground">This layer has no settings.</p>
+          )}
         </div>
         <div className="flex flex-col gap-4 lg:col-start-3">
           <Card>
@@ -111,7 +131,9 @@ export default function ModulePage({ params }: Route.ComponentProps) {
           <Confirm
             title={`Remove ${name}?`}
             description={
-              module.persistent ? "Its server stops, and its folder moves to the trash on its node, where it stays for a week before it is deleted." : "Its versions go, and its files leave the nodes."
+              module.persistent
+                ? "Its server stops, and its folder moves to the trash on its node, where it stays for a week before it is deleted."
+                : "Its versions go, and its files leave the nodes."
             }
             action="Remove"
             onConfirm={() => remove.mutate()}

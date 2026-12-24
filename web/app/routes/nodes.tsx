@@ -5,15 +5,14 @@ import { AddNode } from "~/components/nodes/add-node";
 import { NodeCard } from "~/components/nodes/node-card";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
-import { modulesQuery, load, nodesQuery, queryClient } from "~/lib/queries";
+import { load, nodesQuery, queryClient } from "~/lib/queries";
 
 export function clientLoader() {
-  return load(queryClient.query(nodesQuery), queryClient.query(modulesQuery));
+  return load(queryClient.query(nodesQuery));
 }
 
 export default function Nodes() {
   const nodes = useSuspenseQuery({ ...nodesQuery, refetchInterval: 5_000 }).data;
-  const modules = useSuspenseQuery(modulesQuery).data;
   return (
     <>
       <title>Nodes</title>
@@ -28,7 +27,9 @@ export default function Nodes() {
               <HardDrivesIcon />
             </EmptyMedia>
             <EmptyTitle>No nodes yet</EmptyTitle>
-            <EmptyDescription>A node is a machine that runs servers. One machine can be the core and a node at once.</EmptyDescription>
+            <EmptyDescription>
+              A node is a machine that runs servers. The machine the core is on can be one: run the command there.
+            </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <AddNode trigger={<Button>Add the first node</Button>} />
@@ -37,7 +38,7 @@ export default function Nodes() {
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           {nodes.map((node) => (
-            <NodeCard key={node.id} node={node} modules={modules} />
+            <NodeCard key={node.id} node={node} />
           ))}
         </div>
       )}

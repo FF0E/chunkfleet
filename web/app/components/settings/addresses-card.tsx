@@ -21,14 +21,17 @@ export function AddressesCard({ settings, modules }: { settings: Settings; modul
   const [tried, setTried] = useState(false);
   const problems = { panel: addressProblem(panel), machines: addressProblem(machines) };
   const save = useMutation({
-    mutationFn: () => request("PATCH", "/api/settings", { panel_url: panel.trim(), machines_url: machines.trim(), lobby }),
+    mutationFn: () =>
+      request("PATCH", "/api/settings", { panel_url: panel.trim(), machines_url: machines.trim(), lobby }),
     onSuccess: () => {
       void invalidateAll();
       toast.add({ type: "success", title: "Saved the settings" });
     },
     onError: (error) => toast.add({ type: "error", title: "Could not save", description: sentence(error) }),
   });
-  const lobbies = modules.filter((m) => !m.layer && m.platform !== "velocity").map((m) => ({ value: m.name, label: m.label ?? m.name }));
+  const lobbies = modules
+    .filter((m) => !m.layer && m.platform !== "velocity")
+    .map((m) => ({ value: m.name, label: m.label ?? m.name }));
   return (
     <Card>
       <CardHeader>
@@ -42,7 +45,8 @@ export function AddressesCard({ settings, modules }: { settings: Settings; modul
           onSubmit={(e) => {
             e.preventDefault();
             setTried(true);
-            if (problems.panel || problems.machines) return focusFirst([problems.panel && "panel-url", problems.machines && "machines-url"]);
+            if (problems.panel || problems.machines)
+              return focusFirst([problems.panel && "panel-url", problems.machines && "machines-url"]);
             save.mutate();
           }}
         >
@@ -57,7 +61,10 @@ export function AddressesCard({ settings, modules }: { settings: Settings; modul
               <FieldLabel htmlFor="machines-url">Machines address</FieldLabel>
               <Input id="machines-url" type="url" value={machines} onChange={(e) => setMachines(e.target.value)} />
               <FieldError>{tried && problems.machines}</FieldError>
-              <FieldDescription>The name agents and bridges use, such as https://machines.example.net. A node can use another address in its own settings.</FieldDescription>
+              <FieldDescription>
+                The name agents and bridges use, such as https://machines.example.net. A node can use another address in
+                its own settings.
+              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="lobby">Lobby module</FieldLabel>

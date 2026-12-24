@@ -51,7 +51,9 @@ export function SiteHeader() {
             <NavLink
               key={page.to}
               to={page.to}
-              className={({ isActive }) => cn(buttonVariants({ variant: "ghost", size: "sm" }), isActive && "bg-muted text-foreground")}
+              className={({ isActive }) =>
+                cn(buttonVariants({ variant: "ghost", size: "sm" }), isActive && "bg-muted text-foreground")
+              }
             >
               {page.label}
             </NavLink>
@@ -60,18 +62,30 @@ export function SiteHeader() {
         <div className="ml-auto flex items-center gap-1">
           {navigation.state !== "idle" && <Spinner className="text-muted-foreground" />}
           <ThemeMenu />
-          <Button variant="ghost" size="sm" className="hidden md:inline-flex" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="hidden md:inline-flex"
+            disabled={signOut.isPending}
+            onClick={() => signOut.mutate()}
+          >
             <SignOutIcon data-icon="inline-start" />
             Sign out
           </Button>
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="md:hidden" aria-label="Pages" />}>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="icon" className="md:hidden" aria-label="Pages" />}
+            >
               <ListIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
               <DropdownMenuGroup>
                 {pages.map((page) => (
-                  <DropdownMenuItem key={page.to} className="aria-[current=page]:bg-muted" render={<NavLink to={page.to} />}>
+                  <DropdownMenuItem
+                    key={page.to}
+                    className="aria-[current=page]:bg-muted"
+                    render={<NavLink to={page.to} />}
+                  >
                     {page.label}
                   </DropdownMenuItem>
                 ))}

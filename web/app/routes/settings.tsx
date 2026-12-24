@@ -17,7 +17,11 @@ export default function Settings() {
       <title>Settings</title>
       <h1 className="font-heading text-lg font-semibold">Settings</h1>
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <AddressesCard key={`${settings.panel_url}${settings.machines_url}${settings.lobby}`} settings={settings} modules={modules} />
+        <AddressesCard
+          key={`${settings.panel_url}${settings.machines_url}${settings.lobby}`}
+          settings={settings}
+          modules={modules}
+        />
         <SecretCard set={settings.forwarding_secret_set} />
         <div className="lg:col-span-2">
           <ValuesCard values={settings.values} />
