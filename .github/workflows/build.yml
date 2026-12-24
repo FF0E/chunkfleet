@@ -1,4 +1,5 @@
-# Builds everything and publishes it as a GitHub release, which the install command downloads from.
+# Checks and builds everything, and publishes it as a GitHub release, which the install command downloads from.
+# A build that fails a check is not published.
 #
 # Every push to main replaces the release "test" with the newest build, for test machines. Run by hand from the
 # Actions page with a version such as v1.0.0, it publishes that version as a release that stays.
@@ -26,6 +27,14 @@ jobs:
       contents: write
     env:
       TAG: ${{ inputs.version || 'test' }}
+    # The core's API test walks through the API against this database.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -38,11 +47,11 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      # The runner has rustup. zig compiles and links for both processors, and comes from PyPI.
+      # The runner has rustup, which installs the Rust that rust-toolchain.toml names, with its targets. zig
+      # compiles and links for both processors, and comes from PyPI.
       - name: Tools
         id: tools
         run: |
-          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl wasm32-wasip2
           echo "rust=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
           python3 -m venv "$RUNNER_TEMP/zig"
           "$RUNNER_TEMP/zig/bin/pip" install --quiet cargo-zigbuild==0.25.1 ziglang==0.17.1
@@ -55,6 +64,15 @@ jobs:
             target
           key: rust-${{ steps.tools.outputs.rust }}-${{ inputs.version && 'release' || 'test' }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: rust-${{ steps.tools.outputs.rust }}-${{ inputs.version && 'release' || 'test' }}-
+      # The panel's pages and the bridge are checked and tested by their own tools while they are built.
+      - name: Checks
+        env:
+          TEST_DATABASE: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+          shellcheck scripts/*.sh tools/test-client/*.sh
       - name: Build
         run: |
           case "$TAG" in

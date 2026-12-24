@@ -1,0 +1,6 @@
+# The Rust that everything is built and checked with, on GitHub and on a developer's machine. Raise it on
+# purpose: a newer rustfmt or clippy may ask for changes.
+[toolchain]
+channel = "1.101.0"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl", "wasm32-wasip2"]
