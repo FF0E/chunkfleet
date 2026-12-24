@@ -90,12 +90,23 @@ fn adoptium_arch(arch: &str) -> Result<&'static str> {
     }
 }
 
-/// Downloads the newest Java runtime of a feature version for one architecture, checked against
-/// Adoptium's fingerprint.
+/// Downloads the newest Java runtime of a feature version for one architecture. Adoptium's service says which
+/// one that is and what its fingerprint must be. When that service does not answer, as on 24 December 2026,
+/// the same file comes from Adoptium's releases on GitHub, so a first install does not wait for it.
 pub async fn java(store: &Store, feature: u32, arch: &str) -> Result<String> {
+    let arch = adoptium_arch(arch)?;
+    let first = match java_from_adoptium(store, feature, arch).await {
+        Ok(sha) => return Ok(sha),
+        Err(e) => e,
+    };
+    java_from_github(store, feature, arch)
+        .await
+        .map_err(|second| anyhow!("{first:#}; and from GitHub: {second:#}"))
+}
+
+async fn java_from_adoptium(store: &Store, feature: u32, arch: &str) -> Result<String> {
     let url = format!(
-        "https://api.adoptium.net/v3/assets/latest/{feature}/hotspot?architecture={}&image_type=jre&os=linux&vendor=eclipse",
-        adoptium_arch(arch)?
+        "https://api.adoptium.net/v3/assets/latest/{feature}/hotspot?architecture={arch}&image_type=jre&os=linux&vendor=eclipse"
     );
     let list = json(store, &url).await?;
     let pkg = &list
@@ -104,6 +115,44 @@ pub async fn java(store: &Store, feature: u32, arch: &str) -> Result<String> {
     let link = pkg["link"].as_str().context("no download address")?;
     let sha = pkg["checksum"].as_str().context("no checksum")?;
     store.download(link, Some(sha), FileKind::TarGz, MAX_DOWNLOAD).await
+}
+
+async fn java_from_github(store: &Store, feature: u32, arch: &str) -> Result<String> {
+    // GitHub sends a download from "latest" on to the newest release, whose address names its tag. The file
+    // asked for does not exist, and need not: the address it was sent to is the answer.
+    let releases = format!("https://github.com/adoptium/temurin{feature}-binaries/releases");
+    let probe = format!("{releases}/latest/download/tag");
+    let sent_to = store
+        .http()
+        .get(&probe)
+        .send()
+        .await
+        .with_context(|| format!("cannot reach {probe}"))?;
+    let file = github_java(sent_to.url().as_str(), feature, arch)
+        .with_context(|| format!("{probe} did not lead to a release of Java {feature}"))?;
+    let sums = store
+        .http()
+        .get(format!("{file}.sha256.txt"))
+        .send()
+        .await?
+        .error_for_status()?
+        .text()
+        .await?;
+    let sha = sums.split_whitespace().next().context("no checksum")?;
+    store.download(&file, Some(sha), FileKind::TarGz, MAX_DOWNLOAD).await
+}
+
+/// The address of a Java runtime in the release an address such as `.../releases/download/jdk-25.0.1+8/tag`
+/// lies in. Adoptium names the file after the tag, with an underscore for the plus.
+fn github_java(sent_to: &str, feature: u32, arch: &str) -> Option<String> {
+    let (release, _) = sent_to.rsplit_once('/')?;
+    let tag = release.rsplit_once("/download/")?.1.replace("%2B", "+");
+    let version = tag.strip_prefix("jdk-")?.replace('+', "_");
+    let tag = tag.replace('+', "%2B");
+    let releases = release.rsplit_once("/download/")?.0;
+    Some(format!(
+        "{releases}/download/{tag}/OpenJDK{feature}U-jre_{arch}_linux_hotspot_{version}.tar.gz"
+    ))
 }
 
 /// The exact versions of Fabric for a Minecraft version, as the software's key `fabric/GAME/LOADER/INSTALLER`:
@@ -285,6 +334,31 @@ pub async fn java_home(store: &Store, data: &Path, sha: &str) -> Result<PathBuf>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn java_on_github_is_named_after_its_release() {
+        let sent_to = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1+2/tag";
+        let want = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz";
+        assert_eq!(super::github_java(sent_to, 25, "x64").as_deref(), Some(want));
+        assert_eq!(
+            super::github_java(&sent_to.replace('+', "%2B"), 25, "x64").as_deref(),
+            Some(want)
+        );
+        let first = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25+36/tag";
+        assert!(
+            super::github_java(first, 25, "aarch64")
+                .unwrap()
+                .ends_with("/jdk-25%2B36/OpenJDK25U-jre_aarch64_linux_hotspot_25_36.tar.gz")
+        );
+        assert_eq!(
+            super::github_java(
+                "https://github.com/adoptium/temurin25-binaries/releases/latest",
+                25,
+                "x64"
+            ),
+            None
+        );
+    }
+
     #[test]
     fn reasons() {
         let trace = b"Exception in thread \"main\" java.lang.RuntimeException: x\n\tat a.b(c)\nCaused by: java.net.ConnectException: refused\n\tat d.e(f)\nCaused by: javax.net.ssl.SSLHandshakeException: PKIX path building failed\n\t... 29 more\n";

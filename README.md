@@ -13,7 +13,7 @@ It is under construction. The SMP network, stage one of [the design](docs/DESIGN
 | Lobby plugin | `crates/lobby` | The Pumpkin lobby's own plugin: a void platform, a compass and a chest menu of the other modules. |
 | Panel pages | `web/` | The React pages the core serves: Instances, Modules, Nodes, Settings. They draw every module's settings and controls from its own description. |
 | Modules | [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules) | A repository of their own: Velocity, the lobby, and the SMP on Paper, Folia, Fabric and Pumpkin. Each is a folder with the official files and few changes. |
-| Records | `docs/` | `DESIGN.md`: what is built and why. `DECISIONS.md`: every choice the design left open. `OPEN-POINTS.md`: the design's open points and what the tests showed. `TESTING.md`: the tests on a real machine. `ANALYSIS.md`: what a check of structure and performance found, with numbers. |
+| Records | `docs/` | `DESIGN.md`: what is built and why. `DECISIONS.md`: every choice the design left open. `OPEN-POINTS.md`: the design's open points and what the tests showed. `TESTING.md`: the tests on a real machine. `ANALYSIS.md`: what a check of structure and performance found, with numbers. `CLAUDE.md` at the top: where things are and the rules of the code, for whoever works on it. |
 
 ## Installing
 
@@ -25,8 +25,8 @@ You need a machine with a current Debian or Ubuntu, a domain on Cloudflare, and 
    curl -fsSL https://github.com/FF0E/chunkfleet/releases/download/test/install-core.sh | sudo bash -s -- --panel https://panel.example.net --machines https://machines.example.net --tunnel-token TOKEN
    ```
    It downloads the core, installs PostgreSQL with the three databases (or uses a hosted one with `--hosted-db`, see the script's top), starts the core, and prints the admin password once. `sudo -u chunkfleet /opt/chunkfleet/core/core reset-password` makes a new one.
-3. **A node.** Sign in, open Nodes, add a node, and paste the command it shows on the machine that should run servers. The core's own machine can be a node too; give that node the core address `http://127.0.0.1:8740` in its settings, so it does not depend on Cloudflare.
-4. **The modules.** [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules) lists a link for each one. On Modules, import `common-paper` from its link first, then the others. On each module's page choose the node, change its settings if you like, and switch it on. On Settings, choose `lobby` as the lobby module.
+3. **A node.** Sign in, open Nodes, add a node, and paste the command it shows on the machine that should run servers. The core's own machine can be a node too: run the command there, and that node talks to the core directly, without Cloudflare.
+4. **The modules.** [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules) lists a link for each one. On Modules, choose Import from addresses and paste the links, all at once. On Settings, choose `lobby` as the lobby module. Then switch each module on, on its own page, Velocity first. With one node there is nothing else to choose; with several, each module's page asks for its node.
 5. **Players** connect to the node that runs Velocity, on port 25565. That is the only port that must be open to the internet.
 
 Between machines, Velocity must reach the game servers directly, and servers with LuckPerms must reach PostgreSQL; a WireGuard link is the easy way when the machines share no private network.
@@ -47,11 +47,23 @@ curl -fsSL https://machines.example.net/install-agent.sh | sudo bash
 
 Game servers keep running through both, and players stay online. When a server should restart to take something new in, such as a newer bridge in Velocity, the panel says so.
 
-A new version of a module is imported like the first one, from the same link. Make it active on the module's page and restart it; your settings and the world stay. Update Chunkfleet before the modules, since they may use something an older core does not know.
+A module that came from a link looks for a new version there: its page has the button. Make the new version active and restart the server; your settings and the world stay. Update Chunkfleet before the modules, since they may use something an older core does not know.
+
+## Backups
+
+Chunkfleet makes no backups. Three things cannot be rebuilt, and each needs a regular copy to another machine:
+
+| What | Where | How |
+|---|---|---|
+| The databases | PostgreSQL on the core's machine | `sudo -u postgres pg_dumpall > all.sql` |
+| The worlds | `/opt/chunkfleet/persistent/` on every node, one folder for each server. A server's page in the panel names its folder. | Copy the folder while its server is switched off, or right after Save the world on its page. |
+| The modules | `/var/lib/chunkfleet/store/` on the core's machine | Copy the folder. The modules from chunkfleet-modules can also be imported again. |
+
+A server removed in the panel is not gone at once: its folder lies in `/opt/chunkfleet/trash/` on its node for a week.
 
 ## Test builds and releases
 
-Every push to `main` builds everything and replaces the release `test`, which the commands above use. A test build compiles faster and runs a little slower than a release.
+Every push to `main` is checked and built, and replaces the release `test`, which the commands above use. A push that fails a check or a test publishes nothing. A test build compiles faster and runs a little slower than a release.
 
 A version is published by hand: on the Actions page run `build` with a version such as `v1.0.0`. It stays, and the same commands then work with `releases/latest/download` in place of `releases/download/test`.
 
@@ -65,7 +77,7 @@ scripts/build.sh
 
 It puts into `dist/` what a release holds: the core for x86 and ARM, each a single static file that carries the panel's pages, the agent for both processors and the bridge; `install-core.sh`, which uses the core that lies next to it; and `lobby.wasm`, the lobby's plugin, which the lobby module carries.
 
-For work on a part alone: `cargo test` for the Rust crates, `mvn package` in `bridge/`, and `npm run typecheck`, `npm run lint` and `npm run dev` in `web/` (the dev server passes `/api` to a core on 127.0.0.1:8740).
+For work on a part alone: `cargo test --workspace` for the Rust crates, `mvn package` in `bridge/`, and `npm run typecheck`, `npm run lint` and `npm run dev` in `web/` (the dev server passes `/api` to a core on 127.0.0.1:8740). `CLAUDE.md` lists every check that GitHub runs before it builds, and the rules of the code.
 
 ## The first version
 

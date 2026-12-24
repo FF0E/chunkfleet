@@ -20,7 +20,8 @@ export function StateBadge({ instance }: { instance: RunningInstance }) {
     case "ended":
       return <Badge variant="outline">Ended</Badge>;
     default:
-      return <Badge variant="outline">Off</Badge>;
+      // Reported and not running: it waits for its turn, since a node starts two servers at a time.
+      return <Badge variant="outline">Waiting</Badge>;
   }
 }
 

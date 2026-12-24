@@ -1,6 +1,6 @@
 # Chunkfleet's design
 
-Written on 20 December 2026 and last revised on 22 December 2026. It folds in every decision made so far and is the document to build from.
+Written on 20 December 2026 and last revised on 24 December 2026. It folds in every decision made so far and is the document to build from.
 
 ## For whoever builds on this
 
@@ -89,20 +89,20 @@ The owner manages three things, and the panel has one page for each. A node is a
 
 | Page | What it does |
 |---|---|
-| Nodes | Shows the install command for a new node. Sets each node's memory budget, accepted modules, game address, port range and the core address it uses. Shows whether it is online. |
-| Modules | The inventory. Upload a zip or import one from a URL. Each module has a page of its own with its settings, its versions, the node it runs on, and the switch that turns it on and off. |
-| Instances | Lists what runs, grouped by node or by module, with state, players and age, and why past instances ended. Each instance has a page of its own with its players, its controls and its log. |
+| Nodes | Shows the install command for a new node. Sets each node's memory budget, game address, port range and the core address it uses. Shows whether it is online, what the machine uses, and the command that updates an agent of another build. The modules a node accepts come with the scheduler of stage two. |
+| Modules | The inventory. Upload a zip or import one or several from their addresses. Each module has a page of its own with its settings, its versions, the node it runs on, and the switch that turns it on and off. A module that came from an address can look there for a new version. |
+| Instances | The page the panel opens on. Lists what runs, under its node when there are several, with state, players, memory and age, and below it what happened lately: crashes, memory kills, and why past instances ended. While nothing runs, it shows the steps from an empty panel to a network. Each instance has a page of its own with its players, its controls and its log, also while its server is off. |
 | Settings | Addresses, lobby module and secrets. |
 
 Section 5 describes settings and controls. The panel draws both from what a module says about itself.
 
-Every page also shows notices. A notice is a problem that is true right now, such as a server Velocity cannot reach, a refused login, a silent node, or a module that keeps failing to start. Notices are worked out from the current state, so each one disappears by itself when its problem is gone.
+Every page also shows notices. A notice is a problem that is true right now, such as a server Velocity cannot reach, a refused login, a silent node, a disk that is nearly full, or a module that keeps failing to start. Notices are worked out from the current state, so each one disappears by itself when its problem is gone. Each leads to the page of the server, module or node it is about.
 
 ### Addresses and login
 
 The core listens on loopback, and a Cloudflare Tunnel publishes it under two names, so the server it runs on needs no open port. One name is for the owner's browser. The other is for machines, meaning agents and bridges. An agent signs in with its node token, and a bridge with a token that belongs to its one instance.
 
-Each node has a setting for the core address it uses. By default it is the public name for machines. A node on the same machine as the core uses loopback, so a single machine does not depend on Cloudflare. An owner who has a private network to the core can enter that address instead.
+Each node has a setting for the core address it uses. By default it is the public name for machines. A node on the same machine as the core uses loopback, so a single machine does not depend on Cloudflare: its install script finds the core there, and the node keeps that address by itself. An owner who has a private network to the core can enter that address instead.
 
 The panel always asks for its own admin password, whichever way a request arrived. Cloudflare Access can be added in front as a second layer, but never as the only one. The reason is the single machine case: every Minecraft server on that machine can reach loopback, so a login that is enforced only at Cloudflare could be skipped by any plugin. For the same reason the core runs as its own user, with a configuration file that `mc` cannot read.
 
@@ -115,7 +115,7 @@ The core keeps one store of files, each saved under the SHA-256 fingerprint of i
 | Kind | Where it comes from |
 |---|---|
 | Modules | Zips uploaded in the browser (up to Cloudflare's limit of 100 MB on Free and Pro) or imported from a URL, which the core downloads itself |
-| Java | Downloaded by the core from Adoptium, for each processor architecture the nodes have |
+| Java | Downloaded by the core from Adoptium, or from Adoptium's releases on GitHub when its service does not answer, for each processor architecture the nodes have |
 | Server software | Downloaded by the core from PaperMC's download service (Paper, Folia, Velocity), Fabric's meta service, or Pumpkin's download page |
 | Pinned files | Third party plugins and mods that a module names by address and fingerprint. The core downloads them, so the zip itself stays small. |
 | Agent and bridge | Shipped inside the core's own release, so their versions can never drift apart |
@@ -153,7 +153,7 @@ The scheduler's decisions are written as plain functions that take the wanted st
 
 ### The link to the agents
 
-Every two seconds each agent calls the core. It sends its report and receives the complete list of what the node should have, if that list has changed, together with any pending request such as "send me the end of this log".
+Every two seconds each agent calls the core. It sends its report and receives the complete list of what the node should have, if that list has changed, together with any pending request such as "send me the end of this log". The answer to a request goes back with a call of its own, at once.
 
 | Direction | Content |
 |---|---|
@@ -176,7 +176,7 @@ The panel shows one command for each new node:
 curl -fsSL https://CORE-ADDRESS/install-agent.sh | sudo bash -s -- --token 9f3a51c0
 ```
 
-The token works once. The script downloads the agent for the node's processor architecture from the core, creates the user `mc`, registers the agent as a service and starts it.
+The token works once. The script downloads the agent for the node's processor architecture from the core, creates the user `mc`, registers the agent as a service and starts it. On the core's own machine it uses the core's local address in place of the public one. The node's memory budget is worked out from the machine's memory when the agent first calls.
 
 ### Folders on a node
 
@@ -368,7 +368,7 @@ At upload the core checks that every placeholder in the files named in `render` 
 
 A module is a blueprint. It is unpacked once on each node and never run in place. Every instance is a fresh copy, and nothing an instance writes ever flows back.
 
-Each upload is a new version of the module, stored under its fingerprint. One version is active, and switching back to an older one is one click.
+Each upload is a new version of the module, stored under its fingerprint. One version is active, and switching back to an older one is one click. A version that is not active can be removed.
 
 A shared layer is a module that cannot run by itself and is copied before the one that names it. It exists so that plugins every server needs, such as LuckPerms and its configuration, live in one place. Updating the layer updates every module that names it the next time an instance starts. A layer has its own page among the modules, where its settings are filled in once for every module that uses it.
 
@@ -396,11 +396,11 @@ The core checks every value against the same description. A wrong value is refus
 
 **Settings.** Every module has the same standard settings: memory, core limit, priority, player limit, start timeout, and for the lobby menu its name, icon, place and whether it is shown at all. The values in `module.toml` are only their defaults. The module's own settings come on top, and each fills a placeholder in its files. A module that starts fresh servers will also have the size of its pool: how many instances stay ready, how many there may be, and how long one may be idle.
 
-What the owner sets belongs to the module and not to a version of it. It stays when a new version is uploaded, and every setting can go back to the default in the file. A value that a new version no longer allows counts as not set, and the panel says so.
+What the owner sets belongs to the module and not to a version of it. It stays when a new version is uploaded, and every setting can go back to the default in the file. A value that a new version no longer allows counts as not set, and the panel says so. The panel's form has a module's own settings in the order its file has them.
 
 The core limit, the priority, the menu entry and the start timeout take effect within seconds. Everything else reaches a server at its next start. The agent remembers what each server started with, so the panel shows when a restart is due, also when a new version was made active.
 
-**Controls.** Every running instance has a page with the players who are on it. A control acts on the instance or on one of those players. It may ask for inputs first, and it may ask for a yes. The standard controls are the same everywhere: bring players here, message everyone, restart and switch off for the instance, and for a player a message, a move to the lobby or to any other instance, and a kick.
+**Controls.** Every instance has a page with the players who are on it. A control acts on the instance or on one of those players. It may ask for inputs first, it may ask for a yes, and it may answer with a text, as the one that shows a server's allowlist does. The standard controls are the same everywhere: bring players here, message everyone, restart and switch off for the instance, and for a player a message, a move to the lobby or to any other instance, and a kick. The core offers the controls that fit how the server does: only Switch on while it is off, and only Restart and Switch off while it is not ready.
 
 Velocity carries out what is done to players, because it knows where everyone is and works the same for every server program. The owner may move a player to any instance, also to one whose match has started; the server has the last word, and its reason comes back to the panel. What belongs to one server, such as saving its world or its allowlist, goes through the management protocol where the server program has it.
 
@@ -460,7 +460,7 @@ One part of the program owns this list and the record of which instance holds wh
 
 Velocity's bridge decides where a player goes, from its own copy of the live list and its own count of players. The scheduler decides where an instance goes. Neither needs the other at that moment, and moving a player never needs the core.
 
-Every module is registered in Velocity as a server name of its own, such as `bedwars`, that stands for all its instances. When anything connects a player to that name, Velocity's bridge steps in and picks a real one: the fullest that is ready, accepts players and has room. If there is none, it tells the player at once that no game is free. Because it is the only part that moves players, it always knows how many it has already sent to each instance. A server without a bridge counts as ready as soon as it answers Velocity, and it accepts players for as long as it has room.
+Every module is registered in Velocity as a server name of its own, such as `bedwars`, that stands for all its instances. When anything connects a player to that name, Velocity's bridge steps in and picks a real one: the fullest that is ready, accepts players and has room. If there is none, it tells the player at once whether the module is full or not running. Because it is the only part that moves players, it always knows how many it has already sent to each instance. A server without a bridge counts as ready as soon as it answers Velocity, and it accepts players for as long as it has room.
 
 Sending a player to a game is therefore the standard connect request that every Minecraft network plugin already knows. It travels from the server to Velocity over the player's own connection, which already exists and is direct. Our bridge uses it, a bought plugin can use it, a server without a bridge can use it, and `/lobby` is nothing more than a connect to the lobby module.
 
@@ -636,7 +636,7 @@ Stage one, the SMP network:
 
 Stage two, modules with disposable instances, once the first minigame is chosen:
 
-8. The scheduler with its pools and guards, and the version switch.
+8. The scheduler with its pools and guards, the version switch, the modules each node accepts, and the closing of a module.
 9. The Paper bridge, which also has to run on Folia: hello, state, the accepting flag and a module's own controls.
 10. Stored data: counters and records with their reads first, documents last.
 

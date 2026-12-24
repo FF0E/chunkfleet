@@ -72,10 +72,10 @@ export function ModuleRun({ module, nodes }: { module: Module; nodes: NodeInfo[]
               </Select>
               <FieldDescription>
                 {only
-                  ? "The only node. Its world lives there."
+                  ? "The only node. Its folder lives there."
                   : module.switched_on
                     ? "Switch it off to choose another node. Its world stays on the old node."
-                    : "Its world lives on this node."}
+                    : "Its folder, with its world, lives on this node."}
               </FieldDescription>
             </Field>
             <Field orientation="horizontal">

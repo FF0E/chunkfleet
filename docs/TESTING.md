@@ -14,13 +14,13 @@ What is needed: a machine with a current Debian or Ubuntu (4 CPUs and 8 GB hold 
 curl -fsSL https://github.com/FF0E/chunkfleet/releases/download/test/install-core.sh | sudo bash -s -- --panel https://panel.example.net --machines https://machines.example.net --tunnel-token TOKEN
 ```
 
-Look for: the admin password printed once; `systemctl status chunkfleet-core` active; `https://panel.example.net` shows the sign in page and takes the password. Then on Nodes, add `node-1`, copy the command, and run it on the same machine as root. Look for: the node turns Online within seconds. In its Settings, set the core address to `http://127.0.0.1:8740` (the core's own machine) and the game address to `127.0.0.1`.
+Look for: the admin password printed once; `systemctl status chunkfleet-core` active; `https://panel.example.net` shows the sign in page and takes the password. The panel opens on the steps to a network. Then on Nodes, add `node-1`, copy the command, and run it on the same machine as root. Look for: the node turns Online within seconds, and its card shows `http://127.0.0.1:8740` as its core address and a memory budget of the machine's memory less 1 GB, both without anything set by hand.
 
 **Owner only:** the Cloudflare Tunnel, and signing in through it.
 
 ## 2. The modules start without hand edits
 
-On Modules, import `common-paper` first, from its link in [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules), then `velocity`, `lobby` and the four SMPs. On each module's page choose `node-1` and switch it on. On Settings choose `lobby` as the lobby module. Look for: within a few minutes (Paper and Folia are prepared once, which takes about a minute each) every server shows Running on Instances, and the notices are gone. Nothing is edited on the node by hand.
+On Modules, choose Import from addresses and paste the seven links from [chunkfleet-modules](https://github.com/FF0E/chunkfleet-modules), all at once. On Settings choose `lobby` as the lobby module. On each module's page switch it on, Velocity first; with one node there is no node to choose. Look for: within a few minutes (Paper and Folia are prepared once, which takes about a minute each) every server shows Running on Instances, and the notices are gone. Nothing is edited on the node by hand.
 
 ## 3. A real account joins and moves around
 
@@ -39,13 +39,13 @@ Also try `sudo systemctl stop chunkfleet-agent`: players notice nothing, and the
 ## 5. A world survives
 
 On the Paper SMP build something, then:
-1. Press Restart on its page. Look for: after it is back, the build is there.
+1. Press Restart on its page. Look for: the log on that page follows the server as it stops and starts, and after it is back, the build is there.
 2. Upload a changed `smp-paper.zip` (`./zip.sh smp-paper` in chunkfleet-modules makes one), make it active, and Restart. Look for: the build is there. A new version replaces only the managed paths and the files with placeholders, so change one of those to see it arrive (the LuckPerms layer's configuration, for one); a change elsewhere, such as the motd in `server.properties`, does not reach an existing world, by design.
-3. Switch it off, then on. Look for: the build is there.
+3. Switch it off, then on, both from the server's own page. Look for: while it is off, the page stays, shows its last log, and offers Switch on. Afterwards the build is there.
 
 ## 6. The panel shows what runs, and why something ended
 
-Look for: Nodes shows `node-1` with its use; Modules shows all seven, and each module's page its pinned build; Instances shows every server with its state, players, memory and age.
+Look for: Nodes shows `node-1` with its use; Modules shows all seven, and each module's page its pinned build; Instances shows every server with its state, players, memory against its limit and age, and on a phone the whole list fits one screen.
 
 For the memory kill: give a test module a memory limit it cannot keep, such as `memory = "1G"` and `heap = "900M"` in a copy of `smp-paper/module.toml` under a new name, upload it, switch it on. Look for: on Instances its last end reads "Killed for using too much memory", the notices say so, and its history shows `out_of_memory`.
 

@@ -197,7 +197,16 @@ pub async fn edit(State(app): State<Arc<App>>, Path(id): Path<Uuid>, Json(e): Js
 /// Removing a node revokes its token: its agent stops its servers and keeps their folders.
 pub async fn remove(State(app): State<Arc<App>>, Path(id): Path<Uuid>) -> Out {
     let mut tx = app.pool.begin().await?;
-    sqlx::query("UPDATE modules SET switched_on = FALSE WHERE persistent_node = $1")
+    // Its servers end with it, and their bridges lose their way into the core. The folders stay on the
+    // machine. A module begins anew on the node it gets next.
+    sqlx::query(
+        "UPDATE instances SET ended_at = now(), bridge_token = NULL, end_reason = 'its node was removed' \
+         WHERE node = $1 AND ended_at IS NULL",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE modules SET switched_on = FALSE, instance = NULL WHERE persistent_node = $1")
         .bind(id)
         .execute(&mut *tx)
         .await?;

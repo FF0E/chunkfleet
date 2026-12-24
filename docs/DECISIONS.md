@@ -12,6 +12,11 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | TLS | rustls with ring, not aws-lc-rs, which needs cmake and a C toolchain and would complicate the static builds. The agent installs ring as rustls's provider. |
 | Static builds | `cargo zigbuild` for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`. The agent is a single static file of about 3.5 MB. |
 | Bridge build | Maven (it is installed; Gradle is not), Java release 25, Velocity API 4.4.1 and Gson as provided dependencies, so the jar bundles nothing. |
+| Form of the code | Rust is formatted by rustfmt and the panel's pages by Prettier, both with lines of at most 120, like the comments. clippy runs with every warning as an error. `rust-toolchain.toml` names the Rust everything is built with, so GitHub and a developer's machine agree. |
+| Checks before a build | GitHub runs the formatters' checks, clippy, every Rust test and shellcheck before it builds; the bridge's tests and the pages' checks run while they are built. A push that fails publishes nothing. |
+| A test with a database | `crates/core/tests/api.rs` starts the core against a real PostgreSQL and walks through the panel's API and the agents' link, from the first sign in to the last removal. It runs where `TEST_DATABASE` names a database, as on GitHub, and is skipped elsewhere. No server program is fetched in it. |
+| Rules that two parts check | The reading of placeholders and the two rules for file names lie in the messages crate, since the core checks them at upload and the agent again before it writes. |
+| For whoever works on it | `CLAUDE.md` at the top holds where things are, the checks to run and the rules of the code. |
 
 ## Publishing
 
@@ -33,7 +38,8 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | Choice | Decision |
 |---|---|
 | One name | What Chunkfleet runs is a module, in the code, the database, the addresses, the messages and the documents (the owner's decision, 22 December 2026). Before, it was also called a game mode or a package. Its description is `module.toml`. |
-| The old names | A Velocity, a lobby and an agent run on with their earlier programs until they are restarted or updated. The core and the bridge therefore still send the old names next to the new ones and read both, and a module may still use `${GAME_MODE}` for `${MODULE}`. A zip with `gamemode.toml` is refused, and the answer says what to rename. |
+| No translation between versions | Every part speaks the newest form of every message and file, and nothing reads an older one. This follows from the owner's rule to always run the newest versions, and was decided in the review of 24 December 2026. After an update, the panel says what must restart. The names from before 22 December 2026 are therefore gone everywhere: a Velocity or a lobby that still ran a program from before that day had to be restarted after the update of 24 December. |
+| Nothing for later | Code, routes and database columns that only a later stage can use are not built ahead. The modules a node accepts and the closing of a module were taken out again on 24 December 2026: they belong to the scheduler of stage two. Fields of messages that the design names for stage two stay, since changing a message later is the costly part. |
 | Always the newest versions | The network moves to the newest Minecraft version, server programs and plugins as soon as it can (the owner's decision, 22 December 2026). Paper decides when that is, with its first stable build. Folia, which is only for testing, does not hold the network back. On that day Minecraft 26.4 was not possible yet: Paper had only alpha builds for it. |
 
 ## The agent
@@ -54,14 +60,14 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | Java flags | `-Xms` and `-Xmx` both set to the heap, then the flags from the list. |
 | Java's memory beside the heap | `MALLOC_ARENA_MAX=2` for every Java server. Paper with a heap of 1.5 GB and two players used 443 MB beside its heap without it and 399 MB with it. The reserve is therefore at least 640 MB from 2 GB of memory on, and 512 MB below. |
 | Priority and core limit | `CPUWeight` and `CPUQuota`, set at every start and changed on a running server with `systemctl set-property --runtime` when the list changes. The quota's period is 20 ms: in a test with a busy server at its limit, the longest pause was 18 ms, against 58 ms with systemd's 100 ms. |
-| When a restart is due | The agent keeps a fingerprint of what each server last started with, leaving out what reaches it while it runs, and reports `stale` when the list says something else. It also keeps the player limit the server started with, which counts until the restart. |
+| When a restart is due | The agent keeps a fingerprint of what each server last started with, leaving out what reaches it while it runs, and reports `stale` when the list says something else. The fingerprint is made of the values alone, each field named in the code, so that renaming a field can never ask for a restart and a new field cannot be forgotten. It also keeps the player limit the server started with, which counts until the restart. |
+| Answers to the core | What the core asks for with one call, such as the end of a log, goes back with a call right after it and not two seconds later. |
 | A new version while a server runs | As long as the core still waits for something the new version needs, the list names the server under `hold`, and the agent goes on with what the last list said about it. Then the agent fetches the files at once, and a restart waits until all of them are there. The files the server started with stay until it restarts. |
 | Log lines | The journal's machine and program names are left out, since they are the same on every line. systemd's own lines keep their time. |
 | Velocity's address | Velocity binds to `0.0.0.0`, since it is the one public entry point. Every other server binds to the node's game address. |
 | Trash | `trash/<unix time>-<p or d>-<uuid>`. Persistent servers stay a week, disposable instances a day. One expired entry is removed per loop, only while the core answers. |
 | Saving its state | Only when something has changed, since each write waits for the disk. |
 | Starting without the core | After it starts, the agent waits 15 seconds for the core before it uses the saved list. |
-| Testing without a core | `agent run --list FILE` uses a list file and never calls the core. |
 
 ## The bridge
 
@@ -76,6 +82,7 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | Counting players | Velocity's own count, plus players the bridge has sent in the last 15 seconds who have not arrived. |
 | Direct connects | A connect to an instance's UUID is allowed only within 15 seconds after the bridge itself sent that player there. `/lobby` has the alias `/hub`. |
 | Menu updates | The menu's list goes to a player when they reach a lobby, to everyone in a lobby when the registry changes, and every five seconds. Plugin messages on the menu channel from clients are swallowed. |
+| What players are told | A player who cannot be sent to a module hears whether it is full or not running, under the name the menu shows. The lobby's compass is named "Servers (right click)", and the menu says "3 playing", "Full, 3 playing" or "Not running right now". |
 
 ## The core
 
@@ -88,15 +95,28 @@ The design (`DESIGN.md`) asks that every choice it leaves open is made simply an
 | A module's settings | One description of a field (`fields.rs`) serves settings and the inputs of controls, and the panel draws its forms from it. The standard settings are a list in `settings.rs`: `memory`, `cpus`, `cpu_weight`, `slots`, `menu`, `label`, `icon`, `order` and `start_timeout`. The owner's values lie with the module, under these names or the placeholders' names, and replace the values in `module.toml` wherever the module is used. |
 | Controls | A list per instance (`controls.rs`), run through one route that checks the inputs against the same description. |
 | Names on an allowlist | The core looks up the account behind a name at Mojang. A server behind Velocity asks nobody and would put a made up ID on its list for a name it has not seen. |
-| Agents of another build | A notice names every node whose agent is not of the core's build, with the command that updates it. An agent with another link version gets no list, and its servers stay as they are, but its reports count, so the panel and Velocity keep knowing them. |
+| Agents of another build | A notice and the node's card name every node whose agent is not of the core's build, with the command that updates it, from the address that agent already uses. An agent with another link version gets no list, and its servers stay as they are, but its reports count, so the panel and Velocity keep knowing them. |
+| A node on the core's own machine | The agent's install script finds the core's configuration on the machine and enrolls over the core's local address. A node that enrolls that way keeps the address, so one machine never depends on the public one, and nothing has to be set by hand. |
+| A node's memory budget | Worked out when its agent first calls: all the machine has but 1 GB, and at least half of it. The owner can change it. |
+| The only node | With one node there is nothing to choose: a new module takes it, and so does a module that is switched on without a node. |
+| Reading modules | `inventory.rs` asks the database for the modules with their active versions, once, for every part of the core that needs them. |
+| A run's end is kept once | The agent reports a server's last end with every call. The core writes it into the history when it is news, and the database refuses a second copy, since after a restart of the core every old end looks like news. |
+| Where a notice leads | To the page of the server, the module or the node it is about. A command to run on a machine stands beside its notice, ready to copy. |
+| Notices that would mislead | Velocity cannot reach a server that still starts or is switched off, and its report says so. The notice appears only for a server whose agent says it runs, or whose node has gone silent. A low disk on a node is a notice, and so is a game address on loopback on another node than Velocity's. |
+| A server that is off | Its page stays: the core answers from the module's node, the agent reads the journal of a stopped server too, and the page offers Switch on. |
+| What can be done with a server | The core offers the controls that fit how the server does: Switch on while it is off, Restart and Switch off while it starts or has failed, and everything once it runs. The route refuses anything else. A control may answer with a text, as the one that shows the allowlist does. |
+| Versions | A version that is not active can be removed, and its zip leaves the store with the next cleanup. A module that came from an address can ask that address again: a zip that differs becomes a new version, and the owner makes it active. |
+| Settings in their module's order | The panel's form has a module's own settings in the order `module.toml` has them. |
 | Placeholder check at upload | Every placeholder in a module's files with placeholders must be a setting of the module or of a layer it names, a network value, or one the agent fills. Otherwise the upload is refused and names the placeholder. |
 | Layers | `layer = true` in `module.toml`. A layer may have `render`, `managed`, `files` and `settings`; an instance gets the union of its layers' and its module's. A layer must be uploaded before the modules that name it. |
 | Version of a list | A fingerprint of the list's content, so the core tracks no changes: the agent receives the list whenever its fingerprint differs from the one it holds. |
 | Pinning | At its first activation a version of a module is pinned to one exact build, the one its `build` names or the newest: Paper, Folia and Velocity to PaperMC's newest stable build with its minimum Java and recommended flags; Fabric to the newest stable loader and installer, whose jar the core fingerprints; Pumpkin to a release tag. Java is fetched per architecture as the newest Adoptium runtime of that feature version, once. |
 | Preparing | The core runs the Paper or Folia launcher with `-Dpaperclip.patchonly=true` using its own copy of Java, and stores the folder as a gzip tar. |
 | Trust for downloads | The core uses the system's certificate store, so an owner's own authorities work; the agent, a static program, carries Mozilla's list. |
+| Java from two places | Adoptium's service says which Java is the newest and what its fingerprint is. When it does not answer, the core takes the same file and its checksum from Adoptium's releases on GitHub, whose address for "latest" names the newest release. On 24 December 2026 that service was offline for hours, and a first install would have waited for it. |
 | Bridge tokens | Created when a persistent server first switches on, kept in the panel database (like the other secrets there) so lists can carry them, and withdrawn when the server is removed. |
 | Changing a persistent server's node | Only while it is switched off. The old folder stays on the old node; the new node starts a fresh world under a new UUID, since moving worlds is left out. |
+| Removing a node | Its servers end with it: the history says so, their bridges' tokens stop working, and their modules are switched off. The folders stay on the machine. A module that is switched on again starts a fresh world under a new UUID on the node it gets, as after any change of node. |
 | Velocity in the registry | Velocity's own module and instance are not in the registry: they are not servers to send players to. |
 | Questions to the database | An agent's call asks each question once for all servers, over one connection, since the database may be on another machine. |
 | Cleaning up the store | At least once a minute, and only when nothing an active version needs is missing. The zips of all versions, and the files they name by address, stay as long as their module exists. Server programs and Java stay for the active versions. The rest goes, except files younger than an hour, since an upload is in the store a moment before its version is known. |

@@ -36,6 +36,8 @@ The layout of both repositories, which part uses which, the size of files and fu
 * **Long files.** `crates/agent/src/agent.rs` has about 1,000 lines and holds the whole life of a server. It should be split when the minigames add to it.
 * **Folders by ID.** A world lies in `/opt/chunkfleet/persistent/<ID>`. Somebody who looks for it by hand has to look the ID up in the panel first.
 
+Both were taken up in the review of 24 December 2026: the agent's file is now five, one for each job, and a server's page names its folder.
+
 ## Performance
 
 ### How it was measured

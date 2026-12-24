@@ -3,14 +3,15 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 
 import { AddNode } from "~/components/nodes/add-node";
 import { NodeCard } from "~/components/nodes/node-card";
-import { Button } from "~/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { load, nodesQuery, queryClient } from "~/lib/queries";
 
 export function clientLoader() {
   return load(queryClient.query(nodesQuery));
 }
 
+// The button that adds a node stands in one place whether there are nodes or not. The dialog it opens shows
+// the install command, and must not go away when the new node appears on the page behind it.
 export default function Nodes() {
   const nodes = useSuspenseQuery({ ...nodesQuery, refetchInterval: 5_000 }).data;
   return (
@@ -18,7 +19,7 @@ export default function Nodes() {
       <title>Nodes</title>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-heading text-lg font-semibold">Nodes</h1>
-        {nodes.length > 0 && <AddNode />}
+        <AddNode />
       </div>
       {nodes.length === 0 ? (
         <Empty className="border">
@@ -28,12 +29,10 @@ export default function Nodes() {
             </EmptyMedia>
             <EmptyTitle>No nodes yet</EmptyTitle>
             <EmptyDescription>
-              A node is a machine that runs servers. The machine the core is on can be one: run the command there.
+              A node is a machine that runs servers. The machine the core is on can be one. Add node makes the command
+              to run there.
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <AddNode trigger={<Button>Add the first node</Button>} />
-          </EmptyContent>
         </Empty>
       ) : (
         <div className="grid items-start gap-4 lg:grid-cols-2">

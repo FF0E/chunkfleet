@@ -4,7 +4,7 @@ import { Link } from "react-router";
 
 import { ImportModule, UploadModule } from "~/components/modules/add-module";
 import { ModuleTable } from "~/components/modules/module-table";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { instancesQuery, load, modulesQuery, nodesQuery, queryClient } from "~/lib/queries";
 
 export function clientLoader() {
@@ -15,6 +15,8 @@ export default function Modules() {
   const modules = useSuspenseQuery({ ...modulesQuery, refetchInterval: 10_000 }).data;
   const { running } = useSuspenseQuery({ ...instancesQuery, refetchInterval: 2_000 }).data;
   const nodes = useSuspenseQuery(nodesQuery).data;
+  // The buttons that add modules stand in one place whether there are modules or not: the dialog that shows
+  // what an import did must not go away when the first module appears on the page behind it.
   // Velocity first, then the menu's order, then by name.
   const runnable = modules
     .filter((m) => !m.layer)
@@ -36,7 +38,7 @@ export default function Modules() {
       <title>Modules</title>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-heading text-lg font-semibold">Modules</h1>
-        {modules.length > 0 && add}
+        {add}
       </div>
       {modules.length === 0 ? (
         <Empty className="border">
@@ -46,10 +48,10 @@ export default function Modules() {
             </EmptyMedia>
             <EmptyTitle>No modules yet</EmptyTitle>
             <EmptyDescription>
-              A module is a zip with module.toml at its top, such as a game or Velocity. Upload shared layers first.
+              A module is something to run: Velocity, a lobby, a survival world. It comes as a zip with module.toml at
+              its top. Import from addresses takes a whole list of them at once.
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>{add}</EmptyContent>
         </Empty>
       ) : (
         <ModuleTable modules={runnable} nodes={nodes} running={running} />

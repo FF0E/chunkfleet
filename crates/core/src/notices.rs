@@ -237,7 +237,8 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
                     the Settings page.";
         out.push(n(text.into(), "/settings"));
     }
-    if !live.settled {
+    // Of no interest while there is no node whose servers the list could be missing.
+    if !live.settled && nodes.iter().any(|n| n.enrolled) {
         let text = "The core started moments ago; the list of running servers is still rebuilding.";
         out.push(n(text.into(), "/instances"));
     }

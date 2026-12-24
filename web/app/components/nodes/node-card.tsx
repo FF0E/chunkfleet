@@ -105,7 +105,7 @@ export function NodeCard({ node }: { node: NodeInfo }) {
         <NewInstallCommand id={node.id} name={node.name} />
         <Confirm
           title={`Remove ${node.name}?`}
-          description="Its token stops working at once. Its agent then stops every server on it and keeps their folders, worlds included."
+          description="Its token stops working at once. Its agent then stops every server on it and keeps their folders, worlds included. A module that ran here is switched off, and starts a fresh world on the node it gets next."
           action="Remove node"
           onConfirm={() => remove.mutate()}
         >

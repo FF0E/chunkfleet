@@ -21,7 +21,7 @@ import { focusFirst, nameProblem } from "~/lib/checks";
 import { invalidateAll } from "~/lib/queries";
 
 // AddNode makes a node in the core and shows the command that installs its agent on the machine.
-export function AddNode({ trigger }: { trigger?: React.ReactElement }) {
+export function AddNode() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string>();
@@ -52,16 +52,10 @@ export function AddNode({ trigger }: { trigger?: React.ReactElement }) {
         }
       }}
     >
-      <DialogTrigger
-        render={
-          trigger ?? (
-            <Button>
-              <PlusIcon data-icon="inline-start" />
-              Add node
-            </Button>
-          )
-        }
-      />
+      <DialogTrigger render={<Button />}>
+        <PlusIcon data-icon="inline-start" />
+        Add node
+      </DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add a node</DialogTitle>

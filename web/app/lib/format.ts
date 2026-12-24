@@ -21,7 +21,8 @@ export function used(mb: number, limit: number) {
 
 // bytes shows the size of a file.
 export function bytes(n: number) {
-  return size(Math.max(1, Math.round(n / (1024 * 1024))));
+  if (n < 1024 * 1024) return `${number.format(Math.max(1, Math.round(n / 1024)))}\u00a0KB`;
+  return size(Math.round(n / (1024 * 1024)));
 }
 
 // percent shows a share that is already in percent, such as CPU.

@@ -140,6 +140,17 @@ impl Core {
         answer
     }
 
+    /// One module as the Modules page gets it.
+    async fn module(&self, name: &str) -> Value {
+        let all = self.ok("GET", "/api/modules", Value::Null).await;
+        all.as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == name)
+            .unwrap()
+            .clone()
+    }
+
     /// A request the core must refuse, and its reason.
     async fn refused(&self, method: &str, path: &str, body: Value) -> String {
         let (status, answer) = self.call(method, path, body).await;
@@ -629,6 +640,30 @@ async fn the_api_from_the_first_sign_in_to_the_last_removal() {
             .unwrap()["value"],
         "Welcome"
     );
+
+    // A node that is removed takes its servers with it: they end, and their bridges' tokens stop working.
+    // On the node that comes after, the module begins anew.
+    let spare = core.ok("POST", "/api/nodes", json!({"name": "node-2"})).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    core.ok("POST", "/api/modules/smp/switch", json!({"on": false})).await;
+    core.ok("PATCH", "/api/modules/smp", json!({"node": spare})).await;
+    core.ok("POST", "/api/modules/smp/switch", json!({"on": true})).await;
+    let on_spare = core.module("smp").await["instance"].as_str().unwrap().to_string();
+    assert_ne!(on_spare, instance.to_string(), "a server on another node is a new one");
+    core.ok("DELETE", &format!("/api/nodes/{spare}"), Value::Null).await;
+    let instances = core.ok("GET", "/api/instances", Value::Null).await;
+    let past = instances["history"].as_array().unwrap();
+    let left = past.iter().find(|h| h["id"] == json!(on_spare)).unwrap();
+    assert_eq!(left["end_reason"], "its node was removed");
+    assert!(left["ended_at"].is_string(), "the server of a removed node has ended");
+    let m = core.module("smp").await;
+    assert_eq!((&m["instance"], &m["switched_on"]), (&Value::Null, &json!(false)));
+    core.ok("POST", "/api/modules/smp/switch", json!({"on": true})).await;
+    let m = core.module("smp").await;
+    assert_eq!(m["node"], json!(node), "it takes the only node left");
+    let instance: Uuid = m["instance"].as_str().unwrap().parse().unwrap();
 
     // Removing: a layer in use stays, a module takes its lobby setting with it, a node takes its token.
     assert!(

@@ -40,6 +40,7 @@ export function isUnauthorized(error: unknown) {
 // sentence shows an error as a sentence: the core's reasons are lowercase, without a full stop.
 export function sentence(error: unknown) {
   const text = error instanceof Error ? error.message : String(error);
-  const capital = text.charAt(0).toUpperCase() + text.slice(1);
+  // An address at the start stays as it is written.
+  const capital = /^[a-z]+:\/\//.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1);
   return /[.!?]$/.test(capital) ? capital : `${capital}.`;
 }

@@ -12,6 +12,7 @@ export function GettingStarted() {
   const modules = useQuery(modulesQuery).data ?? [];
   const settings = useQuery(settingsQuery).data;
   const servers = modules.filter((m) => !m.layer);
+  const waiting = servers.filter((m) => m.switched_on).length;
   const steps = [
     {
       done: nodes.some((n) => n.enrolled),
@@ -37,7 +38,10 @@ export function GettingStarted() {
     {
       done: false,
       title: "Switch the servers on",
-      text: "Each module's page has the switch. Velocity is the way in for players, so it comes first.",
+      text:
+        waiting > 0
+          ? `${waiting} switched on and not running yet. Before a first start the core fetches the server programs, which takes a few minutes. The notices at the top say what a server waits for.`
+          : "Each module's page has the switch. Velocity is the way in for players, so it comes first.",
       to: "/modules",
       action: "Open Modules",
     },
@@ -46,7 +50,9 @@ export function GettingStarted() {
   return (
     <section className="flex flex-col gap-4 border p-4">
       <div>
-        <h2 className="font-heading text-base font-semibold">No server runs</h2>
+        <h2 className="font-heading text-base font-semibold">
+          {waiting > 0 ? "No server runs yet" : "No server runs"}
+        </h2>
         <p className="text-sm text-muted-foreground">These steps lead from an empty panel to a network.</p>
       </div>
       <ol className="flex flex-col gap-3">
