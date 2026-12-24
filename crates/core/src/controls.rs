@@ -32,6 +32,8 @@ pub struct Control {
     pub name: &'static str,
     pub label: &'static str,
     pub on: On,
+    /// Controls of one group share a menu, under this name.
+    pub group: Option<&'static str>,
     /// What it asks for first.
     pub fields: Vec<Field>,
     /// What the panel says before it goes ahead.
@@ -40,8 +42,18 @@ pub struct Control {
     pub danger: bool,
 }
 
-/// The controls of a server that runs this module. `lobby`: players join there.
-pub fn of(m: &Manifest, lobby: bool) -> Vec<Control> {
+/// How a server does, which decides what can be done with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Runs {
+    /// Switched off.
+    Off,
+    /// Switched on, and not ready: it starts, stops, or failed to start.
+    NotReady,
+    Ready,
+}
+
+/// The controls of a server that runs this module, for how it does right now. `lobby`: players join there.
+pub fn of(m: &Manifest, lobby: bool, runs: Runs) -> Vec<Control> {
     let platform = m.platform();
     let velocity = platform == Some(Platform::Velocity);
     // Vanilla's management protocol; Pumpkin has a part of it, and Folia answers every call with an error.
@@ -53,6 +65,7 @@ pub fn of(m: &Manifest, lobby: bool) -> Vec<Control> {
         name,
         label,
         on,
+        group: None,
         fields,
         confirm: None,
         danger: false,
@@ -62,29 +75,33 @@ pub fn of(m: &Manifest, lobby: bool) -> Vec<Control> {
     let message = || vec![Field::new("text", "Message", Kind::Text).required()];
     let someone = || vec![Field::new("name", "Player name", Kind::Text).required()];
 
+    if runs == Runs::Off {
+        return vec![on_server("start", "Switch on", vec![])];
+    }
     let mut out = Vec::new();
-    if !velocity {
-        out.push(on_server(
-            "bring",
-            "Bring players here",
-            vec![Field::new("players", "Players", Kind::Players).required()],
-        ));
-    }
-    out.push(on_server("message", "Message everyone", message()));
-    if velocity {
-        let line = Field::new("line", "Command", Kind::Text).required();
-        out.push(on_server(
-            "command",
-            "Run a command",
-            vec![line.help("Velocity's own commands and its plugins', such as: lpv user Steve parent add admin")],
-        ));
-    }
-    if vanilla || platform == Some(Platform::Pumpkin) {
-        out.push(on_server("save", "Save the world", vec![]));
-    }
-    if vanilla {
-        out.push(on_server("allowlist_add", "Add to the allowlist", someone()));
-        out.push(on_server("allowlist_remove", "Remove from the allowlist", someone()));
+    if runs == Runs::Ready {
+        if !velocity {
+            let players = Field::new("players", "Players", Kind::Players).required();
+            out.push(on_server("bring", "Bring players here", vec![players]));
+        }
+        out.push(on_server("message", "Message everyone", message()));
+        if velocity {
+            let line = Field::new("line", "Command", Kind::Text).required();
+            let help = "Velocity's own commands and its plugins', such as: lpv user Steve parent add admin";
+            out.push(on_server("command", "Run a command", vec![line.help(help)]));
+        }
+        if vanilla || platform == Some(Platform::Pumpkin) {
+            out.push(on_server("save", "Save the world", vec![]));
+        }
+        if vanilla {
+            let allowlist = |name, label, fields| Control {
+                group: Some("Allowlist"),
+                ..on_server(name, label, fields)
+            };
+            out.push(allowlist("allowlist", "Show who is on it", vec![]));
+            out.push(allowlist("allowlist_add", "Add a player", someone()));
+            out.push(allowlist("allowlist_remove", "Remove a player", someone()));
+        }
     }
     out.push(Control {
         confirm: Some(if velocity {
@@ -103,50 +120,48 @@ pub fn of(m: &Manifest, lobby: bool) -> Vec<Control> {
         danger: true,
         ..on_server("stop", "Switch off", vec![])
     });
+    if runs != Runs::Ready {
+        return out;
+    }
 
     out.push(on_player("tell", "Message", message()));
     if !lobby {
         out.push(on_player("lobby", "Send to the lobby", vec![]));
     }
-    out.push(on_player(
-        "move",
-        "Move to another server",
-        vec![Field::new("to", "Server", Kind::Instance).required()],
-    ));
+    let server = Field::new("to", "Server", Kind::Instance).required();
+    out.push(on_player("move", "Move to another server", vec![server]));
     if vanilla {
         out.push(on_player("op_add", "Make an operator", vec![]));
         out.push(on_player("op_remove", "Remove as operator", vec![]));
     }
+    let reason = Field::new("reason", "Reason", Kind::Text).help("The player sees it. It may stay empty.");
     out.push(Control {
         danger: true,
-        ..on_player(
-            "kick",
-            "Kick from the network",
-            vec![Field::new("reason", "Reason", Kind::Text).help("The player sees it. It may stay empty.")],
-        )
+        ..on_player("kick", "Kick from the network", vec![reason])
     });
     out
 }
 
-/// Runs a control after checking its inputs against its own description.
+/// Runs a control after checking its inputs against its own description, and answers with what the panel
+/// should say, if anything. `controls` are those the server offers right now, and `velocity` says that it is
+/// the proxy itself.
 pub async fn run(
     app: &App,
     instance: Uuid,
+    velocity: bool,
     controls: &[Control],
     name: &str,
     player: Option<Uuid>,
     inputs: &BTreeMap<String, String>,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let control = controls
         .iter()
         .find(|c| c.name == name)
-        .ok_or("this server has no such control")?;
+        .ok_or("this cannot be done with the server right now")?;
     let mut values = BTreeMap::new();
     for f in &control.fields {
-        values.insert(
-            f.name.as_str(),
-            f.check(inputs.get(&f.name).map(String::as_str).unwrap_or(""))?,
-        );
+        let given = inputs.get(&f.name).map(String::as_str).unwrap_or("");
+        values.insert(f.name.as_str(), f.check(given)?);
     }
     let input = |name: &str| values.get(name).cloned().unwrap_or_default();
     let ids = |name: &str| {
@@ -167,8 +182,7 @@ pub async fn run(
     };
     let them = target.map(|p| vec![p.id]).unwrap_or_default();
     let act = |action, players, to, text| app.game.act(action, players, to, text);
-    let velocity = controls.iter().any(|c| c.name == "command");
-    match name {
+    let said = match name {
         "bring" => act(Action::Move, ids("players"), Some(instance), String::new()).await?,
         "message" => act(Action::Message, vec![], (!velocity).then_some(instance), input("text")).await?,
         "tell" => act(Action::Message, them, None, input("text")).await?,
@@ -177,14 +191,10 @@ pub async fn run(
         "kick" => act(Action::Kick, them, None, input("reason")).await?,
         "command" => app.game.command(instance, input("line")).await?,
         "save" => manage(app, instance, "minecraft:server/save", json!([true])).await?,
+        "allowlist" => on_the_allowlist(&ask(app, instance, "minecraft:allowlist", json!([])).await?),
         "allowlist_add" => {
-            manage(
-                app,
-                instance,
-                "minecraft:allowlist/add",
-                json!([[account(app, &online, &input("name")).await?]]),
-            )
-            .await?
+            let who = account(app, &online, &input("name")).await?;
+            manage(app, instance, "minecraft:allowlist/add", json!([[who]])).await?
         }
         "allowlist_remove" => {
             // An account that was renamed or deleted is still on the list under its old name.
@@ -194,13 +204,8 @@ pub async fn run(
             manage(app, instance, "minecraft:allowlist/remove", json!([[who]])).await?
         }
         "op_add" => {
-            manage(
-                app,
-                instance,
-                "minecraft:operators/add",
-                json!([[{"player": profile(target), "permissionLevel": 4, "bypassesPlayerLimit": false}]]),
-            )
-            .await?
+            let operator = json!({"player": profile(target), "permissionLevel": 4, "bypassesPlayerLimit": false});
+            manage(app, instance, "minecraft:operators/add", json!([[operator]])).await?
         }
         "op_remove" => manage(app, instance, "minecraft:operators/remove", json!([[profile(target)]])).await?,
         // Part of the list, like every start and stop: the agent makes the node match it.
@@ -220,11 +225,34 @@ pub async fn run(
             )
             .await?
         }
+        "start" => {
+            change(
+                app,
+                "UPDATE modules SET switched_on = TRUE WHERE instance = $1",
+                instance,
+            )
+            .await?
+        }
         other => return Err(format!("the control {other} does nothing yet")),
     };
     let who = target.map(|p| p.name.as_str()).unwrap_or("everyone");
     tracing::info!("control {name} on {instance} ({who})");
-    Ok(())
+    Ok(said)
+}
+
+/// The names on a server's allowlist, as a sentence.
+fn on_the_allowlist(players: &Value) -> String {
+    let mut names: Vec<&str> = players
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["name"].as_str())
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    match names.len() {
+        0 => "Nobody is on the allowlist.".to_string(),
+        n => format!("{n} on the allowlist: {}.", names.join(", ")),
+    }
 }
 
 fn profile(player: Option<&OnlinePlayer>) -> Value {
@@ -233,24 +261,25 @@ fn profile(player: Option<&OnlinePlayer>) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// One of the standard calls of a server's management protocol, through the agent on its node.
-async fn manage(app: &App, instance: Uuid, method: &str, params: Value) -> Result<String, String> {
+/// One of the standard calls of a server's management protocol, through the agent on its node, with what the
+/// server answered.
+async fn ask(app: &App, instance: Uuid, method: &str, params: Value) -> Result<Value, String> {
     let node = app.node_of(instance).ok_or("no node reports this server")?;
-    let answer = app
-        .ask(
-            node,
-            instance,
-            RequestKind::Action {
-                method: method.into(),
-                params,
-            },
-        )
-        .await?;
+    let kind = RequestKind::Action {
+        method: method.into(),
+        params,
+    };
+    let answer = app.ask(node, instance, kind).await?;
     if answer.ok {
-        Ok(String::new())
+        Ok(answer.result)
     } else {
         Err(answer.result.as_str().unwrap_or("the server refused it").to_string())
     }
+}
+
+/// A call that changes something on the server and has nothing to say back.
+async fn manage(app: &App, instance: Uuid, method: &str, params: Value) -> Result<String, String> {
+    ask(app, instance, method, params).await.map(|_| String::new())
 }
 
 async fn change(app: &App, sql: &'static str, instance: Uuid) -> Result<String, String> {
@@ -304,32 +333,46 @@ async fn account(app: &App, online: &[OnlinePlayer], name: &str) -> Result<Value
 mod tests {
     use super::*;
 
-    fn names(platform: &str, lobby: bool) -> Vec<&'static str> {
+    fn names(platform: &str, lobby: bool, runs: Runs) -> Vec<&'static str> {
         let bridge = if platform == "velocity" { "bridge = true\n" } else { "" };
-        let m = crate::modules::parse(&format!("name = \"x\"\nplatform = \"{platform}\"\nversion = \"1\"\nmemory = \"1G\"\nslots = 1\npersistent = true\n{bridge}")).unwrap();
-        of(&m, lobby).iter().map(|c| c.name).collect()
+        let text = format!(
+            "name = \"x\"\nplatform = \"{platform}\"\nversion = \"1\"\nmemory = \"1G\"\nslots = 1\npersistent = true\n{bridge}"
+        );
+        let m = crate::modules::parse(&text).unwrap();
+        of(&m, lobby, runs).iter().map(|c| c.name).collect()
     }
 
     #[test]
     fn every_server_offers_what_it_can_do() {
         // Players can be moved, messaged and kicked whatever their server runs.
         for platform in ["paper", "folia", "fabric", "pumpkin"] {
-            let n = names(platform, false);
-            assert!(
-                ["bring", "message", "tell", "lobby", "move", "kick", "restart", "stop"]
-                    .iter()
-                    .all(|c| n.contains(c)),
-                "{platform}: {n:?}"
-            );
+            let n = names(platform, false, Runs::Ready);
+            let common = ["bring", "message", "tell", "lobby", "move", "kick", "restart", "stop"];
+            assert!(common.iter().all(|c| n.contains(c)), "{platform}: {n:?}");
             assert_eq!(n.contains(&"save"), platform != "folia");
             assert_eq!(n.contains(&"op_add"), platform == "paper" || platform == "fabric");
+            assert_eq!(n.contains(&"allowlist"), platform == "paper" || platform == "fabric");
         }
         assert!(
-            !names("pumpkin", true).contains(&"lobby"),
+            !names("pumpkin", true, Runs::Ready).contains(&"lobby"),
             "a lobby sends nobody to the lobby"
         );
-        let v = names("velocity", false);
+        let v = names("velocity", false, Runs::Ready);
         assert!(v.contains(&"command") && !v.contains(&"bring") && !v.contains(&"save"));
+    }
+
+    #[test]
+    fn what_can_be_done_follows_how_the_server_does() {
+        assert_eq!(names("paper", false, Runs::Off), ["start"]);
+        assert_eq!(names("paper", false, Runs::NotReady), ["restart", "stop"]);
+        assert!(!names("paper", false, Runs::Ready).contains(&"start"));
+    }
+
+    #[test]
+    fn the_allowlist_reads_as_a_sentence() {
+        let list = json!([{"id": "1", "name": "steve"}, {"id": "2", "name": "Alex"}]);
+        assert_eq!(on_the_allowlist(&list), "2 on the allowlist: Alex, steve.");
+        assert_eq!(on_the_allowlist(&json!([])), "Nobody is on the allowlist.");
     }
 
     #[test]

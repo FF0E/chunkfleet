@@ -12,6 +12,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (2, include_str!("migrations/0002_settings.sql")),
     (3, include_str!("migrations/0003_history.sql")),
     (4, include_str!("migrations/0004_modules.sql")),
+    (5, include_str!("migrations/0005_once.sql")),
 ];
 
 pub async fn open(url: &str) -> Result<PgPool> {
@@ -54,20 +55,20 @@ pub async fn migrate(pool: &PgPool) -> Result<()> {
 }
 
 /// One setting from the settings table.
-pub async fn setting(pool: &PgPool, name: &str) -> Result<Option<String>> {
+pub async fn setting(db: impl sqlx::PgExecutor<'_>, name: &str) -> Result<Option<String>> {
     Ok(sqlx::query_scalar("SELECT value FROM settings WHERE name = $1")
         .bind(name)
-        .fetch_optional(pool)
+        .fetch_optional(db)
         .await?)
 }
 
-pub async fn set_setting(pool: &PgPool, name: &str, value: &str) -> Result<()> {
+pub async fn set_setting(db: impl sqlx::PgExecutor<'_>, name: &str, value: &str) -> Result<()> {
     sqlx::query(
         "INSERT INTO settings (name, value) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value",
     )
     .bind(name)
     .bind(value)
-    .execute(pool)
+    .execute(db)
     .await?;
     Ok(())
 }

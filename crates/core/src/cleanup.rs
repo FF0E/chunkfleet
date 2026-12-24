@@ -7,11 +7,10 @@
 //! Anything younger than an hour stays: an upload is in the store a moment before its version is known.
 
 use crate::app::App;
-use crate::modules::Manifest;
+use crate::inventory;
 use crate::resolve::{Pin, software_key};
 use anyhow::Result;
 use messages::agent::Platform;
-use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
@@ -21,14 +20,12 @@ pub async fn once(app: &App) -> Result<()> {
     let archs: Vec<String> = sqlx::query_scalar("SELECT DISTINCT arch FROM nodes WHERE arch IS NOT NULL")
         .fetch_all(&app.pool)
         .await?;
-    let active: Vec<(Value, Value)> =
-        sqlx::query_as("SELECT v.manifest, v.pinned FROM modules m JOIN module_versions v ON v.sha256 = m.active WHERE NOT m.layer AND v.pinned IS NOT NULL").fetch_all(&app.pool).await?;
-    let mut pins = Vec::new();
-    for (manifest, pin) in active {
-        if let Some(platform) = serde_json::from_value::<Manifest>(manifest)?.platform() {
-            pins.push((platform, serde_json::from_value::<Pin>(pin)?));
-        }
-    }
+    let pins: Vec<(Platform, Pin)> = inventory::modules(&app.pool)
+        .await?
+        .into_iter()
+        .filter(|m| !m.layer)
+        .filter_map(|m| Some((m.manifest.platform()?, m.pin?)))
+        .collect();
     let keys: Vec<String> = in_use(&pins, &archs, std::env::consts::ARCH).into_iter().collect();
     sqlx::query("DELETE FROM software WHERE key <> ALL($1)")
         .bind(&keys)

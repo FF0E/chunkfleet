@@ -102,7 +102,7 @@ main() {
         IFS=: read -r user pass db <<< "$role"
         as_pg "-c \"DO \\\$\\\$BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$user') THEN CREATE ROLE $user LOGIN; END IF; END\\\$\\\$\""
         as_pg "-c \"ALTER ROLE $user PASSWORD '$pass'\""
-        su postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname = '$db'\"" | grep -q 1 || as_pg "-c \"CREATE DATABASE $db OWNER $user\""
+        [ "$(su postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname = '$db'\"")" = 1 ] || as_pg "-c \"CREATE DATABASE $db OWNER $user\""
       done
       # Every server with LuckPerms holds three connections; the default of 100 is used up by about thirty.
       as_pg "-c \"ALTER SYSTEM SET max_connections = $((MAX * 3 + 50))\""

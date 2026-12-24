@@ -11,9 +11,13 @@ pub fn set_properties(text: &str, pairs: &[(&str, String)]) -> String {
     let mut out = String::with_capacity(text.len() + 256);
     for line in text.lines() {
         let trimmed = line.trim_start();
-        let key = (!trimmed.starts_with('#') && !trimmed.starts_with('!'))
-            .then(|| trimmed.split(['=', ':']).next().unwrap_or("").trim())
-            .unwrap_or("");
+        // A line that is a comment has no key.
+        let comment = trimmed.starts_with('#') || trimmed.starts_with('!');
+        let key = if comment {
+            ""
+        } else {
+            trimmed.split(['=', ':']).next().unwrap_or("").trim()
+        };
         match pairs.iter().position(|(k, _)| *k == key && !key.is_empty()) {
             Some(i) => {
                 out.push_str(&format!("{}={}\n", pairs[i].0, escape(&pairs[i].1)));

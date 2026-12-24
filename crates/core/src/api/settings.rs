@@ -46,26 +46,36 @@ pub struct NetworkValue {
     secret: bool,
 }
 
+/// Changes what is named and leaves the rest. Either all of it is saved or none.
 pub async fn edit(State(app): State<Arc<App>>, Json(e): Json<SettingsEdit>) -> Out {
+    let mut tx = app.pool.begin().await?;
     for (key, v) in [(keys::PANEL_URL, &e.panel_url), (keys::MACHINES_URL, &e.machines_url)] {
         if let Some(v) = v {
             let v = v.trim().trim_end_matches('/');
             if !v.is_empty() && !v.starts_with("https://") && !v.starts_with("http://") {
                 return Err(refuse("an address starts with https:// or http://"));
             }
-            db::set_setting(&app.pool, key, v).await?;
+            db::set_setting(&mut *tx, key, v).await?;
         }
     }
-    if let Some(lobby) = &e.lobby {
-        match lobby {
-            Some(l) => db::set_setting(&app.pool, keys::LOBBY, l).await?,
-            None => {
-                sqlx::query("DELETE FROM settings WHERE name = $1")
-                    .bind(keys::LOBBY)
-                    .execute(&app.pool)
-                    .await?;
+    match &e.lobby {
+        Some(Some(lobby)) => {
+            let runs: Option<bool> = sqlx::query_scalar("SELECT NOT layer FROM modules WHERE name = $1")
+                .bind(lobby)
+                .fetch_optional(&mut *tx)
+                .await?;
+            if runs != Some(true) {
+                return Err(refuse(format!("{lobby} is not a module that runs a server")));
             }
+            db::set_setting(&mut *tx, keys::LOBBY, lobby).await?;
         }
+        Some(None) => {
+            sqlx::query("DELETE FROM settings WHERE name = $1")
+                .bind(keys::LOBBY)
+                .execute(&mut *tx)
+                .await?;
+        }
+        None => {}
     }
     if let Some(s) = &e.forwarding_secret {
         let s = if s == "generate" {
@@ -76,7 +86,7 @@ pub async fn edit(State(app): State<Arc<App>>, Json(e): Json<SettingsEdit>) -> O
         if s.len() < 12 {
             return Err(refuse("the forwarding secret needs at least 12 characters"));
         }
-        db::set_setting(&app.pool, keys::FORWARDING_SECRET, &s).await?;
+        db::set_setting(&mut *tx, keys::FORWARDING_SECRET, &s).await?;
     }
     for v in e.values.unwrap_or_default() {
         if !modules::valid_setting(&v.name) {
@@ -87,18 +97,21 @@ pub async fn edit(State(app): State<Arc<App>>, Json(e): Json<SettingsEdit>) -> O
         }
         match v.value {
             Some(value) => {
-                sqlx::query("INSERT INTO network_values (name, value, secret) VALUES ($1, $2, $3) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, secret = EXCLUDED.secret")
-                    .bind(&v.name)
-                    .bind(value)
-                    .bind(v.secret)
-                    .execute(&app.pool)
-                    .await?;
+                sqlx::query(
+                    "INSERT INTO network_values (name, value, secret) VALUES ($1, $2, $3) \
+                     ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, secret = EXCLUDED.secret",
+                )
+                .bind(&v.name)
+                .bind(value)
+                .bind(v.secret)
+                .execute(&mut *tx)
+                .await?;
             }
             None => {
                 sqlx::query("UPDATE network_values SET secret = $1 WHERE name = $2")
                     .bind(v.secret)
                     .bind(&v.name)
-                    .execute(&app.pool)
+                    .execute(&mut *tx)
                     .await?;
             }
         }
@@ -106,9 +119,10 @@ pub async fn edit(State(app): State<Arc<App>>, Json(e): Json<SettingsEdit>) -> O
     for name in e.remove_values.unwrap_or_default() {
         sqlx::query("DELETE FROM network_values WHERE name = $1")
             .bind(name)
-            .execute(&app.pool)
+            .execute(&mut *tx)
             .await?;
     }
+    tx.commit().await?;
     crate::bridges::push_modules(&app).await;
     Ok(Json(json!({"ok": true})))
 }

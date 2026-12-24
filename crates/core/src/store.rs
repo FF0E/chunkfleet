@@ -130,6 +130,20 @@ impl Store {
         {
             return Ok(sha.to_string());
         }
+        let (tmp, sha, size) = self.fetch(url, max).await?;
+        if let Some(want) = expected
+            && want != sha
+        {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            bail!("{url} has the SHA-256 {sha}, not the pinned {want}");
+        }
+        self.adopt(&tmp, &sha, size, kind, url).await?;
+        Ok(sha)
+    }
+
+    /// Downloads a file into the store's temporary folder, and says where it lies, its fingerprint and its
+    /// size. The caller moves it into the store or removes it.
+    pub async fn fetch(&self, url: &str, max: u64) -> Result<(PathBuf, String, u64)> {
         let resp = self
             .http
             .get(url)
@@ -158,20 +172,16 @@ impl Store {
                 out.write_all(&chunk).await?;
             }
             out.sync_all().await?;
-            let sha = hex::encode(hasher.finalize());
-            if let Some(want) = expected
-                && want != sha
-            {
-                bail!("{url} has the SHA-256 {sha}, not the pinned {want}");
-            }
-            self.adopt(&tmp, &sha, size, kind, url).await?;
-            Ok(sha)
+            Ok((hex::encode(hasher.finalize()), size))
         }
         .await;
-        if result.is_err() {
-            let _ = tokio::fs::remove_file(&tmp).await;
+        match result {
+            Ok((sha, size)) => Ok((tmp, sha, size)),
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&tmp).await;
+                Err(e)
+            }
         }
-        result
     }
 }
 

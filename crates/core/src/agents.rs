@@ -8,8 +8,8 @@
 use crate::app::{App, Seen};
 use crate::auth::{new_token, token_hash};
 use crate::game::Reported;
+use crate::inventory;
 use crate::lists::{self, NODE_COLUMNS, NodeRow};
-use crate::modules::Manifest;
 use crate::web::{bad, unauthorized};
 use axum::Json;
 use axum::body::Body;
@@ -19,7 +19,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use messages::agent::{Facts, PROTOCOL, STATUS_UNSUPPORTED, Sync, SyncAnswer};
 use serde::Deserialize;
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 use uuid::Uuid;
@@ -56,7 +55,7 @@ struct Enroll {
 
 /// Trades the one time token from the install command for the node's own token. The token works
 /// once, and only for a day.
-async fn enroll(State(app): State<Arc<App>>, Json(e): Json<Enroll>) -> Response {
+async fn enroll(State(app): State<Arc<App>>, headers: HeaderMap, Json(e): Json<Enroll>) -> Response {
     if e.protocol != PROTOCOL {
         return (
             StatusCode::from_u16(STATUS_UNSUPPORTED).unwrap(),
@@ -68,28 +67,49 @@ async fn enroll(State(app): State<Arc<App>>, Json(e): Json<Enroll>) -> Response 
         return unauthorized("that is not an install token");
     };
     let token = new_token();
-    let row: Option<(Uuid, String)> = match sqlx::query_as(
-        "UPDATE nodes SET token_hash = $1, enroll_hash = NULL, enroll_expires = NULL, arch = $2, facts = $3 \
-         WHERE enroll_hash = $4 AND enroll_expires > now() RETURNING id, name",
+    // On the core's own machine the install script calls the core directly. The node then keeps to that
+    // address, so a single machine never depends on the public one.
+    let origin = request_origin(&headers);
+    let direct = if is_loopback(&origin) { origin } else { String::new() };
+    let row: Result<Option<(Uuid, String)>, _> = sqlx::query_as(
+        "UPDATE nodes SET token_hash = $1, enroll_hash = NULL, enroll_expires = NULL, arch = $2, facts = $3,          memory_mb = CASE WHEN memory_mb = 0 THEN $4 ELSE memory_mb END,          core_url = CASE WHEN core_url = '' THEN $5 ELSE core_url END          WHERE enroll_hash = $6 AND enroll_expires > now() RETURNING id, name",
     )
     .bind(token_hash(&token))
     .bind(&e.facts.arch)
-    .bind(serde_json::to_value(&e.facts).unwrap_or_default())
+    .bind(serde_json::to_value(&e.facts).expect("facts are plain data"))
+    .bind(budget_for(e.facts.memory_mb))
+    .bind(direct)
     .bind(hash)
     .fetch_optional(&app.pool)
-    .await
-    {
-        Ok(r) => r,
+    .await;
+    let (id, name) = match row {
+        Ok(Some(node)) => node,
+        Ok(None) => {
+            return unauthorized(
+                "this install token is unknown, used already, or older than a day: make a new command on the Nodes page",
+            );
+        }
         Err(err) => return bad(StatusCode::INTERNAL_SERVER_ERROR, &format!("{err}")),
-    };
-    let Some((id, name)) = row else {
-        return unauthorized(
-            "this install token is unknown, used already, or older than a day: make a new command on the Nodes page",
-        );
     };
     tracing::info!("node {name} ({id}) enrolled from {}", e.facts.hostname);
     app.resolve.notify_one();
     Json(serde_json::json!({"token": token})).into_response()
+}
+
+/// The memory a node's servers may take together, unless the owner says otherwise: all the machine has but
+/// 1 GB, which the system and the agent keep, and at least half of it.
+fn budget_for(memory_mb: u64) -> i64 {
+    memory_mb.saturating_sub(1024).max(memory_mb / 2) as i64
+}
+
+/// Whether an address such as `http://127.0.0.1:8740` is this machine's own.
+fn is_loopback(origin: &str) -> bool {
+    let rest = origin.split_once("://").map_or(origin, |(_, rest)| rest);
+    let host = match rest.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => rest.split(':').next().unwrap_or(""),
+    };
+    host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 async fn sync(State(app): State<Arc<App>>, headers: HeaderMap, Json(report): Json<Sync>) -> Response {
@@ -133,33 +153,16 @@ async fn handle(app: &Arc<App>, node: &NodeRow, report: Sync) -> anyhow::Result<
 
     // The game side learns what runs where. What the panel knows of each instance: its module,
     // slots and whether it carries a bridge. A running server keeps the player limit it started with.
-    let ids: Vec<Uuid> = report.instances.iter().map(|i| i.id).collect();
-    let meta: Vec<(Uuid, String, serde_json::Value, serde_json::Value)> = sqlx::query_as(
-        "SELECT m.instance, m.name, v.manifest, m.setting_values FROM modules m JOIN module_versions v ON v.sha256 = m.active WHERE m.instance = ANY($1)",
-    )
-    .bind(&ids)
-    .fetch_all(&app.pool)
-    .await?;
-    let meta: HashMap<Uuid, (String, Manifest)> = meta
-        .into_iter()
-        .filter_map(|(id, name, m, values)| {
-            Some((
-                id,
-                (
-                    name,
-                    crate::settings::applied(&serde_json::from_value(m).ok()?, &values),
-                ),
-            ))
-        })
-        .collect();
+    let modules = inventory::modules(&app.pool).await?;
     let reported = report
         .instances
         .iter()
         .filter_map(|i| {
-            let (module, m) = meta.get(&i.id)?;
+            let module = modules.iter().find(|m| m.instance == Some(i.id))?;
+            let m = module.applied();
             Some(Reported {
                 id: i.id,
-                module: module.clone(),
+                module: module.name.clone(),
                 slots: i.slots.unwrap_or(m.slots),
                 bridge: m.bridge,
                 port: i.port,
@@ -182,7 +185,7 @@ async fn handle(app: &Arc<App>, node: &NodeRow, report: Sync) -> anyhow::Result<
     if !supported {
         return Ok(None);
     }
-    let (list, waiting) = lists::for_node(app, node).await?;
+    let (list, waiting) = lists::for_node(app, node, &modules).await?;
     app.waiting.lock().unwrap().insert(node.id, waiting);
     Ok(Some(SyncAnswer {
         list: (held != list.version).then_some(list),
@@ -206,13 +209,18 @@ async fn record_events(app: &App, previous: Option<&Sync>, report: &Sync) -> any
             messages::agent::ExitKind::Crash => "crash",
             messages::agent::ExitKind::OutOfMemory => "out_of_memory",
         };
-        sqlx::query("INSERT INTO instance_events (instance, at, kind, detail) VALUES ($1, to_timestamp($2), $3, $4)")
-            .bind(i.id)
-            .bind(exit.at as f64)
-            .bind(kind)
-            .bind(&exit.detail)
-            .execute(&app.pool)
-            .await?;
+        // The agent reports the last end with every call. After a restart of the core that is news again,
+        // and the database keeps it once.
+        sqlx::query(
+            "INSERT INTO instance_events (instance, at, kind, detail) VALUES ($1, to_timestamp($2), $3, $4) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(i.id)
+        .bind(exit.at as f64)
+        .bind(kind)
+        .bind(&exit.detail)
+        .execute(&app.pool)
+        .await?;
     }
     Ok(())
 }
@@ -267,12 +275,66 @@ async fn install_script(headers: HeaderMap) -> Response {
     ([(header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8")], script).into_response()
 }
 
-/// The scheme and host a request came in by, as Cloudflare passes them on.
+/// The scheme and host a request came in by, as Cloudflare passes them on. The host ends up in the install
+/// script, which runs as root, so only what a host name can hold is taken from the request.
 pub fn request_origin(headers: &HeaderMap) -> String {
-    let host = headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or("127.0.0.1");
-    let proto = headers
-        .get("x-forwarded-proto")
+    let host = headers
+        .get("host")
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("http");
+        .filter(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c)))
+        .unwrap_or("127.0.0.1");
+    let proto = match headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) {
+        Some("https") => "https",
+        _ => "http",
+    };
     format!("{proto}://{host}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn a_node_on_the_cores_machine_is_told_apart() {
+        for own in [
+            "http://127.0.0.1:8740",
+            "http://localhost:8740",
+            "http://[::1]:8740",
+            "127.0.0.1",
+        ] {
+            assert!(is_loopback(own), "{own}");
+        }
+        for other in [
+            "https://machines.example.net",
+            "http://10.0.0.2:8740",
+            "http://[fd00::2]:8740",
+            "",
+        ] {
+            assert!(!is_loopback(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_budget_leaves_the_system_its_share() {
+        assert_eq!([1024, 2048, 16087, 65536].map(budget_for), [512, 1024, 15063, 64512]);
+    }
+
+    #[test]
+    fn the_install_script_gets_a_host_name_only() {
+        let origin = |host: &str, proto: Option<&str>| {
+            let mut h = HeaderMap::new();
+            h.insert("host", HeaderValue::from_str(host).unwrap());
+            if let Some(p) = proto {
+                h.insert("x-forwarded-proto", HeaderValue::from_str(p).unwrap());
+            }
+            request_origin(&h)
+        };
+        assert_eq!(
+            origin("machines.example.net", Some("https")),
+            "https://machines.example.net"
+        );
+        assert_eq!(origin("127.0.0.1:8740", None), "http://127.0.0.1:8740");
+        assert_eq!(origin("x\"; reboot; \"", Some("javascript")), "http://127.0.0.1");
+    }
 }

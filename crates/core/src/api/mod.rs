@@ -17,7 +17,7 @@ use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -59,7 +59,10 @@ pub fn routes(app: Arc<App>) -> axum::Router<Arc<App>> {
         .route("/api/modules/{name}/activate", post(modules::activate))
         .route("/api/modules/{name}/switch", post(modules::switch))
         .route("/api/modules/{name}/restart", post(modules::restart))
-        .route("/api/modules/{name}/close", post(modules::close))
+        .route(
+            "/api/modules/{name}/versions/{version}",
+            delete(modules::remove_version),
+        )
         .route("/api/instances", get(instances::list))
         .route("/api/instances/{id}", get(instances::one))
         .route("/api/instances/{id}/log", get(instances::log))

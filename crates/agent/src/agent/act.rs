@@ -131,24 +131,19 @@ impl Agent {
                 Ok(child) => self.insts.get_mut(&id).unwrap().helper = Some(child),
                 Err(e) => self.fail(id, format!("{e:#}")),
             },
-            Some(child) => match child.try_wait() {
-                Ok(None) => {}
-                Ok(Some(status)) => {
-                    let mut child = inst.helper.take().unwrap();
-                    if status.success() {
-                        if let Err(e) = self.launch(&spec) {
-                            self.fail(id, format!("{e:#}"));
-                        }
-                    } else {
-                        let err = helper::error_of(&mut child);
-                        self.fail(id, err);
-                    }
+            Some(child) => {
+                // The helper has ended, or not yet. What it wrote is read before it is forgotten.
+                let ended = match child.try_wait() {
+                    Ok(None) => return,
+                    Ok(Some(status)) if status.success() => Ok(()),
+                    Ok(Some(_)) => Err(helper::error_of(child)),
+                    Err(e) => Err(format!("the helper: {e}")),
+                };
+                inst.helper = None;
+                if let Err(why) = ended.and_then(|()| self.launch(&spec).map_err(|e| format!("{e:#}"))) {
+                    self.fail(id, why);
                 }
-                Err(e) => {
-                    inst.helper = None;
-                    self.fail(id, format!("the helper: {e}"));
-                }
-            },
+            }
         }
     }
 
@@ -304,7 +299,7 @@ impl Agent {
         let env = profile::environment(spec, &dir, node);
         write_private(&self.paths.env_file(id), systemd::environment_file(&env)?.as_bytes())?;
 
-        let job = Job::Prepare(Prepare {
+        let job = Job::Prepare(Box::new(Prepare {
             dir: dir.clone(),
             fresh,
             sources,
@@ -327,7 +322,7 @@ impl Agent {
                 heap_mb: spec.heap_mb,
                 bridge_jar: spec.bridge.as_ref().map(|b| self.paths.store_file(&b.jar)),
             },
-        });
+        }));
         eprintln!(
             "preparing instance {id} of {} ({})",
             spec.module,

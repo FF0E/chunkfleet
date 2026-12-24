@@ -5,14 +5,16 @@
 //! address and fingerprint. What it waits for or fails at becomes a notice.
 
 use crate::app::App;
+use crate::inventory;
 use crate::modules::{Manifest, platform_of};
 use crate::software::{self, DEFAULT_JAVA, PaperBuild};
 use anyhow::{Context, Result};
 use messages::agent::{FileKind, Platform};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
+use uuid::Uuid;
 
 /// The exact build a version of a module runs, chosen once when it is first activated.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -51,14 +53,14 @@ pub async fn run(app: Arc<App>) {
 
 async fn once(app: &App) -> Result<()> {
     ensure_bridge(app).await?;
-    let rows: Vec<(String, bool, String, serde_json::Value, Option<serde_json::Value>)> = sqlx::query_as(
-        "SELECT m.name, m.layer, v.sha256, v.manifest, v.pinned FROM modules m JOIN module_versions v ON v.sha256 = m.active",
-    )
-    .fetch_all(&app.pool)
-    .await?;
+    let archs: HashMap<Uuid, String> = sqlx::query_as("SELECT id, arch FROM nodes WHERE arch IS NOT NULL")
+        .fetch_all(&app.pool)
+        .await?
+        .into_iter()
+        .collect();
     let mut problems = BTreeMap::new();
-    for (module, layer, sha, manifest, pinned) in rows {
-        let m: Manifest = serde_json::from_value(manifest)?;
+    for module in inventory::modules(&app.pool).await? {
+        let (name, m) = (&module.name, &module.manifest);
         for f in &m.files {
             if let Err(e) = app
                 .store
@@ -66,56 +68,48 @@ async fn once(app: &App) -> Result<()> {
                 .await
             {
                 problems.insert(
-                    format!("{module}/{}", f.path),
-                    format!("Cannot fetch {} for {module}: {e:#}", f.path),
+                    format!("{name}/{}", f.path),
+                    format!("Cannot fetch {} for {name}: {e:#}", f.path),
                 );
             }
         }
-        if layer {
+        if module.layer {
             continue;
         }
-        let pin = match pinned.and_then(|p| serde_json::from_value::<Pin>(p).ok()) {
+        let pin = match module.pin {
             Some(p) => p,
-            None => match resolve_pin(app, &m).await {
+            None => match resolve_pin(app, m).await {
                 Ok(p) => {
                     sqlx::query("UPDATE module_versions SET pinned = $1 WHERE sha256 = $2")
                         .bind(serde_json::to_value(&p)?)
-                        .bind(&sha)
+                        .bind(&module.sha256)
                         .execute(&app.pool)
                         .await?;
-                    tracing::info!("{module}: pinned {}", p.build);
+                    tracing::info!("{name}: pinned {}", p.build);
                     p
                 }
                 Err(e) => {
                     problems.insert(
-                        format!("{module}/pin"),
-                        format!("Cannot find the server software for {module}: {e:#}"),
+                        format!("{name}/pin"),
+                        format!("Cannot find the server software for {name}: {e:#}"),
                     );
                     continue;
                 }
             },
         };
-        let archs: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT n.arch FROM nodes n WHERE n.arch IS NOT NULL AND (n.id IN (SELECT node FROM accepted_modules WHERE module = $1) OR n.id = (SELECT persistent_node FROM modules WHERE name = $1))",
-        )
-        .bind(&module)
-        .fetch_all(&app.pool)
-        .await?;
-        for arch in archs {
-            if let Err(e) = ensure_software(app, &m, &pin, &arch).await {
-                problems.insert(
-                    format!("{module}/{arch}"),
-                    format!("Cannot fetch or prepare {} for {module} on {arch}: {e:#}", pin.build),
-                );
-            }
-            if let Some(feature) = pin.java
-                && let Err(e) = ensure_java(app, feature, &arch).await
-            {
-                problems.insert(
-                    format!("java/{feature}/{arch}"),
-                    format!("Cannot fetch Java {feature} for {arch}: {e:#}"),
-                );
-            }
+        // The program and Java for the processor of the node the module runs on.
+        let Some(arch) = module.node.and_then(|n| archs.get(&n)) else {
+            continue;
+        };
+        if let Err(e) = ensure_software(app, m, &pin, arch).await {
+            let why = format!("Cannot fetch or prepare {} for {name} on {arch}: {e:#}", pin.build);
+            problems.insert(format!("{name}/{arch}"), why);
+        }
+        if let Some(feature) = pin.java
+            && let Err(e) = ensure_java(app, feature, arch).await
+        {
+            let why = format!("Cannot fetch Java {feature} for {arch}: {e:#}");
+            problems.insert(format!("java/{feature}/{arch}"), why);
         }
     }
     *app.resolving.lock().unwrap() = problems;

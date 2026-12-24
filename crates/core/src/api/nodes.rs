@@ -1,77 +1,88 @@
 //! Nodes: the machines that run servers, their settings, and the command that installs an agent on one.
 
-use super::{Out, refuse};
-use crate::app::App;
+use super::{ApiError, Out, refuse};
+use crate::app::{App, SILENT};
 use crate::auth;
 use crate::db::{self, keys};
-use crate::lists::{NODE_COLUMNS, NodeRow};
-use crate::modules::{self, Manifest};
-use crate::settings;
+use crate::inventory;
+use crate::modules;
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: Uuid,
+    name: String,
+    enrolled: bool,
+    memory_mb: i64,
+    game_address: String,
+    port_min: i32,
+    port_max: i32,
+    core_url: String,
+    compression: bool,
+    arch: Option<String>,
+    /// The machine as its agent described it when it enrolled, for a node that does not call right now.
+    facts: Option<Value>,
+}
+
 pub async fn list(State(app): State<Arc<App>>) -> Out {
-    let rows: Vec<NodeRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {NODE_COLUMNS} FROM nodes ORDER BY name"
-    )))
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, name, token_hash IS NOT NULL AS enrolled, memory_mb, game_address, port_min, port_max, core_url, \
+         compression, arch, facts FROM nodes ORDER BY name",
+    )
     .fetch_all(&app.pool)
     .await?;
-    let extra: HashMap<Uuid, (bool, Option<Value>)> =
-        sqlx::query_as::<_, (Uuid, bool, Option<Value>)>("SELECT id, token_hash IS NOT NULL, facts FROM nodes")
-            .fetch_all(&app.pool)
-            .await?
-            .into_iter()
-            .map(|(id, e, f)| (id, (e, f)))
-            .collect();
-    let accepts: Vec<(Uuid, String)> = sqlx::query_as("SELECT node, module FROM accepted_modules ORDER BY module")
-        .fetch_all(&app.pool)
-        .await?;
-    let budget = used_memory(&app).await?;
+    // The memory each node's switched on servers take from its budget.
+    let mut planned: HashMap<Uuid, u64> = HashMap::new();
+    for m in inventory::modules(&app.pool)
+        .await?
+        .iter()
+        .filter(|m| !m.layer && m.switched_on)
+    {
+        if let Some(node) = m.node {
+            *planned.entry(node).or_default() += m.applied().memory_mb();
+        }
+    }
+    let machines = db::setting(&app.pool, keys::MACHINES_URL).await?.unwrap_or_default();
     let seen = app.seen.lock().unwrap();
     let list: Vec<Value> = rows
-        .iter()
+        .into_iter()
         .map(|n| {
             let s = seen.get(&n.id);
-            let (enrolled, facts) = extra.get(&n.id).cloned().unwrap_or((false, None));
+            // An agent of another build is updated from the address it already uses.
+            let update = s
+                .filter(|s| s.unsupported || s.report.version != messages::BUILD)
+                .map(|s| {
+                    let core = if s.report.core.is_empty() {
+                        &machines
+                    } else {
+                        &s.report.core
+                    };
+                    format!("curl -fsSL {core}/install-agent.sh | sudo bash")
+                });
             json!({
-                "id": n.id, "name": n.name, "enrolled": enrolled,
-                "online": s.is_some_and(|s| s.at.elapsed() < crate::app::SILENT),
+                "id": n.id, "name": n.name, "enrolled": n.enrolled,
+                "online": s.is_some_and(|s| s.at.elapsed() < SILENT),
                 "last_seen_seconds": s.map(|s| s.at.elapsed().as_secs()),
-                "agent_version": s.map(|s| s.report.version.clone()),
-                "core_used": s.map(|s| s.report.core.clone()),
-                "facts": s.map(|s| serde_json::to_value(&s.report.facts).unwrap_or_default()).or(facts),
-                "usage": s.map(|s| serde_json::to_value(&s.report.usage).unwrap_or_default()),
-                "instances": s.map(|s| s.report.instances.len()).unwrap_or(0),
-                "memory_mb": n.memory_mb, "memory_planned_mb": budget.get(&n.id).copied().unwrap_or(0),
+                "agent_version": s.map(|s| &s.report.version),
+                "update_command": update,
+                "core_used": s.map(|s| &s.report.core),
+                "facts": s.map(|s| json!(s.report.facts)).or(n.facts),
+                "usage": s.map(|s| &s.report.usage),
+                "instances": s.map_or(0, |s| s.report.instances.len()),
+                "memory_mb": n.memory_mb, "memory_planned_mb": planned.get(&n.id).copied().unwrap_or(0),
                 "game_address": n.game_address, "port_min": n.port_min, "port_max": n.port_max,
                 "core_url": n.core_url, "compression": n.compression, "arch": n.arch,
-                "accepts": accepts.iter().filter(|(id, _)| *id == n.id).map(|(_, m)| m.clone()).collect::<Vec<_>>(),
             })
         })
         .collect();
     Ok(Json(json!(list)))
-}
-
-/// The memory each node's switched on servers take from its budget.
-async fn used_memory(app: &App) -> anyhow::Result<HashMap<Uuid, i64>> {
-    let rows: Vec<(Uuid, Value, Value)> = sqlx::query_as(
-        "SELECT m.persistent_node, v.manifest, m.setting_values FROM modules m JOIN module_versions v ON v.sha256 = m.active WHERE m.switched_on AND m.persistent_node IS NOT NULL",
-    )
-    .fetch_all(&app.pool)
-    .await?;
-    let mut out = HashMap::new();
-    for (node, m, values) in rows {
-        if let Ok(m) = serde_json::from_value::<Manifest>(m) {
-            *out.entry(node).or_insert(0) += settings::applied(&m, &values).memory_mb() as i64;
-        }
-    }
-    Ok(out)
 }
 
 #[derive(Deserialize)]
@@ -79,6 +90,8 @@ pub struct NewNode {
     name: String,
 }
 
+/// Makes a node and the command that installs its agent. Its memory budget is worked out from the machine
+/// when the agent first calls.
 pub async fn add(State(app): State<Arc<App>>, headers: HeaderMap, Json(n): Json<NewNode>) -> Out {
     let name = n.name.trim().to_lowercase();
     if !modules::valid_name(&name) {
@@ -87,12 +100,9 @@ pub async fn add(State(app): State<Arc<App>>, headers: HeaderMap, Json(n): Json<
         ));
     }
     let id = Uuid::new_v4();
-    // A machine of its own gets the machines address; the owner sets loopback for the core's own machine.
-    let memory = 8192i64;
-    sqlx::query("INSERT INTO nodes (id, name, memory_mb) VALUES ($1, $2, $3)")
+    sqlx::query("INSERT INTO nodes (id, name) VALUES ($1, $2)")
         .bind(id)
         .bind(&name)
-        .bind(memory)
         .execute(&app.pool)
         .await
         .map_err(|_| refuse("a node of that name exists already"))?;
@@ -101,17 +111,18 @@ pub async fn add(State(app): State<Arc<App>>, headers: HeaderMap, Json(n): Json<
 }
 
 /// A fresh one time token and the command that uses it. The token works once, for a day.
-async fn new_install(app: &App, id: Uuid, headers: &HeaderMap) -> anyhow::Result<String> {
+async fn new_install(app: &App, id: Uuid, headers: &HeaderMap) -> Result<String, ApiError> {
     let token = auth::new_token();
-    sqlx::query("UPDATE nodes SET enroll_hash = $1, enroll_expires = now() + interval '1 day' WHERE id = $2")
-        .bind(auth::token_hash(&token))
-        .bind(id)
-        .execute(&app.pool)
-        .await?;
-    let core_url: String = sqlx::query_scalar("SELECT core_url FROM nodes WHERE id = $1")
-        .bind(id)
-        .fetch_one(&app.pool)
-        .await?;
+    let core_url: Option<String> = sqlx::query_scalar(
+        "UPDATE nodes SET enroll_hash = $1, enroll_expires = now() + interval '1 day' WHERE id = $2 RETURNING core_url",
+    )
+    .bind(auth::token_hash(&token))
+    .bind(id)
+    .fetch_optional(&app.pool)
+    .await?;
+    let Some(core_url) = core_url else {
+        return Err(ApiError(StatusCode::NOT_FOUND, "there is no such node".into()));
+    };
     let machines = db::setting(&app.pool, keys::MACHINES_URL).await?.unwrap_or_default();
     let core = [core_url, machines]
         .into_iter()
@@ -128,107 +139,73 @@ pub async fn install_command(State(app): State<Arc<App>>, headers: HeaderMap, Pa
 
 #[derive(Deserialize)]
 pub struct NodeEdit {
-    name: Option<String>,
     memory_mb: Option<i64>,
     game_address: Option<String>,
     port_min: Option<i32>,
     port_max: Option<i32>,
     core_url: Option<String>,
     compression: Option<bool>,
-    accepts: Option<Vec<String>>,
 }
 
+/// Changes a node's settings. What is left out stays as it is.
 pub async fn edit(State(app): State<Arc<App>>, Path(id): Path<Uuid>, Json(e): Json<NodeEdit>) -> Out {
-    let mut tx = app.pool.begin().await?;
-    if let Some(name) = &e.name {
-        if !modules::valid_name(name) {
-            return Err(refuse("a node's name is lowercase words joined by hyphens"));
-        }
-        sqlx::query("UPDATE nodes SET name = $1 WHERE id = $2")
-            .bind(name)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+    let ports: Option<(i32, i32)> = sqlx::query_as("SELECT port_min, port_max FROM nodes WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&app.pool)
+        .await?;
+    let Some((old_min, old_max)) = ports else {
+        return Err(ApiError(StatusCode::NOT_FOUND, "there is no such node".into()));
+    };
+    if e.memory_mb.is_some_and(|m| m < 0) {
+        return Err(refuse("the memory budget cannot be below zero"));
     }
-    if let Some(m) = e.memory_mb {
-        sqlx::query("UPDATE nodes SET memory_mb = $1 WHERE id = $2")
-            .bind(m.max(0))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+    if e.game_address
+        .as_ref()
+        .is_some_and(|a| a.parse::<std::net::IpAddr>().is_err())
+    {
+        return Err(refuse(
+            "the game address must be an IP address of this node, such as 10.0.0.2 or 127.0.0.1",
+        ));
     }
-    if let Some(a) = &e.game_address {
-        if a.parse::<std::net::IpAddr>().is_err() {
-            return Err(refuse(
-                "the game address must be an IP address of this node, such as 10.0.0.2 or 127.0.0.1",
-            ));
-        }
-        sqlx::query("UPDATE nodes SET game_address = $1 WHERE id = $2")
-            .bind(a)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+    let (min, max) = (e.port_min.unwrap_or(old_min), e.port_max.unwrap_or(old_max));
+    if !(1024..=32767).contains(&min) || !(min..=32767).contains(&max) {
+        return Err(refuse(
+            "the port range must lie between 1024 and 32767, below the ports Linux hands out for outgoing connections",
+        ));
     }
-    if e.port_min.is_some() || e.port_max.is_some() {
-        let (old_min, old_max): (i32, i32) = sqlx::query_as("SELECT port_min, port_max FROM nodes WHERE id = $1")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
-        let (min, max) = (e.port_min.unwrap_or(old_min), e.port_max.unwrap_or(old_max));
-        if !(1024..=32767).contains(&min) || !(min..=32767).contains(&max) {
-            return Err(refuse(
-                "the port range must lie between 1024 and 32767, below the ports Linux hands out for outgoing connections",
-            ));
-        }
-        sqlx::query("UPDATE nodes SET port_min = $1, port_max = $2 WHERE id = $3")
-            .bind(min)
-            .bind(max)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+    let core_url = e.core_url.as_deref().map(|u| u.trim().trim_end_matches('/'));
+    if core_url.is_some_and(|u| !u.is_empty() && !u.starts_with("http://") && !u.starts_with("https://")) {
+        return Err(refuse("the core address starts with https:// or http://"));
     }
-    if let Some(u) = &e.core_url {
-        let u = u.trim().trim_end_matches('/');
-        if !u.is_empty() && !u.starts_with("http://") && !u.starts_with("https://") {
-            return Err(refuse("the core address starts with https:// or http://"));
-        }
-        sqlx::query("UPDATE nodes SET core_url = $1 WHERE id = $2")
-            .bind(u)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-    }
-    if let Some(c) = e.compression {
-        sqlx::query("UPDATE nodes SET compression = $1 WHERE id = $2")
-            .bind(c)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-    }
-    if let Some(list) = &e.accepts {
-        sqlx::query("DELETE FROM accepted_modules WHERE node = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        for m in list {
-            sqlx::query("INSERT INTO accepted_modules (node, module) SELECT $1, name FROM modules WHERE name = $2 AND NOT layer").bind(id).bind(m).execute(&mut *tx).await?;
-        }
-    }
-    tx.commit().await?;
+    sqlx::query(
+        "UPDATE nodes SET memory_mb = COALESCE($2, memory_mb), game_address = COALESCE($3, game_address), port_min = $4, \
+         port_max = $5, core_url = COALESCE($6, core_url), compression = COALESCE($7, compression) WHERE id = $1",
+    )
+    .bind(id)
+    .bind(e.memory_mb)
+    .bind(e.game_address)
+    .bind(min)
+    .bind(max)
+    .bind(core_url)
+    .bind(e.compression)
+    .execute(&app.pool)
+    .await?;
     app.resolve.notify_one();
     Ok(Json(json!({"ok": true})))
 }
 
 /// Removing a node revokes its token: its agent stops its servers and keeps their folders.
 pub async fn remove(State(app): State<Arc<App>>, Path(id): Path<Uuid>) -> Out {
+    let mut tx = app.pool.begin().await?;
     sqlx::query("UPDATE modules SET switched_on = FALSE WHERE persistent_node = $1")
         .bind(id)
-        .execute(&app.pool)
+        .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM nodes WHERE id = $1")
         .bind(id)
-        .execute(&app.pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     app.seen.lock().unwrap().remove(&id);
     app.waiting.lock().unwrap().remove(&id);
     app.game.forget_node(id);

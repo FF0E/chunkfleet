@@ -18,7 +18,7 @@ use std::process::{Child, Command, Stdio};
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Job {
     /// Fill an instance folder before a start.
-    Prepare(Prepare),
+    Prepare(Box<Prepare>),
     /// Remove everything inside a folder. Root removes the empty folder itself.
     Clear { dir: PathBuf },
 }

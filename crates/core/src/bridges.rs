@@ -3,8 +3,7 @@
 
 use crate::app::App;
 use crate::db::{self, keys};
-use crate::modules::Manifest;
-use crate::settings;
+use crate::inventory;
 use crate::web::unauthorized;
 use axum::extract::{State, WebSocketUpgrade};
 use axum::http::HeaderMap;
@@ -46,36 +45,30 @@ async fn connect(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketU
     }
 }
 
-/// Hands the game side the modules for the registry: label, icon, order and whether one is
-/// closing, the lobby, and the modules Velocity itself runs.
+/// Hands the game side the modules for the registry: label, icon and order, the lobby, and the modules
+/// Velocity itself runs. A module only closes under the scheduler of stage two.
 pub async fn push_modules(app: &App) {
-    let rows: Result<Vec<(String, bool, bool, serde_json::Value, serde_json::Value)>, _> =
-        sqlx::query_as("SELECT m.name, m.layer, m.closing, v.manifest, m.setting_values FROM modules m JOIN module_versions v ON v.sha256 = m.active").fetch_all(&app.pool).await;
-    let Ok(rows) = rows else { return };
+    let Ok(all) = inventory::modules(&app.pool).await else {
+        return;
+    };
     let mut modules = Vec::new();
     let mut hidden = HashSet::new();
-    for (name, layer, closing, manifest, values) in rows {
-        if layer {
-            continue;
-        }
-        let Ok(m) = serde_json::from_value::<Manifest>(manifest) else {
-            continue;
-        };
-        let m = settings::applied(&m, &values);
+    for module in all.iter().filter(|m| !m.layer) {
+        let m = module.applied();
         if m.platform() == Some(Platform::Velocity) {
-            hidden.insert(name.clone());
+            hidden.insert(module.name.clone());
         }
         let label = if m.menu == Some(false) {
             None
         } else {
-            m.label.or_else(|| m.menu.map(|_| name.clone()))
+            m.label.or_else(|| m.menu.map(|_| module.name.clone()))
         };
         modules.push(ModuleEntry {
-            name,
+            name: module.name.clone(),
             label,
             icon: m.icon,
             order: m.order,
-            closing,
+            closing: false,
             players: 0,
         });
     }

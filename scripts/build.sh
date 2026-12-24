@@ -45,4 +45,4 @@ sed "s|__NAME__|$NAME|; s|__RELEASE__|${RELEASE_URL:-}|" scripts/install-core.sh
 (cd dist && sha256sum "$NAME"-core-* > SHA256SUMS)
 echo
 echo "Built into dist/:"
-ls -la dist | grep -v '^total'
+ls -l dist

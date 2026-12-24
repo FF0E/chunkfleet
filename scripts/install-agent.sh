@@ -33,6 +33,12 @@ if [ -f "$UNIT" ] && ! grep -q "$ROOT/agent/agent" "$UNIT"; then
   echo "  curl -fsSL https://raw.githubusercontent.com/FF0E/chunkfleet/v0.2.0/scripts/install.sh | sudo sh -s uninstall" >&2
   exit 1
 fi
+# On the core's own machine the agent calls the core directly, so that machine does not depend on the public
+# address. The core then keeps this node on that address.
+LISTEN=$(sed -n 's/^listen *= *"\(.*\)".*/\1/p' "/etc/$NAME/core.toml" 2>/dev/null || true)
+if [ -n "$LISTEN" ] && curl -fs -o /dev/null "http://$LISTEN/api/session"; then
+  CORE="http://$LISTEN"
+fi
 id mc >/dev/null 2>&1 || useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin mc
 install -d -m 0755 "$ROOT"
 install -d -m 0711 "$ROOT/agent"

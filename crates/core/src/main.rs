@@ -20,6 +20,7 @@ mod controls;
 mod db;
 mod fields;
 mod game;
+mod inventory;
 mod lists;
 mod modules;
 mod notices;

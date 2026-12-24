@@ -3,9 +3,9 @@
 # Usage: run.sh NAME HOST:PORT      N=1 run.sh ... starts a second client with its own screen, folder and pipe.
 # Java comes from JAVA_HOME, or is java on the PATH: Minecraft 26.3 needs Java 25 or newer.
 NAME=$1; SERVER=$2; N=${N:-0}; R=${R:-/tmp/mc}; HERE=$(cd "$(dirname "$0")" && pwd); G=$R/game$N
-export DISPLAY=:$((99 + N)) TC_DIR=/tmp/tc$N XDG_RUNTIME_DIR=/tmp/xdg ALSOFT_DRIVERS=null VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+export DISPLAY=:$((99 + N)) TC_DIR="/tmp/tc$N" XDG_RUNTIME_DIR=/tmp/xdg ALSOFT_DRIVERS=null VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
 UUID=$(python3 -I -c "import hashlib,uuid,sys;h=bytearray(hashlib.md5(('OfflinePlayer:'+sys.argv[1]).encode()).digest());h[6]=h[6]&15|48;h[8]=h[8]&63|128;print(uuid.UUID(bytes=bytes(h)))" "$NAME")
-mkdir -p -m 700 /tmp/xdg; mkdir -p "$G/minescript" "$TC_DIR"
+mkdir -p /tmp/xdg; chmod 700 /tmp/xdg; mkdir -p "$G/minescript" "$TC_DIR"
 [ -p "$TC_DIR/in" ] || mkfifo "$TC_DIR/in"; : > "$TC_DIR/out"
 pgrep -f "Xvfb $DISPLAY " > /dev/null || { Xvfb $DISPLAY -screen 0 854x480x24 > /dev/null 2>&1 & sleep 1; }
 cp "$HERE/control.py" "$G/minescript/"; printf '{"dir": "%s", "display": "%s"}' "$TC_DIR" "$DISPLAY" > "$G/minescript/control.json"

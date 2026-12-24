@@ -201,12 +201,12 @@ impl Manifest {
     pub fn extra_ports(&self) -> Vec<ExtraPort> {
         self.ports
             .iter()
-            .filter_map(|p| {
+            .map(|p| {
                 let (name, proto) = p.split_once('/').unwrap_or((p, "tcp"));
-                Some(ExtraPort {
+                ExtraPort {
                     name: name.to_uppercase(),
                     udp: proto.eq_ignore_ascii_case("udp"),
-                })
+                }
             })
             .collect()
     }
