@@ -54,13 +54,8 @@ public final class Messages {
 
     // ------------------------------------------------------------------ core to bridge
 
-    /**
-     * The full list of live instances and of modules: on connect, then after every change. The alternate names here
-     * and in LiveInstance read the copy on Velocity's disk when an older bridge saved it, which called a module a
-     * game mode.
-     */
-    public record Registry(long version, boolean settled, String lobby,
-                           @SerializedName(value = "modules", alternate = "modes") List<ModuleEntry> modules, List<LiveInstance> instances) {
+    /** The full list of live instances and of modules: on connect, then after every change. */
+    public record Registry(long version, boolean settled, String lobby, List<ModuleEntry> modules, List<LiveInstance> instances) {
         public Registry {
             modules = modules == null ? List.of() : List.copyOf(modules);
             instances = instances == null ? List.of() : List.copyOf(instances);
@@ -73,8 +68,8 @@ public final class Messages {
 
     public record ModuleEntry(String name, String label, String icon, int order, boolean closing, int players) {}
 
-    public record LiveInstance(UUID id, @SerializedName(value = "module", alternate = "game_mode") String module, String address,
-                               int slots, boolean bridge, LiveState state, boolean accepting, boolean closing, int players) {}
+    public record LiveInstance(UUID id, String module, String address, int slots, boolean bridge, LiveState state,
+                               boolean accepting, boolean closing, int players) {}
 
     public enum LiveState {
         @SerializedName("starting") STARTING,

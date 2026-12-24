@@ -106,7 +106,7 @@ pub fn process(pid: u32) -> Option<(u64, u64)> {
     let f: Vec<&str> = rest.split_whitespace().collect();
     let ticks = f.get(11)?.parse::<u64>().ok()? + f.get(12)?.parse::<u64>().ok()?;
     let pages: u64 = f.get(21)?.parse().ok()?;
-    Some((ticks, pages * 4096 / (1 << 20)))
+    Some((ticks, pages * rustix::param::page_size() as u64 / (1 << 20)))
 }
 
 /// USER_HZ, which is 100 on every Linux the agent is built for.

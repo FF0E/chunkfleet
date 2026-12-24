@@ -43,6 +43,18 @@ class RoutingTest {
     }
 
     @Test
+    void aModuleIsOpenFullOrOffline() {
+        Candidate room = new Candidate(inst(1, "smp", false, LiveState.READY, true, 10), true, 3);
+        Candidate full = new Candidate(inst(2, "smp", false, LiveState.READY, true, 10), true, 10);
+        Candidate silent = new Candidate(inst(3, "smp", false, LiveState.READY, true, 10), false, 0);
+        assertEquals("open", Routing.state(List.of(full, room), false));
+        assertEquals("full", Routing.state(List.of(full, silent), false));
+        assertEquals("offline", Routing.state(List.of(silent), false));
+        assertEquals("offline", Routing.state(List.of(), false));
+        assertEquals("offline", Routing.state(List.of(room), true), "a module that closes takes nobody");
+    }
+
+    @Test
     void menu() {
         Registry r = new Registry(1, true, "lobby", List.of(
             new ModuleEntry("lobby", "Lobby", "compass", 0, false, 0),

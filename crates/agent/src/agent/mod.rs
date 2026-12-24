@@ -84,8 +84,6 @@ pub struct Agent {
     link: Link,
     store: Store,
     list: Option<List>,
-    /// The list came from a file given on the command line: never call the core.
-    fixed: bool,
     /// The core has answered since the agent started.
     reached: bool,
     /// The last call got through.
@@ -107,16 +105,14 @@ pub struct Agent {
 }
 
 impl Agent {
-    pub fn new(paths: Paths, config: Config, fixed_list: Option<List>) -> Result<Agent> {
+    pub fn new(paths: Paths, config: Config) -> Result<Agent> {
         prepare_folders(&paths)?;
         let store = Store::open(&paths)?;
         let mc = helper::user_ids(systemd::INSTANCE_USER)?;
-        let fixed = fixed_list.is_some();
-        let list = fixed_list.or_else(|| {
-            std::fs::read(paths.list())
-                .ok()
-                .and_then(|d| serde_json::from_slice(&d).ok())
-        });
+        // The list saved last. One this agent cannot read counts as none: the core hands out a new one.
+        let list: Option<List> = std::fs::read(paths.list())
+            .ok()
+            .and_then(|d| serde_json::from_slice(&d).ok());
         let mut agent = Agent {
             state: State::load(&paths.state()),
             paths,
@@ -124,8 +120,7 @@ impl Agent {
             link: Link::new(),
             store,
             list: None,
-            fixed,
-            reached: fixed,
+            reached: false,
             contact: false,
             fails: 0,
             next_try: None,
@@ -141,7 +136,7 @@ impl Agent {
             started: Instant::now(),
         };
         // Units that run from before the agent started are adopted, never started twice.
-        for id in systemd::list_instance_units().unwrap_or_default() {
+        for id in systemd::list_instance_units()? {
             agent.insts.entry(id).or_default();
         }
         if let Some(list) = list {
@@ -160,7 +155,9 @@ impl Agent {
         let mut next = Instant::now();
         loop {
             self.observe();
-            if !self.fixed {
+            self.sync();
+            // What the core asked for goes back at once, not with the call two seconds later.
+            if !self.answers.is_empty() {
                 self.sync();
             }
             let waiting_for_core = !self.reached && self.started.elapsed() < STARTUP_WAIT;
@@ -168,7 +165,7 @@ impl Agent {
                 self.act();
                 self.share_cpu();
             }
-            if self.contact && !self.fixed {
+            if self.contact {
                 self.clean();
             }
             if let Err(e) = self.state.save(&self.paths.state(), &mut self.saved) {
@@ -184,16 +181,16 @@ impl Agent {
         }
     }
 
-    /// Whether the list is the saved one because the core has not answered yet.
-    fn offline(&self) -> bool {
-        !self.reached
-    }
-
     fn adopt(&mut self, mut list: List, save: bool) {
         if let Some(last) = &self.list {
             keep_held(&mut list, last);
         }
-        if save && let Err(e) = write_private(&self.paths.list(), &serde_json::to_vec(&list).unwrap_or_default()) {
+        if save
+            && let Err(e) = write_private(
+                &self.paths.list(),
+                &serde_json::to_vec(&list).expect("a list is plain data"),
+            )
+        {
             eprintln!("cannot save the list: {e:#}");
         }
         let listed: HashSet<Uuid> = list
@@ -282,25 +279,70 @@ fn share(spec: &InstanceSpec) -> systemd::Cpu {
     }
 }
 
-/// Everything a running server only takes in at its next start, as a fingerprint. It is kept across the
-/// agent's restarts and updates, so it is a SHA-256 of plain JSON.
+/// Everything a running server only takes in at its next start, as a fingerprint. The agent keeps it across
+/// its own restarts and updates, and a fingerprint that changed there would call for a restart that nothing
+/// needs. So it is made of the values alone, in this order, and not of how the list happens to write them.
 fn identity(spec: &InstanceSpec, node: &NodeSettings) -> String {
     use sha2::Digest;
-    let later = InstanceSpec {
-        restart: 0,
-        cpu_weight: None,
-        cpu_limit: None,
-        start_timeout: 0,
-        ..spec.clone()
-    };
-    let core = spec.bridge.as_ref().map(|_| &node.core);
-    let json = serde_json::to_string(&(later, &node.game_address, node.compression, core)).unwrap_or_default();
-    // Under the names these two had before 22 December 2026: a fingerprint only has to stay the same, and a
-    // server started before that day has not changed.
-    let json = json
-        .replace("\"module\":", "\"game_mode\":")
-        .replace("\"zip\":", "\"package\":");
-    sha2::Sha256::digest(&json)
+    // Every field is named, so a new one cannot be forgotten: either it counts, or it reaches a running
+    // server anyway (the restart number, the core limit, the priority, the start timeout).
+    let InstanceSpec {
+        id,
+        module,
+        platform,
+        persistent,
+        restart: _,
+        memory_mb,
+        heap_mb,
+        cpu_weight: _,
+        cpu_limit: _,
+        java,
+        software,
+        layers,
+        zip,
+        files,
+        render,
+        managed,
+        values,
+        flags,
+        start,
+        port,
+        ports,
+        slots,
+        forwarding_secret,
+        bridge,
+        start_timeout: _,
+    } = spec;
+    let files: Vec<(&String, &String)> = files.iter().map(|f| (&f.path, &f.sha256)).collect();
+    let ports: Vec<(&String, bool)> = ports.iter().map(|p| (&p.name, p.udp)).collect();
+    // The core's address matters only to a server that carries the bridge.
+    let bridge = bridge.as_ref().map(|b| (&b.jar, &b.token, &node.core));
+    let parts = json!([
+        id,
+        module,
+        platform,
+        persistent,
+        memory_mb,
+        heap_mb,
+        java,
+        software,
+        layers,
+        zip,
+        files,
+        render,
+        managed,
+        values,
+        flags,
+        start,
+        port,
+        ports,
+        slots,
+        forwarding_secret,
+        bridge,
+        node.game_address,
+        node.compression
+    ]);
+    sha2::Sha256::digest(parts.to_string())
         .iter()
         .take(16)
         .map(|b| format!("{b:02x}"))
@@ -310,7 +352,7 @@ fn identity(spec: &InstanceSpec, node: &NodeSettings) -> String {
 /// A fingerprint of an instance's settings.
 fn fingerprint(spec: &InstanceSpec) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    serde_json::to_string(spec).unwrap_or_default().hash(&mut h);
+    serde_json::to_string(spec).expect("a list is plain data").hash(&mut h);
     h.finish()
 }
 
@@ -395,7 +437,8 @@ mod tests {
                 }
             )
         );
-        // As the agents before 22 December 2026 worked it out, so their servers count as unchanged.
-        assert_eq!(identity(&spec, &node), "095eeead7f7a5f06b8ae1b1ef64adc3b");
+        // The same for as long as the values are: a change here would ask every running server for a restart
+        // after an update of the agent.
+        assert_eq!(identity(&spec, &node), "7ee7509bab97311d63369f50c5b7d88e");
     }
 }

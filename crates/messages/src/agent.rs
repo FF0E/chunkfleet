@@ -205,8 +205,7 @@ pub enum FileKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstanceSpec {
     pub id: Uuid,
-    /// The name of the module it runs. Lists saved before 22 December 2026 have it as `game_mode`.
-    #[serde(alias = "game_mode")]
+    /// The name of the module it runs.
     pub module: String,
     pub platform: Platform,
     pub persistent: bool,
@@ -231,8 +230,7 @@ pub struct InstanceSpec {
     /// Shared layers, copied first, in this order.
     #[serde(default)]
     pub layers: Vec<String>,
-    /// The module's zip, copied after the layers. In lists saved before 22 December 2026: `package`.
-    #[serde(alias = "package")]
+    /// The module's zip, copied after the layers.
     pub zip: String,
     /// Third party files the module names by address and fingerprint.
     #[serde(default)]

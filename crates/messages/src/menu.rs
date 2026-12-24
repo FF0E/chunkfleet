@@ -24,16 +24,7 @@ pub struct MenuEntry {
 }
 
 impl Menu {
-    pub fn to_bytes(&self) -> Vec<u8> {
-        serde_json::to_vec(self).unwrap_or_default()
-    }
-
-    /// The bridge of a Velocity started before 22 December 2026 calls the modules `modes`.
     pub fn from_bytes(data: &[u8]) -> Option<Menu> {
-        let mut v: serde_json::Value = serde_json::from_slice(data).ok()?;
-        let name = if v.get("modules").is_some() { "modules" } else { "modes" };
-        Some(Menu {
-            modules: serde_json::from_value(v.get_mut(name)?.take()).ok()?,
-        })
+        serde_json::from_slice(data).ok()
     }
 }

@@ -8,7 +8,6 @@ import bridge.core.Messages.ModuleEntry;
 import bridge.core.Messages.ProblemKind;
 import bridge.core.Messages.Registry;
 import bridge.velocity.Routing.Candidate;
-import com.google.gson.JsonObject;
 import com.google.inject.Inject;
 import com.velocitypowered.api.command.CommandManager;
 import com.velocitypowered.api.command.SimpleCommand;
@@ -70,7 +69,6 @@ import org.slf4j.Logger;
 public final class VelocityBridge {
     /** A module's own server name never gets a connection, since routing replaces it with an instance. */
     private static final InetSocketAddress NOWHERE = new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
-    private static final Component NO_ROOM = Component.text("No game is free right now. Try again in a moment.", NamedTextColor.RED);
     private static final long SENT_FOR_MS = 15_000;
 
     private final ProxyServer proxy;
@@ -114,7 +112,7 @@ public final class VelocityBridge {
         CommandManager commands = proxy.getCommandManager();
         commands.register(commands.metaBuilder("lobby").aliases("hub").plugin(this).build(), (SimpleCommand) invocation -> {
             if (invocation.source() instanceof Player player) {
-                lobby(player, null).ifPresentOrElse(lobby -> send(player, lobby), () -> player.sendMessage(NO_ROOM));
+                lobby(player, null).ifPresentOrElse(lobby -> send(player, lobby), () -> player.sendMessage(noRoom(registry.lobby())));
             }
         });
         proxy.getScheduler().buildTask(this, this::everyFiveSeconds).repeat(5, TimeUnit.SECONDS).schedule();
@@ -381,6 +379,15 @@ public final class VelocityBridge {
         return pick(lobby, except);
     }
 
+    /** Why a player cannot be sent to a module right now, under the name the lobby menu shows for it. */
+    private Component noRoom(String module) {
+        Optional<ModuleEntry> entry = module == null ? Optional.empty() : module(module);
+        String name = entry.map(m -> m.label() == null || m.label().isBlank() ? m.name() : m.label()).orElse("The lobby");
+        List<Candidate> candidates = registry.instances().stream().filter(i -> i.module().equals(module)).map(this::candidate).toList();
+        boolean full = Routing.state(candidates, entry.map(ModuleEntry::closing).orElse(true)).equals("full");
+        return Component.text(name + (full ? " is full right now. Try again in a moment." : " is not running right now."), NamedTextColor.RED);
+    }
+
     private void send(Player player, RegisteredServer to) {
         instance(to.getServerInfo().getName()).ifPresent(i -> sent.put(player.getUniqueId(), new Sent(i.id(), System.currentTimeMillis())));
         player.createConnectionRequest(to).fireAndForget();
@@ -408,7 +415,7 @@ public final class VelocityBridge {
         String name = event.getOriginalServer().getServerInfo().getName();
         if (module(name).isPresent()) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
-            pick(name, null).ifPresentOrElse(to -> send(player, to), () -> player.sendMessage(NO_ROOM));
+            pick(name, null).ifPresentOrElse(to -> send(player, to), () -> player.sendMessage(noRoom(name)));
             return;
         }
         Optional<LiveInstance> target = instance(name);
@@ -491,9 +498,7 @@ public final class VelocityBridge {
     // ------------------------------------------------------------------ the lobby menu
 
     private byte[] menuBytes() {
-        JsonObject menu = Json.GSON.toJsonTree(Routing.menu(registry, this::candidate)).getAsJsonObject();
-        menu.add("modes", menu.get("modules")); // the name a lobby knows whose plugin is from before the rename
-        return menu.toString().getBytes(StandardCharsets.UTF_8);
+        return Json.GSON.toJson(Routing.menu(registry, this::candidate)).getBytes(StandardCharsets.UTF_8);
     }
 
     /** Every player standing in a lobby gets the current list, so the menu shows changes without a rejoin. */

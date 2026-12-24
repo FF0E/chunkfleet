@@ -2,8 +2,8 @@
 //! seconds and makes the node match the complete list it receives: files, Java, instances.
 //!
 //! ```text
-//! agent [run] [--root DIR] [--list FILE]    run; --list uses a list file and never calls the core
-//! agent enroll --core URL --token TOKEN     trade the install command's one time token for the node's own
+//! agent [run] [--root DIR]                run
+//! agent enroll --core URL --token TOKEN   trade the install command's one time token for the node's own
 //! agent version
 //! ```
 
@@ -36,7 +36,7 @@ fn main() {
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let result = match command {
-        "run" | "--root" | "--list" => run(&args),
+        "run" | "--root" => run(&args),
         "enroll" => enroll(&args),
         "version" | "--version" => {
             println!(
@@ -69,22 +69,8 @@ fn run(args: &[String]) -> Result<()> {
         bail!("the agent runs as root, so it can start servers as the user mc");
     }
     let paths = Paths::new(flag(args, "--root").map(Into::into).unwrap_or_else(Paths::default_root));
-    let fixed = match flag(args, "--list") {
-        Some(file) => Some(
-            serde_json::from_slice(&std::fs::read(&file).with_context(|| format!("cannot read {file}"))?)
-                .with_context(|| format!("{file} is not a valid list"))?,
-        ),
-        None => None,
-    };
-    let config = match (&fixed, link::Config::load(&paths.config())) {
-        (_, Ok(c)) => c,
-        (Some(_), Err(_)) => link::Config {
-            core: String::new(),
-            token: String::new(),
-        },
-        (None, Err(e)) => return Err(e),
-    };
-    agent::Agent::new(paths, config, fixed)?.run()
+    let config = link::Config::load(&paths.config())?;
+    agent::Agent::new(paths, config)?.run()
 }
 
 fn enroll(args: &[String]) -> Result<()> {

@@ -46,12 +46,6 @@ pub struct Link {
     slow: ureq::Agent,
 }
 
-impl Default for Link {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Link {
     pub fn new() -> Link {
         let agent = |timeout: u64| -> ureq::Agent {

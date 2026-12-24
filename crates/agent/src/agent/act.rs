@@ -19,7 +19,8 @@ impl Agent {
 
     pub(super) fn act(&mut self) {
         let now = Instant::now();
-        let offline = self.offline();
+        // The list is the saved one for as long as the core has not answered since the agent started.
+        let offline = !self.reached;
         // What the list names is fetched at once, and a running server is not stopped for it before it is here.
         let mut incomplete = HashSet::new();
         for (spec, list) in self.list.iter().flat_map(|l| l.instances.iter().map(move |s| (s, l))) {
@@ -247,8 +248,6 @@ impl Agent {
         values.insert("ADDRESS".into(), node.game_address.clone());
         values.insert("INSTANCE_ID".into(), id.to_string());
         values.insert("MODULE".into(), spec.module.clone());
-        // Its name before 22 December 2026, which older versions of modules still use.
-        values.insert("GAME_MODE".into(), spec.module.clone());
         values.insert("SLOTS".into(), spec.slots.to_string());
         for (name, p) in &extra {
             values.insert(format!("PORT_{}", name.to_uppercase()), p.to_string());

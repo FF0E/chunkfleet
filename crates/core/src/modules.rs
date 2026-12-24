@@ -14,8 +14,6 @@ use std::io::Read;
 use std::path::Path;
 
 pub const FILE: &str = "module.toml";
-/// Its name before 22 December 2026.
-const OLD_FILE: &str = "gamemode.toml";
 /// A zip may unpack to at most this much, against zip bombs.
 const MAX_UNPACKED: u64 = 4 << 30;
 const MAX_ENTRIES: usize = 200_000;
@@ -431,9 +429,6 @@ pub fn inspect(path: &Path) -> Result<Inspected> {
     }
     if total > MAX_UNPACKED {
         bail!("the zip would unpack to more than {} GB", MAX_UNPACKED >> 30);
-    }
-    if zip.index_for_name(FILE).is_none() && zip.index_for_name(OLD_FILE).is_some() {
-        bail!("the zip has {OLD_FILE} at its top, which is now called {FILE}: rename it, the content stays the same");
     }
     let text = read_entry(&mut zip, FILE).with_context(|| format!("the zip has no {FILE} at its top"))?;
     let manifest = parse(&text)?;

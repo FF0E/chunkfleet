@@ -46,6 +46,17 @@ public final class Routing {
             .max(fullest ? byPlayers : byPlayers.reversed());
     }
 
+    /**
+     * What the lobby menu shows for a module, and what a player hears who cannot be sent there: open while an
+     * instance takes players, full while one runs but none has room, and offline otherwise.
+     */
+    public static String state(List<Candidate> candidates, boolean moduleClosing) {
+        if (candidates.stream().anyMatch(c -> joinable(c, moduleClosing))) {
+            return "open";
+        }
+        return candidates.stream().anyMatch(Candidate::answers) && !moduleClosing ? "full" : "offline";
+    }
+
     /** The lobby menu: every module with a label except the lobby itself, in the order the modules set, then by name. */
     public static Menu menu(Registry registry, Function<LiveInstance, Candidate> look) {
         List<MenuEntry> entries = new ArrayList<>();
@@ -55,9 +66,8 @@ public final class Routing {
             .forEach(m -> {
                 List<Candidate> candidates = registry.instances().stream().filter(i -> i.module().equals(m.name())).map(look).toList();
                 int players = candidates.stream().mapToInt(Candidate::players).sum();
-                String state = candidates.stream().anyMatch(c -> joinable(c, m.closing())) ? "open"
-                    : candidates.stream().anyMatch(Candidate::answers) && !m.closing() ? "full" : "offline";
-                entries.add(new MenuEntry(m.name(), m.label(), m.icon() == null || m.icon().isBlank() ? "paper" : m.icon(), state, players));
+                String icon = m.icon() == null || m.icon().isBlank() ? "paper" : m.icon();
+                entries.add(new MenuEntry(m.name(), m.label(), icon, state(candidates, m.closing()), players));
             });
         return new Menu(entries);
     }

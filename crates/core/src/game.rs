@@ -202,7 +202,11 @@ impl Handle {
         let tx = self.tx.clone();
         let writer = tokio::spawn(async move {
             while let Some(msg) = out_rx.recv().await {
-                if sink.send(Message::Text(msg.to_text().into())).await.is_err() {
+                if sink
+                    .send(Message::Text(serde_json::to_string(&msg).unwrap_or_default().into()))
+                    .await
+                    .is_err()
+                {
                     break;
                 }
             }

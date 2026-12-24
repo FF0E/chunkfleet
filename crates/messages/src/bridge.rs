@@ -21,8 +21,6 @@ pub enum FromBridge {
         protocol: u32,
         instance: Uuid,
         version: String,
-        /// A bridge of link version 2 calls it `game_mode`.
-        #[serde(alias = "game_mode")]
         module: String,
         slots: u32,
     },
@@ -104,22 +102,6 @@ pub enum ToBridge {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         text: String,
     },
-}
-
-impl ToBridge {
-    /// The message as it goes over the socket. A bridge of link version 2 runs on in Velocity until that
-    /// restarts, and it knows modules as game modes, so the registry says everything under both names.
-    /// The old names can go once no Velocity runs that was started before 22 December 2026.
-    pub fn to_text(&self) -> String {
-        let mut v = serde_json::to_value(self).unwrap_or_default();
-        if matches!(self, ToBridge::Registry(_)) {
-            v["modes"] = v["modules"].clone();
-            for i in v["instances"].as_array_mut().into_iter().flatten() {
-                i["game_mode"] = i["module"].clone();
-            }
-        }
-        v.to_string()
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

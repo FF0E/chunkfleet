@@ -32,15 +32,4 @@ class MessagesTest {
             assertEquals(original, again, file.getFileName() + " changed on its way through Java");
         }
     }
-
-    /** The list an older bridge left on Velocity's disk still brings players into the lobby. */
-    @Test
-    void readsTheNamesFromBeforeTheRename() {
-        Messages.Registry saved = Json.GSON.fromJson("""
-            {"version": 7, "settled": true, "lobby": "lobby", "modes": [{"name": "lobby", "order": 0, "closing": false, "players": 0}],
-             "instances": [{"id": "00000000-0000-0000-0000-000000000001", "game_mode": "lobby", "address": "127.0.0.1:30000", "slots": 100}]}
-            """, Messages.Registry.class);
-        assertEquals("lobby", saved.modules().getFirst().name());
-        assertEquals("lobby", saved.instances().getFirst().module());
-    }
 }

@@ -43,8 +43,20 @@ fn modules() -> Vec<MenuEntry> {
     MENU.lock().map(|m| m.clone()).unwrap_or_default()
 }
 
+/// The name shows above the hotbar while the compass is in hand, which is all a new player has to go by.
 fn compass() -> ItemStack {
-    ItemStack::new("compass", 1)
+    let item = ItemStack::new("compass", 1);
+    item.set_custom_name(Some(TextComponent::text("Servers (right click)")));
+    item
+}
+
+/// What the menu says under a module's name.
+fn status(module: &MenuEntry) -> String {
+    match module.state.as_str() {
+        "open" => format!("{} playing", module.players),
+        "full" => format!("Full, {} playing", module.players),
+        _ => "Not running right now".to_string(),
+    }
 }
 
 /// Each module in the slot of its place in the list, which Velocity sorts by the modules' order.
@@ -57,8 +69,7 @@ fn open_menu(player: &Player) {
             item = ItemStack::new("paper", 1);
         }
         item.set_custom_name(Some(TextComponent::text(&module.label)));
-        let status = format!("{}, {} playing", module.state, module.players);
-        item.set_lore(vec![TextComponent::text(&status)]);
+        item.set_lore(vec![TextComponent::text(&status(module))]);
         gui.set_item(slot as u32, item);
     }
     player.open_gui(gui);
@@ -251,6 +262,20 @@ pumpkin_plugin_api::register_plugin!(Lobby);
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_menu_says_how_a_module_does() {
+        let entry = |state: &str| super::MenuEntry {
+            name: "smp".into(),
+            label: "SMP".into(),
+            icon: "grass_block".into(),
+            state: state.into(),
+            players: 3,
+        };
+        assert_eq!(super::status(&entry("open")), "3 playing");
+        assert_eq!(super::status(&entry("full")), "Full, 3 playing");
+        assert_eq!(super::status(&entry("offline")), "Not running right now");
+    }
+
     #[test]
     fn connect_is_two_java_strings() {
         assert_eq!(super::connect("smp"), b"\x00\x07Connect\x00\x03smp");
