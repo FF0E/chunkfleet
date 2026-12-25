@@ -18,7 +18,7 @@ import {
   BreadcrumbSeparator,
 } from "~/components/ui/breadcrumb";
 import { Button } from "~/components/ui/button";
-import { ago, fromUnix, percent, short, size, used } from "~/lib/format";
+import { ago, fromUnix, percent, short, size, ticks, used } from "~/lib/format";
 import { instanceQuery, instancesQuery, load, modulesQuery, playersQuery, queryClient } from "~/lib/queries";
 import type { InstanceDetail } from "~/lib/types";
 
@@ -43,9 +43,16 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 function Facts({ instance, now }: { instance: InstanceDetail; now: number }) {
   const { running, limits } = instance;
   return (
-    <dl className="grid grid-cols-2 gap-4 border p-4 sm:grid-cols-3 lg:grid-cols-6">
+    <dl className="grid grid-cols-2 gap-4 border p-4 sm:grid-cols-4">
       <Fact label="Players">
         {running?.players ?? 0} of {running?.slots ?? limits.slots}
+      </Fact>
+      <Fact label="Ticks a second, 20 is full speed">
+        {running?.ticks != null
+          ? `${ticks(running.ticks)}${running.pace === "normal" ? "" : `, ${running.pace}`}`
+          : running?.state === "running"
+            ? "Not measured"
+            : "Not running"}
       </Fact>
       <Fact label="Memory">
         {running?.memory_mb ? used(running.memory_mb, limits.memory_mb) : `Up to ${size(limits.memory_mb)}`}

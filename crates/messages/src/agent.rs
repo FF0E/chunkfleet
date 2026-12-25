@@ -94,6 +94,10 @@ pub struct InstanceReport {
     pub cpu: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
+    /// The ticks a second its world manages: 20 when it keeps up, less when it is slow, near 0 when it is
+    /// frozen. None for a server that does not run, and for a program that cannot be asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticks: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

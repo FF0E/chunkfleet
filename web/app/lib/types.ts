@@ -113,6 +113,8 @@ export type RunningInstance = {
   cpu: number | null;
   memory_mb: number | null;
   memory_limit_mb: number | null;
+  ticks: number | null; // ticks a second of its world; null when it does not run or cannot be asked
+  pace: "normal" | "slow" | "frozen" | null; // what the core makes of the ticks
   players: number | null;
   slots: number | null;
   live_state: LiveState | null;

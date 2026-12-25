@@ -1,6 +1,6 @@
 //! The agent's loop. Every two seconds it reads what systemd runs, calls the core with its
 //! report and receives the complete list when it has changed, and then makes the node match the
-//! list. It keeps no connection open and is free of asynchronous code.
+//! list. It keeps no connection to the core open and is free of asynchronous code.
 //!
 //! While the core cannot be reached nothing is deleted. After the agent starts it waits a short
 //! time for the core, and if the core does not answer, it starts the persistent servers from the
@@ -22,6 +22,8 @@ use crate::profile;
 use crate::state::{Saved, State, free_port, write_private};
 use crate::store::Store;
 use crate::systemd;
+use crate::ticks::Ticks;
+use crate::users;
 use anyhow::{Context, Result, bail};
 use messages::agent::{
     ACTIONS, Answer, Exit, ExitKind, Facts, InstanceReport, InstanceSpec, List, NodeSettings, PROTOCOL, Platform,
@@ -100,15 +102,15 @@ pub struct Agent {
     saved: Vec<u8>,
     answers: Vec<Answer>,
     cpu: Cpu,
-    mc: (u32, u32),
+    ticks: Ticks,
     started: Instant,
+    trash_checked: Instant,
 }
 
 impl Agent {
     pub fn new(paths: Paths, config: Config) -> Result<Agent> {
         prepare_folders(&paths)?;
         let store = Store::open(&paths)?;
-        let mc = helper::user_ids(systemd::INSTANCE_USER)?;
         // The list saved last. One this agent cannot read counts as none: the core hands out a new one.
         let list: Option<List> = std::fs::read(paths.list())
             .ok()
@@ -132,8 +134,9 @@ impl Agent {
             saved: Vec::new(),
             answers: Vec::new(),
             cpu: Cpu::default(),
-            mc,
+            ticks: Ticks::default(),
             started: Instant::now(),
+            trash_checked: Instant::now(),
         };
         // Units that run from before the agent started are adopted, never started twice.
         for id in systemd::list_instance_units()? {
@@ -155,6 +158,7 @@ impl Agent {
         let mut next = Instant::now();
         loop {
             self.observe();
+            self.watch_ticks();
             self.sync();
             // What the core asked for goes back at once, not with the call two seconds later.
             if !self.answers.is_empty() {
@@ -252,7 +256,7 @@ fn prepare_folders(paths: &Paths) -> Result<()> {
         (paths.store(), 0o755),
         (paths.instances(), 0o711),
         (paths.persistent(), 0o711),
-        (paths.trash(), 0o700),
+        (paths.trash(), 0o711),
         (paths.agent(), 0o711),
         (paths.agent().join("env"), 0o700),
     ] {

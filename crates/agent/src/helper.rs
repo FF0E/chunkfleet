@@ -1,8 +1,8 @@
-//! Everything inside an instance folder is done as `mc`, never as root. A server process
-//! controls its own folder and could plant a link in it, and a root process that writes or reads
-//! there could be steered to any file on the machine. The agent therefore runs itself again as
-//! `mc` (`agent helper`) with a job on its standard input, and that process does the work with
-//! nothing but `mc`'s rights.
+//! Everything inside an instance folder is done as the server's own user, never as root. A server
+//! process controls its own folder and could plant a link in it, and a root process that writes or
+//! reads there could be steered to any file on the machine. The agent therefore runs itself again as
+//! that user (`agent helper`) with a job on its standard input, and that process does the work with
+//! nothing but the server's own rights.
 
 use crate::profile;
 use anyhow::{Context, Result, bail};
@@ -42,7 +42,7 @@ pub struct Prepare {
 /// The module's own description is not copied into the instance.
 const SKIP: &str = "module.toml";
 
-/// Starts the helper as `mc` with the job. The caller polls the child.
+/// Starts the helper as the server's user with the job. The caller polls the child.
 pub fn spawn(job: &Job, uid: u32, gid: u32) -> Result<Child> {
     let exe = std::env::current_exe().context("cannot find the agent's own program")?;
     let mut child = Command::new(exe)
@@ -263,18 +263,6 @@ fn clear(dir: &Path) -> Result<()> {
         remove(&entry?.path())?;
     }
     Ok(())
-}
-
-/// The user and group IDs of a system user, from /etc/passwd.
-pub fn user_ids(name: &str) -> Result<(u32, u32)> {
-    let passwd = std::fs::read_to_string("/etc/passwd")?;
-    for line in passwd.lines() {
-        let f: Vec<&str> = line.split(':').collect();
-        if f.len() > 3 && f[0] == name {
-            return Ok((f[2].parse()?, f[3].parse()?));
-        }
-    }
-    bail!("there is no user {name}: the install script creates it")
 }
 
 #[cfg(test)]

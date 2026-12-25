@@ -116,6 +116,21 @@ impl Agent {
         self.check_ready(now);
     }
 
+    /// The tick rate is watched on every server that is ready and can be asked.
+    pub(super) fn watch_ticks(&mut self) {
+        let wanted: Vec<(Uuid, u16, String)> = self
+            .insts
+            .iter()
+            .filter(|(_, i)| i.running && i.ready && !i.stopping)
+            .filter(|(_, i)| i.spec.as_ref().is_some_and(|s| profile::ticks_can_be_asked(s.platform)))
+            .filter_map(|(id, _)| {
+                let (port, secret) = self.state.instances.get(id)?.management.clone()?;
+                Some((*id, port, secret))
+            })
+            .collect();
+        self.ticks.keep(&wanted);
+    }
+
     /// A changed core limit or priority reaches a running server at once, without a restart.
     pub(super) fn share_cpu(&mut self) {
         for (id, inst) in self.insts.iter_mut().filter(|(_, i)| i.running && !i.stopping) {

@@ -7,7 +7,7 @@ It is under construction. The SMP network, stage one of [the design](docs/DESIGN
 | Part | Where | What it does |
 |---|---|---|
 | Core | `crates/core` | One program with the web panel, the store of files, the link to the agents and the link to the bridges. Listens on loopback; a Cloudflare Tunnel publishes it. |
-| Agent | `crates/agent` | One static program on every node. Calls the core every two seconds and makes the node match the list it receives. Starts servers through systemd as the user `mc`. |
+| Agent | `crates/agent` | One static program on every node. Calls the core every two seconds and makes the node match the list it receives. Starts every server through systemd as a Linux user of its own, so that servers on one machine cannot read each other's files. |
 | Messages | `crates/messages` | The message formats the core, the agent and the lobby plugin share. |
 | Bridge | `bridge/` | The Java plugin in Velocity: routes players to modules, the lobby, `/lobby`, the lobby menu, and reports to the core. |
 | Lobby plugin | `crates/lobby` | The Pumpkin lobby's own plugin: a void platform, a compass and a chest menu of the other modules. |

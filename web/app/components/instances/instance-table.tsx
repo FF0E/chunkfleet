@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { LastEnd, StateBadge } from "~/components/instances/state";
 import { Badge } from "~/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
-import { ago, fromUnix, percent, size, used } from "~/lib/format";
+import { ago, fromUnix, percent, size, ticks, used } from "~/lib/format";
 import type { RunningInstance } from "~/lib/types";
 
 // Velocity first, since everything depends on it, then by name.
@@ -40,6 +40,7 @@ function State({ instance }: { instance: RunningInstance }) {
 }
 
 const players = (i: RunningInstance) => (i.players !== null ? `${i.players} of ${i.slots ?? "?"}` : "");
+const pace = (i: RunningInstance) => (i.ticks !== null ? ticks(i.ticks) : "");
 const memory = (i: RunningInstance) =>
   i.memory_mb === null ? "" : i.memory_limit_mb ? used(i.memory_mb, i.memory_limit_mb) : size(i.memory_mb);
 
@@ -61,7 +62,12 @@ export function InstanceTable({ rows, now }: { rows: RunningInstance[]; now: num
                   <State instance={i} />
                 </span>
                 <span className="text-muted-foreground">
-                  {[players(i) && `${players(i)} players`, memory(i), i.cpu !== null && `${percent(i.cpu)} CPU`]
+                  {[
+                    players(i) && `${players(i)} players`,
+                    memory(i),
+                    i.cpu !== null && `${percent(i.cpu)} CPU`,
+                    pace(i) && `${pace(i)} ticks`,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
@@ -78,6 +84,7 @@ export function InstanceTable({ rows, now }: { rows: RunningInstance[]; now: num
           <TableRow>
             <TableHead className="text-muted-foreground">Server</TableHead>
             <TableHead className="text-muted-foreground">State</TableHead>
+            <TableHead className="text-muted-foreground">Ticks</TableHead>
             <TableHead className="text-muted-foreground">Players</TableHead>
             <TableHead className="text-muted-foreground">Memory</TableHead>
             <TableHead className="text-muted-foreground">CPU</TableHead>
@@ -90,7 +97,7 @@ export function InstanceTable({ rows, now }: { rows: RunningInstance[]; now: num
             <Fragment key={node ?? ""}>
               {node && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="pt-4 font-heading font-semibold">
+                  <TableCell colSpan={8} className="pt-4 font-heading font-semibold">
                     {node}
                   </TableCell>
                 </TableRow>
@@ -103,6 +110,7 @@ export function InstanceTable({ rows, now }: { rows: RunningInstance[]; now: num
                   <TableCell>
                     <State instance={i} />
                   </TableCell>
+                  <TableCell>{pace(i)}</TableCell>
                   <TableCell>{players(i)}</TableCell>
                   <TableCell>{memory(i)}</TableCell>
                   <TableCell>{i.cpu !== null ? percent(i.cpu) : ""}</TableCell>

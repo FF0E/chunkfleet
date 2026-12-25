@@ -30,6 +30,11 @@ export function percent(value: number) {
   return `${tenths.format(value)}%`;
 }
 
+// ticks shows how many ticks a second a world makes, such as "20" or "8".
+export function ticks(value: number) {
+  return number.format(Math.round(value));
+}
+
 // clock shows a time as the browser's language and time zone write it.
 export function clock(iso: string) {
   return time.format(new Date(iso));

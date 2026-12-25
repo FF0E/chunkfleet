@@ -533,6 +533,7 @@ async fn the_api_from_the_first_sign_in_to_the_last_removal() {
         error: None,
         cpu: Some(2.5),
         memory_mb: Some(900),
+        ticks: (state == State::Running).then_some(6.0),
     };
     let crash = Exit {
         at: 1_800_000_100,
@@ -546,6 +547,18 @@ async fn the_api_from_the_first_sign_in_to_the_last_removal() {
     assert_eq!(
         (&r["label"], &r["memory_limit_mb"], &r["state"]),
         (&json!("Survival"), &json!(3072), &json!("running"))
+    );
+    // A world that makes 6 ticks a second is slow, and a notice says so.
+    assert_eq!((&r["ticks"], &r["pace"]), (&json!(6.0), &json!("slow")));
+    let notices = core.ok("GET", "/api/notices", Value::Null).await;
+    let slow = notices
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["text"].as_str().unwrap().contains("is slow"));
+    assert_eq!(
+        slow.expect("a notice about the slow world")["link"],
+        format!("/instances/{instance}")
     );
     let one = core.ok("GET", &format!("/api/instances/{instance}"), Value::Null).await;
     assert!(

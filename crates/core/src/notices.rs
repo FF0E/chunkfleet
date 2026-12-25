@@ -16,6 +16,23 @@ use uuid::Uuid;
 /// A crash stays among the notices this long, also once the server runs again.
 const CRASH_SHOWN: i64 = 600;
 
+/// How a world does, by the ticks a second its agent measures. Players begin to feel it below 15.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pace {
+    Normal,
+    Slow,
+    Frozen,
+}
+
+pub fn pace(ticks: f32) -> Pace {
+    match ticks {
+        t if t < 1.0 => Pace::Frozen,
+        t if t < 15.0 => Pace::Slow,
+        _ => Pace::Normal,
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Notice {
     pub text: String,
@@ -121,6 +138,27 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
                         format!("{} on node {name} does not start: {e}", label(&i.id)),
                         page(&i.id),
                     ));
+                }
+                match i.ticks.map(pace) {
+                    Some(Pace::Frozen) => out.push(n(
+                        format!(
+                            "The world of {} on node {name} is frozen: it has not moved for some seconds, and its \
+                             players are stuck. If it does not come back by itself, restart it.",
+                            label(&i.id)
+                        ),
+                        page(&i.id),
+                    )),
+                    Some(Pace::Slow) => out.push(n(
+                        format!(
+                            "The world of {} on node {name} is slow: it makes {:.0} ticks a second, where 20 are \
+                             normal, and its players feel that as lag. The usual causes are many players in new \
+                             land, too little memory, or a processor that is busy.",
+                            label(&i.id),
+                            i.ticks.unwrap_or_default()
+                        ),
+                        page(&i.id),
+                    )),
+                    Some(Pace::Normal) | None => {}
                 }
                 let Some(exit) = i.last_exit.as_ref().filter(|e| now - e.at < CRASH_SHOWN) else {
                     continue;

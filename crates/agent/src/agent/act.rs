@@ -1,5 +1,6 @@
 //! Making the node match the list: what to start, stop or remove, and the steps of a start, which are the
-//! files from the core, the ports, the folder, the helper that fills it as `mc`, and the unit in systemd.
+//! files from the core, the ports, the server's own user and folder, the helper that fills the folder as that
+//! user, and the unit in systemd.
 
 use super::*;
 
@@ -280,22 +281,20 @@ impl Agent {
             );
         }
 
-        // The folder: made by root, empty, handed to mc, and open to mc alone.
+        // The folder: made by root, empty, and open to the server's own user alone. Everything in it is
+        // handed to that user before each start, files that somebody copied in by hand included.
         let mut fresh = !dir.exists();
         if !spec.persistent && dir.exists() && !started {
             // Left over from a start that never happened.
             self.to_trash(id, false)?;
             fresh = true;
         }
+        let (uid, gid) = users::ensure(id, &dir)?;
         if fresh {
             std::fs::create_dir(&dir).with_context(|| format!("cannot make {}", dir.display()))?;
-            rustix::fs::chown(
-                &dir,
-                Some(rustix::fs::Uid::from_raw(self.mc.0)),
-                Some(rustix::fs::Gid::from_raw(self.mc.1)),
-            )?;
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
         }
+        users::own(&dir, uid, gid)?;
         let env = profile::environment(spec, &dir, node);
         write_private(&self.paths.env_file(id), systemd::environment_file(&env)?.as_bytes())?;
 
@@ -328,7 +327,7 @@ impl Agent {
             spec.module,
             if fresh { "new folder" } else { "managed paths only" }
         );
-        helper::spawn(&job, self.mc.0, self.mc.1)
+        helper::spawn(&job, uid, gid)
     }
 
     pub(super) fn launch(&mut self, spec: &InstanceSpec) -> Result<()> {
@@ -340,6 +339,7 @@ impl Agent {
             id,
             module: &spec.module,
             restart: spec.restart,
+            user: &users::name(id),
             dir: &dir,
             env_file: &env_file,
             memory_mb: spec.memory_mb,

@@ -3,15 +3,15 @@
 //! so Paper, Folia and Fabric have it, and Pumpkin has it too. It offers a fixed set of actions
 //! and no free console command.
 //!
-//! The agent connects for each call and closes again: on loopback that is cheap, and it keeps
-//! the agent free of connections to keep alive.
+//! For an action the agent connects, calls and closes again: on loopback that is cheap. Only the watch
+//! on a world's tick rate, in `ticks.rs`, keeps a connection open.
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 use tungstenite::client::IntoClientRequest;
-use tungstenite::{Message, client};
+use tungstenite::{Message, WebSocket, client};
 
 /// A secret of 40 letters and digits, as the protocol requires.
 pub fn new_secret() -> String {
@@ -21,8 +21,11 @@ pub fn new_secret() -> String {
     bytes.iter().map(|b| CHARS[*b as usize % CHARS.len()] as char).collect()
 }
 
-/// One call. `params` is the JSON-RPC params value: an array of the method's arguments.
-pub fn call(port: u16, secret: &str, method: &str, params: Value, timeout: Duration) -> Result<Value> {
+pub type Connection = WebSocket<TcpStream>;
+
+/// Opens the management interface of the server on this node that listens on `port`. Every read and write
+/// on the connection gives up after `timeout`.
+pub fn open(port: u16, secret: &str, timeout: Duration) -> Result<Connection> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let stream = TcpStream::connect_timeout(&addr, timeout).context("the management interface does not answer")?;
     stream.set_read_timeout(Some(timeout))?;
@@ -31,31 +34,52 @@ pub fn call(port: u16, secret: &str, method: &str, params: Value, timeout: Durat
     request
         .headers_mut()
         .insert("Authorization", format!("Bearer {secret}").parse()?);
-    let (mut ws, _) =
+    let (ws, _) =
         client(request, stream).map_err(|e| anyhow!("the management interface refused the connection: {e}"))?;
+    Ok(ws)
+}
+
+/// Sends one request. `params` is the JSON-RPC params value: an array of the method's arguments.
+pub fn ask(ws: &mut Connection, id: u64, method: &str, params: Value) -> Result<()> {
     let params = if params.is_null() { json!([]) } else { params };
-    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    let msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
     ws.send(Message::Text(msg.to_string().into()))?;
+    Ok(())
+}
+
+/// Waits for the answer to the request `id`. None means that it has not come within the connection's
+/// timeout, and that the wait can go on with another call.
+pub fn answer(ws: &mut Connection, id: u64) -> Result<Option<Value>> {
     loop {
-        match ws.read()? {
-            Message::Text(text) => {
-                let v: Value = serde_json::from_str(&text)?;
-                if v.get("id") != Some(&json!(1)) {
-                    continue; // a notification
-                }
-                let _ = ws.close(None);
-                if let Some(err) = v.get("error") {
-                    bail!(
-                        "{method}: {}",
-                        err.get("message").and_then(Value::as_str).unwrap_or("refused")
-                    );
-                }
-                return Ok(v.get("result").cloned().unwrap_or(Value::Null));
+        let text = match ws.read() {
+            Ok(Message::Text(text)) => text,
+            Ok(Message::Close(_)) => bail!("the management interface closed the connection"),
+            Ok(_) => continue,
+            Err(tungstenite::Error::Io(e))
+                if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) =>
+            {
+                return Ok(None);
             }
-            Message::Close(_) => bail!("the management interface closed the connection"),
-            _ => {}
+            Err(e) => return Err(e.into()),
+        };
+        let v: Value = serde_json::from_str(&text)?;
+        if v.get("id") != Some(&json!(id)) {
+            continue; // a notification
         }
+        if let Some(err) = v.get("error") {
+            bail!("{}", err.get("message").and_then(Value::as_str).unwrap_or("refused"));
+        }
+        return Ok(Some(v.get("result").cloned().unwrap_or(Value::Null)));
     }
+}
+
+/// One call on a connection of its own, which is closed again.
+pub fn call(port: u16, secret: &str, method: &str, params: Value, timeout: Duration) -> Result<Value> {
+    let mut ws = open(port, secret, timeout)?;
+    ask(&mut ws, 1, method, params)?;
+    let result = answer(&mut ws, 1).with_context(|| method.to_string())?;
+    let _ = ws.close(None);
+    result.with_context(|| format!("{method}: no answer within {} seconds", timeout.as_secs()))
 }
 
 #[cfg(test)]

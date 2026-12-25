@@ -139,8 +139,8 @@ fn stays_inside(link: &Path, target: &Path) -> bool {
     true
 }
 
-/// Makes every folder enterable and readable by others, since instances run as `mc` and read
-/// the store in place.
+/// Makes every folder enterable and readable by others, since servers run as users of their own and
+/// read the store in place.
 fn open_up(dir: &Dir, path: &Path) -> Result<()> {
     dir.set_permissions(path, Permissions::from_mode(0o755))?;
     for entry in dir.read_dir(path)? {

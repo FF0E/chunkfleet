@@ -47,7 +47,7 @@ GitHub runs all of these on every push to `main`, then builds and replaces the r
 * **Messages change in three places:** `crates/messages`, `bridge/src/main/java/bridge/core/Messages.java`, and the example in `examples/messages/`. Raise the link's `PROTOCOL` when an older part could misread the new form.
 * **Database changes are new files** in `crates/core/src/migrations/`, added to the list in `db.rs`. A file that was published is never edited.
 * **The restart fingerprint** in `crates/agent/src/agent/mod.rs` (`identity`) must not change by accident: every running server would ask for a restart. Its test pins the value.
-* **Root writes nowhere a server can.** Everything inside an instance's folder is done by the agent's helper as the user `mc`.
+* **Root writes nowhere a server can.** Everything inside an instance's folder is done by the agent's helper as the server's own user. Each server has one (`crates/agent/src/users.rs`).
 * **Documents follow the code.** A change of behaviour changes `docs/DESIGN.md` or `docs/DECISIONS.md` in the same commit.
 * Lines are at most 120 wide in every language. Rust is formatted by rustfmt, the pages by Prettier.
 

@@ -57,6 +57,7 @@ fn running(r: &Reported, module: Option<&Module>, node_name: Option<&String>, li
         "state": i.state, "ready": i.ready, "port": i.port, "since": i.since, "restart": i.restart, "stale": i.stale,
         "last_exit": i.last_exit, "error": i.error, "cpu": i.cpu,
         "memory_mb": i.memory_mb, "memory_limit_mb": m.as_ref().map(|m| m.memory_mb()),
+        "ticks": i.ticks, "pace": i.ticks.map(crate::notices::pace),
         "players": l.map(|l| l.players), "slots": l.map(|l| l.slots).or(m.as_ref().map(|m| m.slots)),
         "live_state": l.map(|l| l.state), "address": l.map(|l| &l.address),
         "bridge_connected": live.bridges.contains(&i.id), "silent": r.silent,

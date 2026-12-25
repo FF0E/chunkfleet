@@ -1,7 +1,7 @@
 //! The node's store: every file the core hands out, under its SHA-256, fetched from the core and
 //! checked against its fingerprint. Archives (modules, Java, prepared Paper folders) are
-//! unpacked once and then read in place. The store belongs to root and is read only for `mc`,
-//! so no instance can alter a blueprint, a Java version or the server software.
+//! unpacked once and then read in place. The store belongs to root and is read only for the
+//! servers, so no instance can alter a blueprint, a Java version or the server software.
 //!
 //! Downloads run in one thread of their own, so a long download never stalls the agent's loop.
 

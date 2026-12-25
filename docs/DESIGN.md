@@ -42,7 +42,7 @@ The goal is a medium to large Minecraft network with a lobby, SMP servers and la
 | Messaging between servers | No Redis. Every bridge keeps one WebSocket to the core. |
 | Instance identity | A UUID, used everywhere. |
 | Modules | Each kind of server is a module, an uploaded zip that acts as its blueprint. Server software and Java come from shared pools. |
-| Isolation | One memory limit per instance. The agent runs as root, instances run as the ordinary user `mc`. |
+| Isolation | One memory limit per instance. The agent runs as root. Every server runs as a Linux user of its own, inside systemd's fences, so that no server can read what belongs to another. |
 | Cloudflare | In front of the core's public address, for the browser and for agents and bridges. Player traffic never goes through it. |
 | Player traffic | A direct connection between Velocity and the game servers, provided by the owner. |
 | Placement | Every part may run on a different public server. One machine for everything is the simplest case, not an assumption. |
@@ -91,12 +91,12 @@ The owner manages three things, and the panel has one page for each. A node is a
 |---|---|
 | Nodes | Shows the install command for a new node. Sets each node's memory budget, game address, port range and the core address it uses. Shows whether it is online, what the machine uses, and the command that updates an agent of another build. The modules a node accepts come with the scheduler of stage two. |
 | Modules | The inventory. Upload a zip or import one or several from their addresses. Each module has a page of its own with its settings, its versions, the node it runs on, and the switch that turns it on and off. A module that came from an address can look there for a new version. |
-| Instances | The page the panel opens on. Lists what runs, under its node when there are several, with state, players, memory and age, and below it what happened lately: crashes, memory kills, and why past instances ended. While nothing runs, it shows the steps from an empty panel to a network. Each instance has a page of its own with its players, its controls and its log, also while its server is off. |
+| Instances | The page the panel opens on. Lists what runs, under its node when there are several, with state, ticks a second, players, memory and age, and below it what happened lately: crashes, memory kills, and why past instances ended. While nothing runs, it shows the steps from an empty panel to a network. Each instance has a page of its own with its players, its controls and its log, also while its server is off. |
 | Settings | Addresses, lobby module and secrets. |
 
 Section 5 describes settings and controls. The panel draws both from what a module says about itself.
 
-Every page also shows notices. A notice is a problem that is true right now, such as a server Velocity cannot reach, a refused login, a silent node, a disk that is nearly full, or a module that keeps failing to start. Notices are worked out from the current state, so each one disappears by itself when its problem is gone. Each leads to the page of the server, module or node it is about.
+Every page also shows notices. A notice is a problem that is true right now, such as a server Velocity cannot reach, a world that is slow or frozen, a refused login, a silent node, a disk that is nearly full, or a module that keeps failing to start. Notices are worked out from the current state, so each one disappears by itself when its problem is gone. Each leads to the page of the server, module or node it is about.
 
 ### Addresses and login
 
@@ -189,13 +189,25 @@ The token works once. The script downloads the agent for the node's processor ar
   agent/        the agent, its token and the last complete list
 ```
 
-The store belongs to root and is read only for `mc`, so no instance can alter a blueprint, a Java version or the server software.
+The store belongs to root and is read only for the servers, so no instance can alter a blueprint, a Java version or the server software. A server's folder is open to that server's own user alone.
 
 ### Two rules for handling files
 
 A zip is unpacked so that no entry can land outside its own folder, and links inside it are refused. A zip imported from a URL is not trusted just because it arrived through the panel.
 
-Everything inside an instance folder is done as `mc`, never as root. A server process controls its own folder and could plant a link in it, and a root process that writes there could be steered to any file on the machine.
+Everything inside an instance folder is done as the server's own user, never as root. A server process controls its own folder and could plant a link in it, and a root process that writes there could be steered to any file on the machine. Root does one thing in there: before a start it hands every file to the server's user, step by step from the folder it is in, without following any link.
+
+### One user for each server
+
+Every server runs as a Linux user of its own, named after the first part of its ID as its unit is: the server `3f9a1c2e-…` runs as `mc-3f9a1c2e`. The agent makes the user with `useradd` before the first start, and removes it with `userdel` when the server's folder has left the trash. The folder is open to that user alone. So the system itself keeps a plugin in one server away from the worlds, the settings and the secrets of the others.
+
+systemd adds fences to every unit. A server can write nowhere but in its own folder and in a `/tmp` of its own, it sees no process of another user, it sees nothing of `/home` and `/root`, and it cannot become another user.
+
+Fences alone would not be enough, and this was tried. While all servers shared one user, a fenced server could still read another server's folder and its secrets through `/proc`.
+
+Two things stay shared because every server needs them: the forwarding secret, and the database password of the plugins that use the database. A plugin can therefore still learn those. What it can no longer reach is another server's world, its files, and the tokens that belong to that server alone.
+
+Before each start the agent hands everything in the folder to the server's user. A world that somebody copied in by hand as root therefore works without another step.
 
 ### Preparing and starting an instance
 
@@ -214,10 +226,12 @@ A persistent server is copied only once, when it is created. At every later star
 ID=3f9a1c2e-7b4d-4c1e-9a52-0d6e8f1b2a47
 PAPER=/opt/chunkfleet/store/software/paper-26.3-277
 
-systemd-run --unit=mc-$ID --uid=mc \
+systemd-run --unit=mc-$ID --uid=mc-3f9a1c2e --gid=mc-3f9a1c2e \
   --working-directory=/opt/chunkfleet/instances/$ID \
   -p MemoryMax=4G -p MemorySwapMax=0 -p SuccessExitStatus=143 \
-  -p EnvironmentFile=/opt/chunkfleet/instances/$ID/instance.env \
+  -p EnvironmentFile=/opt/chunkfleet/agent/env/$ID.env \
+  -p ProtectSystem=strict -p ReadWritePaths=/opt/chunkfleet/instances/$ID -p PrivateTmp=yes \
+  -p ProtectProc=invisible -p ProtectHome=yes -p NoNewPrivileges=yes \
   /opt/chunkfleet/store/java/25/bin/java -Xmx3G -DbundlerRepoDir=$PAPER -jar $PAPER/paper.jar --nogui
 ```
 
@@ -227,13 +241,21 @@ An instance can also have a priority and a core limit. The priority, systemd's `
 
 A module can also state a CPU weight, which becomes one more property. A higher weight for Velocity and the lobby keeps them responsive next to a busy server, and it costs nothing while the machine has CPU to spare.
 
-Settings for the bridge and the forwarding secret travel in an environment file that only `mc` can read. They are not put on the command line, because systemd shows a unit's command and environment to every local user.
+Settings for the bridge and the forwarding secret travel in an environment file that only root can read; systemd reads it when it starts the unit. They are not put on the command line, because systemd shows a unit's command to every local user.
 
 A persistent server also gets `-p Restart=on-failure -p RestartSec=10 -p StartLimitIntervalSec=600 -p StartLimitBurst=5 -p TimeoutStopSec=300`. Without the first four, systemd's defaults would restart a server that crashes during boot forever. The last one gives a large world time to save before it is killed.
 
 When an instance ends, the agent asks systemd how it ended (a clean stop, a crash, or killed for using too much memory), reports that, and only then clears the unit. A disposable UUID is started exactly once. If the agent finds one that is not running, it has ended, and it is never started again.
 
 Because instances belong to systemd and not to the agent, the agent can crash, restart or be updated without stopping a server.
+
+### A world's tick rate
+
+A Minecraft world moves in ticks, 20 a second while it keeps up. A world that falls behind lags, and one that stops is frozen although its program still runs. The agent measures the ticks a second of every world it can ask and reports them. The panel shows the number, calls a world slow below 15 and frozen below 1, and has a notice for both.
+
+Minecraft's own server answers a call to its management interface from the thread that runs the world, between two ticks. How long an answer takes is therefore how long that thread was busy. The agent keeps one management connection open to each such server and asks twice in a row, once a second. A world that keeps up answers both at once. A world that cannot lets the second call wait for a whole tick: 200 ms mean 5 ticks a second. The value it reports is the average of the last ten seconds.
+
+This works on Paper, Fabric, Forge and NeoForge. Folia has no single thread for its world and answers no management call, Pumpkin answers beside its ticks, and Velocity has no world. They report no tick rate, and so does a server that does not run.
 
 ### Platform profiles
 
@@ -605,7 +627,7 @@ Nothing in this table connects to the core from the outside except through its o
 
 If instance ports sit on public addresses, they should accept connections from Velocity's address only. The forwarding secret already stops anyone else from logging in, but an open port still answers strangers and invites abuse. The agent can add that one firewall rule itself when the owner switches it on.
 
-Only these protections are built in. Instances listen on the node's game address and never on every address. Backends use Velocity's modern forwarding and reject connections that are not signed with the secret. Instances run as `mc`, cannot change the store, and cannot read the core's configuration. The panel always requires its password. Agents and bridges must present their own token. The core listens on loopback only and is reached through the tunnel. Zips are unpacked safely. Everything else about the network between machines is the owner's job.
+Only these protections are built in. Instances listen on the node's game address and never on every address. Backends use Velocity's modern forwarding and reject connections that are not signed with the secret. Every instance runs as a user of its own, cannot read another instance's folder, cannot change the store, and cannot read the core's configuration. The panel always requires its password. Agents and bridges must present their own token. The core listens on loopback only and is reached through the tunnel. Zips are unpacked safely. Everything else about the network between machines is the owner's job.
 
 ## 11. What happens when something fails
 

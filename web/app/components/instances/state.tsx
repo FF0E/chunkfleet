@@ -8,6 +8,9 @@ export function StateBadge({ instance }: { instance: RunningInstance }) {
   if (instance.silent) return <Badge variant="destructive">Node silent</Badge>;
   switch (instance.state) {
     case "running":
+      // A world that runs slowly or not at all is not simply running.
+      if (instance.pace === "frozen") return <Badge variant="destructive">Frozen</Badge>;
+      if (instance.pace === "slow") return <Badge variant="destructive">Slow</Badge>;
       return <Badge variant="secondary">Running</Badge>;
     case "starting":
       return <Badge variant="outline">Starting</Badge>;

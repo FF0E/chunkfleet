@@ -12,9 +12,6 @@ use std::path::Path;
 use std::process::Command;
 use uuid::Uuid;
 
-/// The user instances run as.
-pub const INSTANCE_USER: &str = "mc";
-
 pub fn unit_name(id: Uuid) -> String {
     format!("mc-{id}.service")
 }
@@ -71,6 +68,8 @@ pub struct Start<'a> {
     pub id: Uuid,
     pub module: &'a str,
     pub restart: u64,
+    /// The server's own user.
+    pub user: &'a str,
     pub dir: &'a Path,
     pub env_file: &'a Path,
     pub memory_mb: u64,
@@ -82,6 +81,10 @@ pub struct Start<'a> {
 /// The settings of an instance's unit. `MemoryMax` is the one necessary limit. Persistent
 /// servers get restart settings, without which systemd would restart a server that crashes
 /// during boot forever, and five minutes to save a large world before they are killed.
+///
+/// The fences keep a server to itself. It has its own user, so it cannot read what belongs to another
+/// server. On top of that it can write nowhere but in its folder and a /tmp of its own, sees no process
+/// of another user, sees nothing of /home and /root, and cannot become another user.
 pub fn properties(s: &Start) -> Vec<String> {
     let mut props = vec![
         format!("MemoryMax={}M", s.memory_mb),
@@ -89,6 +92,12 @@ pub fn properties(s: &Start) -> Vec<String> {
         // A Java server that stops on SIGTERM exits with 143.
         "SuccessExitStatus=143".to_string(),
         format!("EnvironmentFile={}", s.env_file.display()),
+        "ProtectSystem=strict".to_string(),
+        format!("ReadWritePaths={}", s.dir.display()),
+        "PrivateTmp=yes".to_string(),
+        "ProtectProc=invisible".to_string(),
+        "ProtectHome=yes".to_string(),
+        "NoNewPrivileges=yes".to_string(),
     ];
     props.extend(s.cpu.properties());
     if s.persistent {
@@ -106,7 +115,7 @@ pub fn properties(s: &Start) -> Vec<String> {
     props
 }
 
-/// Starts the server as a transient unit, as the user `mc`, in its folder.
+/// Starts the server as a transient unit, as its own user, in its folder.
 pub fn start(s: &Start) -> Result<()> {
     let name = unit_name(s.id);
     free_unit(&name)?;
@@ -115,8 +124,8 @@ pub fn start(s: &Start) -> Result<()> {
         format!("--description={}", description(s.module, s.id, s.restart)),
         "--service-type=exec".to_string(),
         "--quiet".to_string(),
-        format!("--uid={INSTANCE_USER}"),
-        format!("--gid={INSTANCE_USER}"),
+        format!("--uid={}", s.user),
+        format!("--gid={}", s.user),
         format!("--working-directory={}", s.dir.display()),
     ];
     for p in properties(s) {
@@ -382,6 +391,7 @@ mod tests {
             id,
             module: "smp",
             restart: 0,
+            user: "mc-00000000",
             dir: Path::new("/d"),
             env_file: Path::new("/e.env"),
             memory_mb: 4096,
@@ -402,6 +412,8 @@ mod tests {
             "StartLimitBurst=5",
             "TimeoutStopSec=300",
             "EnvironmentFile=/e.env",
+            "ProtectSystem=strict",
+            "ReadWritePaths=/d",
         ] {
             assert!(p.contains(&want.to_string()), "no {want} in {p:?}");
         }

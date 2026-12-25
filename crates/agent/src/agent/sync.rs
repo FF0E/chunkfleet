@@ -161,6 +161,7 @@ impl Agent {
                 .or_else(|| i.spec.as_ref().and_then(|s| self.fetch_error(s))),
             cpu: i.cpu.filter(|_| i.running),
             memory_mb: i.memory_mb.filter(|_| i.running),
+            ticks: self.ticks.rate(id),
         }
     }
 

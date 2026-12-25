@@ -2,11 +2,11 @@
 //!
 //! ```text
 //! /opt/<name>/
-//!   store/        files from the core: modules, Java, server software (root, read only for mc)
+//!   store/        files from the core: modules, Java, server software (root, read only for the servers)
 //!     files/      each file under its SHA-256
 //!     unpacked/   archives unpacked once, under the SHA-256 of the archive
 //!   instances/    one folder for each disposable instance, named by its UUID
-//!   persistent/   one folder for each persistent server, named by its UUID
+//!   persistent/   one folder for each persistent server, named by its UUID, open to that server's user alone
 //!   trash/        removed persistent servers and crashed instances, kept for a while
 //!   agent/        the agent, its configuration, the last complete list and its state (root only)
 //! ```

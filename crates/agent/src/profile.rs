@@ -2,8 +2,8 @@
 //! copy. This is the only place that knows the differences between platforms, so game modules
 //! contain no network settings and no secrets.
 //!
-//! `command` and `environment` run in the agent as root. `apply` runs in the helper as `mc`,
-//! because it reads and writes inside the instance folder.
+//! `command` and `environment` run in the agent as root. `apply` runs in the helper as the
+//! server's own user, because it reads and writes inside the instance folder.
 
 use crate::paths::Paths;
 use crate::props::{self, TomlValue};
@@ -43,6 +43,16 @@ pub fn bind_address(spec: &InstanceSpec, node: &NodeSettings) -> String {
     } else {
         node.game_address.clone()
     }
+}
+
+/// Whether the time a management call takes says how the world does. It does on Minecraft's own server and
+/// what is built on it without changing that. Folia has no single thread that runs the world and answers
+/// no call, Pumpkin answers beside its ticks, and Velocity has no world.
+pub fn ticks_can_be_asked(platform: Platform) -> bool {
+    matches!(
+        platform,
+        Platform::Paper | Platform::Fabric | Platform::Forge | Platform::Neoforge
+    )
 }
 
 /// Java's program inside an unpacked Java archive: `bin/java`, at the top or one folder down.
@@ -140,7 +150,7 @@ pub fn environment(spec: &InstanceSpec, dir: &Path, node: &NodeSettings) -> Vec<
     env
 }
 
-/// Writes the network settings into the copy. Runs as `mc` in the helper.
+/// Writes the network settings into the copy. Runs in the helper, as the server's own user.
 pub fn apply(p: &Params, dir: &Path) -> Result<()> {
     match p.platform {
         Platform::Paper | Platform::Folia => {

@@ -20,7 +20,9 @@ mod props;
 mod state;
 mod store;
 mod systemd;
+mod ticks;
 mod unpack;
+mod users;
 
 use anyhow::{Context, Result, bail};
 use paths::Paths;
@@ -66,7 +68,7 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 
 fn run(args: &[String]) -> Result<()> {
     if !rustix::process::geteuid().is_root() {
-        bail!("the agent runs as root, so it can start servers as the user mc");
+        bail!("the agent runs as root, so it can start every server as a user of its own");
     }
     let paths = Paths::new(flag(args, "--root").map(Into::into).unwrap_or_else(Paths::default_root));
     let config = link::Config::load(&paths.config())?;
