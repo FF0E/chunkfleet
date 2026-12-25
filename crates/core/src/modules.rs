@@ -35,6 +35,10 @@ pub struct Manifest {
     /// Whether the lobby menu shows it; without this, it does when there is a label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu: Option<bool>,
+    /// It is made to be a lobby. The network takes it as its lobby while it has none; the owner can choose
+    /// another on the Settings page.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lobby: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -271,6 +275,9 @@ fn check(m: &Manifest) -> Result<()> {
             m.name
         );
     }
+    if m.lobby && (m.layer || m.platform() == Some(Platform::Velocity)) {
+        bail!("{FILE}: only a module that runs a game server can be a lobby");
+    }
     for p in m.render.iter().chain(&m.managed).chain(m.files.iter().map(|f| &f.path)) {
         if !is_local(p) {
             bail!("{FILE}: the path {p:?} would leave the instance folder");
@@ -442,16 +449,25 @@ pub fn inspect(path: &Path) -> Result<Inspected> {
     }
     let text = read_entry(&mut zip, FILE).with_context(|| format!("the zip has no {FILE} at its top"))?;
     let manifest = parse(&text)?;
+    let placeholders = placeholders_in(&mut zip, &manifest.render);
+    Ok(Inspected { manifest, placeholders })
+}
+
+/// The placeholder names in the files a module names in `render`.
+fn placeholders_in(zip: &mut zip::ZipArchive<std::fs::File>, render: &[String]) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for rel in &manifest.render {
-        if let Ok(text) = read_entry(&mut zip, rel) {
+    for rel in render {
+        if let Ok(text) = read_entry(zip, rel) {
             found.extend(placeholders::names(&text));
         }
     }
-    Ok(Inspected {
-        manifest,
-        placeholders: found,
-    })
+    found
+}
+
+/// The same for a zip that is in the store already.
+pub fn placeholders_of(path: &Path, render: &[String]) -> Result<BTreeSet<String>> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?)?;
+    Ok(placeholders_in(&mut zip, render))
 }
 
 fn read_entry(zip: &mut zip::ZipArchive<std::fs::File>, name: &str) -> Result<String> {

@@ -13,10 +13,11 @@ import { request, sentence } from "~/lib/api";
 import { invalidateAll } from "~/lib/queries";
 import type { Module, NodeInfo } from "~/lib/types";
 
-// ModuleRun runs a persistent server: the node it runs on, the switch that turns it on and off, and
-// restart. The server keeps its UUID and its folder for good; off stops it and leaves the folder alone.
-// With one node there is nothing to choose, and the switch takes that node.
-export function ModuleRun({ module, nodes }: { module: Module; nodes: NodeInfo[] }) {
+// ModuleRun runs a persistent server: the node it runs on, the switch that turns it on and off, restart,
+// and whether it is the lobby. The server keeps its UUID and its folder for good; off stops it and leaves
+// the folder alone. With one node there is nothing to choose, and the switch takes that node. `lobby` is the
+// name of the module that is the lobby now.
+export function ModuleRun({ module, nodes, lobby }: { module: Module; nodes: NodeInfo[]; lobby?: string }) {
   const act = useMutation({
     mutationFn: ({ path, body, method = "POST" }: { path: string; body?: unknown; method?: string }) =>
       request(method, `/api/modules/${module.name}${path}`, body),
@@ -24,6 +25,12 @@ export function ModuleRun({ module, nodes }: { module: Module; nodes: NodeInfo[]
     onError: (error) =>
       toast.add({ type: "error", title: `Could not change ${module.name}`, description: sentence(error) }),
   });
+  const makeLobby = useMutation({
+    mutationFn: () => request("PATCH", "/api/settings", { lobby: module.name }),
+    onSuccess: () => void invalidateAll(),
+    onError: (error) => toast.add({ type: "error", title: "Could not change the lobby", description: sentence(error) }),
+  });
+  const velocity = module.platform === "velocity";
   const items = nodes.map((n) => ({ value: n.id, label: n.name }));
   const only = nodes.length === 1 ? nodes[0] : undefined;
   const node = module.node ?? only?.id ?? null;
@@ -72,10 +79,12 @@ export function ModuleRun({ module, nodes }: { module: Module; nodes: NodeInfo[]
               </Select>
               <FieldDescription>
                 {only
-                  ? "The only node. Its folder lives there."
+                  ? "The machine this server runs on. There is only one node, so there is nothing to choose."
                   : module.switched_on
-                    ? "Switch it off to choose another node. Its world stays on the old node."
-                    : "Its folder, with its world, lives on this node."}
+                    ? "The machine this server runs on. Switch the server off to choose another. Its folder does not move: the new node starts a fresh one."
+                    : "The machine this server runs on. Its folder, with its world, is made there and stays there."}
+                {velocity &&
+                  ` Velocity is the way into the network: players connect to this machine, on port ${module.port ?? 25565}, which must be open to the internet there.`}
               </FieldDescription>
             </Field>
             <Field orientation="horizontal">
@@ -88,7 +97,9 @@ export function ModuleRun({ module, nodes }: { module: Module; nodes: NodeInfo[]
               <FieldContent>
                 <FieldLabel htmlFor="module-on">{module.switched_on ? "On" : "Off"}</FieldLabel>
                 <FieldDescription>
-                  {node ? "Off stops the server and keeps its folder." : "Choose a node first."}
+                  {node
+                    ? "On starts the server and keeps it running: it comes back after a crash and after a reboot. Off stops it and keeps its folder."
+                    : "Choose a node first."}
                 </FieldDescription>
               </FieldContent>
               <Confirm
@@ -102,6 +113,35 @@ export function ModuleRun({ module, nodes }: { module: Module; nodes: NodeInfo[]
                 </Button>
               </Confirm>
             </Field>
+            {!velocity && (
+              <Field>
+                <FieldLabel>Lobby</FieldLabel>
+                {module.lobby ? (
+                  <FieldDescription>
+                    This is the lobby. Players land here when they join the network, /lobby brings them back, and so
+                    does a server that stops while they are on it.
+                  </FieldDescription>
+                ) : (
+                  <>
+                    <FieldDescription>
+                      {lobby
+                        ? `The lobby is ${lobby}: players land there when they join, and /lobby brings them back.`
+                        : "The network has no lobby yet, so players who join have nowhere to land."}
+                    </FieldDescription>
+                    <Confirm
+                      title={`Make ${module.label ?? module.name} the lobby?`}
+                      description={`Players will land here when they join, and /lobby will bring them here${lobby ? `, in place of ${lobby}` : ""}. It takes effect at once.`}
+                      action="Make it the lobby"
+                      onConfirm={() => makeLobby.mutate()}
+                    >
+                      <Button variant="outline" size="sm" className="self-start" disabled={makeLobby.isPending}>
+                        Make this the lobby
+                      </Button>
+                    </Confirm>
+                  </>
+                )}
+              </Field>
+            )}
           </FieldGroup>
         )}
       </CardContent>

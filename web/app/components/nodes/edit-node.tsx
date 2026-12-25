@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -19,7 +19,7 @@ import { toast } from "~/components/ui/toast";
 import { request, sentence } from "~/lib/api";
 import { addressProblem, focusFirst, ipProblem, numberProblem } from "~/lib/checks";
 import { size } from "~/lib/format";
-import { invalidateAll } from "~/lib/queries";
+import { invalidateAll, modulesQuery, nodesQuery } from "~/lib/queries";
 import type { NodeInfo } from "~/lib/types";
 
 // EditNode sets a node's memory budget, game address, port range, core address and compression.
@@ -35,6 +35,14 @@ export function EditNode({ node }: { node: NodeInfo }) {
   });
   const [v, setV] = useState(initial);
   const [tried, setTried] = useState(false);
+  // Where Velocity runs decides which game address is right.
+  const entrance = useQuery(modulesQuery).data?.find((m) => m.platform === "velocity")?.node;
+  const entranceName = useQuery(nodesQuery).data?.find((n) => n.id === entrance)?.name;
+  const forVelocity = !entrance
+    ? "No Velocity has a node yet."
+    : entrance === node.id
+      ? "Velocity runs on this node, so 127.0.0.1 is right: Velocity and these servers talk inside the machine."
+      : `Velocity runs on ${entranceName}, another machine, so this must be an address of this machine that ${entranceName} can reach, best one on a private network.`;
   const problems = {
     memory: numberProblem(v.memory, 0),
     address: ipProblem(v.address),
@@ -72,7 +80,7 @@ export function EditNode({ node }: { node: NodeInfo }) {
       <FieldLabel htmlFor={`node-${key}`}>{label}</FieldLabel>
       {input}
       <FieldError>{shown(key)}</FieldError>
-      <FieldDescription>{description}</FieldDescription>
+      {description && <FieldDescription>{description}</FieldDescription>}
     </Field>
   );
   const text = (key: "memory" | "address" | "min" | "max" | "core", mode: "numeric" | "text" | "url" = "text") => (
@@ -109,15 +117,17 @@ export function EditNode({ node }: { node: NodeInfo }) {
             {field(
               "memory",
               "Memory budget in MB",
-              node.facts
-                ? `The memory this node's servers may take together, by their limits. The machine has ${size(node.facts.memory_mb)}.`
-                : "The memory this node's servers may take together, by their limits.",
+              `How much memory the servers on this node may take together. Every server that is switched on counts with its memory limit, and the panel warns when they need more than this.${
+                node.facts
+                  ? ` The machine has ${size(node.facts.memory_mb)}: leave room for the system, and for the core and the database if they run here too.`
+                  : ""
+              }`,
               text("memory", "numeric"),
             )}
             {field(
               "address",
               "Game address",
-              "Where its servers listen and Velocity reaches them: 127.0.0.1 when Velocity runs on this node, else one of the node's own addresses that Velocity's node can reach.",
+              `The address of this machine on which its game servers listen. Velocity connects to them there, directly and never through Cloudflare. Players never use it. ${forVelocity}`,
               <>
                 <Input
                   id="node-address"
@@ -134,14 +144,21 @@ export function EditNode({ node }: { node: NodeInfo }) {
                 </datalist>
               </>,
             )}
-            <div className="grid grid-cols-2 gap-4">
-              {field("min", "Ports from", "Below 32768.", text("min", "numeric"))}
-              {field("max", "Ports to", "Included.", text("max", "numeric"))}
+            <div className="flex flex-col gap-2">
+              <div className="grid grid-cols-2 gap-4">
+                {field("min", "Ports from", "", text("min", "numeric"))}
+                {field("max", "Ports to", "", text("max", "numeric"))}
+              </div>
+              <FieldDescription>
+                Every server on this node takes two ports from this range: one where Velocity reaches it, and one on
+                which the agent manages it from inside the machine. Only Velocity's machine has to reach them, never the
+                internet. Stay below 32768, where Linux begins to hand out ports for outgoing connections.
+              </FieldDescription>
             </div>
             {field(
               "core",
               "Core address",
-              "Where its agent and bridges reach the core. Empty is the machines address from Settings. A node on the core's own machine sets itself to the core's local address.",
+              "Where this node's agent, and the bridge of a Velocity on it, call the core. Empty means the address for machines from Settings, which leads through Cloudflare. A node on the core's own machine has http://127.0.0.1:8740 here: a direct call that does not depend on Cloudflare, which its install command set by itself.",
               text("core", "url"),
             )}
             <Field orientation="horizontal">
@@ -153,7 +170,9 @@ export function EditNode({ node }: { node: NodeInfo }) {
               <FieldContent>
                 <FieldLabel htmlFor="node-compression">Compression to Velocity</FieldLabel>
                 <FieldDescription>
-                  On when Velocity reaches this node across the internet; off on one machine or a private network.
+                  Compresses what travels between Velocity and this node's servers. That saves traffic and costs
+                  processor time on both sides, so it is worth it only when the connection crosses the internet. Leave
+                  it off on one machine and on a private network.
                 </FieldDescription>
               </FieldContent>
             </Field>

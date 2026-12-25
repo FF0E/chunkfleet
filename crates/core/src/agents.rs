@@ -102,8 +102,8 @@ fn budget_for(memory_mb: u64) -> i64 {
     memory_mb.saturating_sub(1024).max(memory_mb / 2) as i64
 }
 
-/// Whether an address such as `http://127.0.0.1:8740` is this machine's own.
-fn is_loopback(origin: &str) -> bool {
+/// Whether an address such as `http://127.0.0.1:8740` or `localhost` means the machine that uses it.
+pub fn is_loopback(origin: &str) -> bool {
     let rest = origin.split_once("://").map_or(origin, |(_, rest)| rest);
     let host = match rest.strip_prefix('[') {
         Some(v6) => v6.split(']').next().unwrap_or(""),

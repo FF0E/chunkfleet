@@ -60,7 +60,9 @@ export function AddNode() {
         <DialogHeader>
           <DialogTitle>Add a node</DialogTitle>
           <DialogDescription>
-            A node is a machine that runs servers. Name it, then run the command on that machine as root.
+            A node is a machine that runs game servers. Give it a name. You then get one command to run on that machine
+            as root. It installs a small program, the agent, which calls the core and starts and stops the servers
+            there. The machine the core runs on can be a node too.
           </DialogDescription>
         </DialogHeader>
         {add.data ? (

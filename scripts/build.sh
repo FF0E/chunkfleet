@@ -4,8 +4,8 @@
 # plugin, which the lobby module in the repository chunkfleet-modules carries. The workflow in .github/workflows
 # runs it and publishes the result.
 #
-# BUILD names the build (a version such as v1.0.0), and RELEASE_URL is where the release's files will be, for
-# the install script. Without them the script takes the program that lies next to it.
+# BUILD names the build (a version such as v1.0.0), and RELEASE_URL is where the release's files will be: the
+# install script downloads the core from there.
 #
 # Needs: Rust with the targets x86_64-unknown-linux-musl, aarch64-unknown-linux-musl and wasm32-wasip2,
 # cargo-zigbuild with zig, Java 25 with Maven, and Node.js with npm. See README.md.
@@ -42,7 +42,6 @@ cargo build --release -p lobby --target wasm32-wasip2
 cp target/wasm32-wasip2/release/lobby.wasm dist/lobby.wasm
 
 sed "s|__NAME__|$NAME|; s|__RELEASE__|${RELEASE_URL:-}|" scripts/install-core.sh > dist/install-core.sh
-(cd dist && sha256sum "$NAME"-core-* > SHA256SUMS)
 echo
 echo "Built into dist/:"
 ls -l dist

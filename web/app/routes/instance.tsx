@@ -50,9 +50,11 @@ function Facts({ instance, now }: { instance: InstanceDetail; now: number }) {
       <Fact label="Ticks a second, 20 is full speed">
         {running?.ticks != null
           ? `${ticks(running.ticks)}${running.pace === "normal" ? "" : `, ${running.pace}`}`
-          : running?.state === "running"
-            ? "Not measured"
-            : "Not running"}
+          : running?.state !== "running"
+            ? "Not running"
+            : instance.platform === "velocity"
+              ? "None: Velocity runs no world"
+              : "Not measured: this program cannot be asked"}
       </Fact>
       <Fact label="Memory">
         {running?.memory_mb ? used(running.memory_mb, limits.memory_mb) : `Up to ${size(limits.memory_mb)}`}
@@ -62,12 +64,34 @@ function Facts({ instance, now }: { instance: InstanceDetail; now: number }) {
         {limits.cpus !== null && ` of ${percent(limits.cpus * 100)}`}
       </Fact>
       <Fact label="Priority">{limits.cpu_weight}</Fact>
-      <Fact label="Node">
-        {instance.node_name ?? "None"}
-        {running?.port ? `, port ${running.port}` : ""}
-      </Fact>
+      <Fact label="Node">{instance.node_name ?? "None"}</Fact>
+      <Reached instance={instance} />
       <Fact label="Up since">{running?.since ? ago(fromUnix(running.since), now) : "Not running"}</Fact>
     </dl>
+  );
+}
+
+// Reached says where a server is reached and by whom. Players reach Velocity at its machine's public address.
+// Every other server is reached by Velocity alone, at its node's game address.
+function Reached({ instance }: { instance: InstanceDetail }) {
+  const port = instance.running?.port;
+  if (instance.platform === "velocity")
+    return (
+      <Fact label="Players join at">
+        {instance.node_addresses.length > 0
+          ? `${instance.node_addresses.join(" or ")}${port && port !== 25565 ? `, port ${port}` : ""}`
+          : `The address of its machine${port && port !== 25565 ? `, port ${port}` : ""}`}
+        <span className="block text-xs text-muted-foreground">
+          Directly, on port {port ?? 25565}, which must be open to the internet. These are the machine's own addresses;
+          behind a router or with a cloud provider, players use its public one.
+        </span>
+      </Fact>
+    );
+  return (
+    <Fact label="Velocity reaches it at">
+      {instance.running?.address ?? (port ? `Port ${port}` : "Not running")}
+      <span className="block text-xs text-muted-foreground">Directly. Players never use this address.</span>
+    </Fact>
   );
 }
 

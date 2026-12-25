@@ -1,4 +1,4 @@
-//! The network's settings: the two public addresses, the lobby, the forwarding secret and the values every
+//! The network's settings: the address for machines, the lobby, the forwarding secret and the values every
 //! module can use.
 
 use super::{Out, refuse};
@@ -18,7 +18,6 @@ pub async fn read(State(app): State<Arc<App>>) -> Out {
             .fetch_all(&app.pool)
             .await?;
     Ok(Json(json!({
-        "panel_url": db::setting(&app.pool, keys::PANEL_URL).await?,
         "machines_url": db::setting(&app.pool, keys::MACHINES_URL).await?,
         "lobby": db::setting(&app.pool, keys::LOBBY).await?,
         "forwarding_secret_set": db::setting(&app.pool, keys::FORWARDING_SECRET).await?.is_some_and(|s| !s.is_empty()),
@@ -28,7 +27,6 @@ pub async fn read(State(app): State<Arc<App>>) -> Out {
 
 #[derive(Deserialize)]
 pub struct SettingsEdit {
-    panel_url: Option<String>,
     machines_url: Option<String>,
     lobby: Option<Option<String>>,
     /// A new forwarding secret; "generate" makes a random one.
@@ -49,14 +47,12 @@ pub struct NetworkValue {
 /// Changes what is named and leaves the rest. Either all of it is saved or none.
 pub async fn edit(State(app): State<Arc<App>>, Json(e): Json<SettingsEdit>) -> Out {
     let mut tx = app.pool.begin().await?;
-    for (key, v) in [(keys::PANEL_URL, &e.panel_url), (keys::MACHINES_URL, &e.machines_url)] {
-        if let Some(v) = v {
-            let v = v.trim().trim_end_matches('/');
-            if !v.is_empty() && !v.starts_with("https://") && !v.starts_with("http://") {
-                return Err(refuse("an address starts with https:// or http://"));
-            }
-            db::set_setting(&mut *tx, key, v).await?;
+    if let Some(v) = &e.machines_url {
+        let v = v.trim().trim_end_matches('/');
+        if !v.is_empty() && !v.starts_with("https://") && !v.starts_with("http://") {
+            return Err(refuse("an address starts with https:// or http://"));
         }
+        db::set_setting(&mut *tx, keys::MACHINES_URL, v).await?;
     }
     match &e.lobby {
         Some(Some(lobby)) => {

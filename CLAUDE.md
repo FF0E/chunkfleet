@@ -48,6 +48,8 @@ GitHub runs all of these on every push to `main`, then builds and replaces the r
 * **Database changes are new files** in `crates/core/src/migrations/`, added to the list in `db.rs`. A file that was published is never edited.
 * **The restart fingerprint** in `crates/agent/src/agent/mod.rs` (`identity`) must not change by accident: every running server would ask for a restart. Its test pins the value.
 * **Root writes nowhere a server can.** Everything inside an instance's folder is done by the agent's helper as the server's own user. Each server has one (`crates/agent/src/users.rs`).
+* **Install scripts stay plain.** Every step is one of the system's own commands, with its own output and its own error. No options, no check that the command itself makes, and no handling of what a person can read from the error.
+* **A description says what the thing does.** A text in the panel names who uses the thing, what it connects to, and what follows from a change. For an address it says whether the way is direct or leads through Cloudflare.
 * **Documents follow the code.** A change of behaviour changes `docs/DESIGN.md` or `docs/DECISIONS.md` in the same commit.
 * Lines are at most 120 wide in every language. Rust is formatted by rustfmt, the pages by Prettier.
 

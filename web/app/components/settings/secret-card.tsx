@@ -28,11 +28,14 @@ export function SecretCard({ set }: { set: boolean }) {
       <CardHeader>
         <CardTitle>Forwarding secret</CardTitle>
         <CardDescription>
-          Velocity signs each player's identity with it, and the servers refuse any login not signed with it.
+          Velocity signs each player's identity with this secret, and every server refuses a login that is not signed
+          with it. So nobody can pass Velocity by and log in at a server's port under another player's name.
         </CardDescription>
       </CardHeader>
       <CardContent className="text-sm">
-        {set ? "A secret is set. It is never shown." : "No secret is set: every login will be refused."}
+        {set
+          ? "A secret is set. It was made when the core was installed, and it is never shown."
+          : "No secret is set: every server will refuse every login."}
       </CardContent>
       <CardFooter>
         <Confirm

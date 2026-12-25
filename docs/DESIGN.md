@@ -89,10 +89,10 @@ The owner manages three things, and the panel has one page for each. A node is a
 
 | Page | What it does |
 |---|---|
-| Nodes | Shows the install command for a new node. Sets each node's memory budget, game address, port range and the core address it uses. Shows whether it is online, what the machine uses, and the command that updates an agent of another build. The modules a node accepts come with the scheduler of stage two. |
-| Modules | The inventory. Upload a zip or import one or several from their addresses. Each module has a page of its own with its settings, its versions, the node it runs on, and the switch that turns it on and off. A module that came from an address can look there for a new version. |
-| Instances | The page the panel opens on. Lists what runs, under its node when there are several, with state, ticks a second, players, memory and age, and below it what happened lately: crashes, memory kills, and why past instances ended. While nothing runs, it shows the steps from an empty panel to a network. Each instance has a page of its own with its players, its controls and its log, also while its server is off. |
-| Settings | Addresses, lobby module and secrets. |
+| Nodes | Shows the install command for a new node. Sets each node's memory budget, game address, port range and the core address it uses, and says for each what connects to it. Shows whether it is online, what the machine uses, and the command that updates an agent of another build. The modules a node accepts come with the scheduler of stage two. |
+| Modules | The inventory. Upload a zip or import one or several from their addresses. Each module has a page of its own with its settings, its versions, the node it runs on, the switch that turns it on and off, and whether it is the lobby. A module that came from an address can look there for a new version. |
+| Instances | The page the panel opens on. Lists what runs, under its node when there are several, with state, ticks a second, players, memory and age, and below it what happened lately: crashes, memory kills, and why past instances ended. While nothing runs, it shows the steps from an empty panel to a network. Each instance has a page of its own with its players, its controls and its log, also while its server is off. The page says where the server is reached: players reach Velocity at its machine's address, and Velocity reaches every other server at its node's game address. |
+| Settings | What holds for the whole network. A list of every connection with the address it really uses, and whether it is direct or leads through Cloudflare. The address for machines, the forwarding secret, and the values every module can use. |
 
 Section 5 describes settings and controls. The panel draws both from what a module says about itself.
 
@@ -100,9 +100,9 @@ Every page also shows notices. A notice is a problem that is true right now, suc
 
 ### Addresses and login
 
-The core listens on loopback, and a Cloudflare Tunnel publishes it under two names, so the server it runs on needs no open port. One name is for the owner's browser. The other is for machines, meaning agents and bridges. An agent signs in with its node token, and a bridge with a token that belongs to its one instance.
+The core listens on loopback, and a Cloudflare Tunnel publishes it under a public name, so the server it runs on needs no open port. The owner's browser uses that name, and so do agents and bridges on other machines. A second name for machines is needed only when the first sits behind Cloudflare Access, which machines cannot pass; it is entered on the Settings page as the address for machines. An agent signs in with its node token, and a bridge with a token that belongs to its one instance.
 
-Each node has a setting for the core address it uses. By default it is the public name for machines. A node on the same machine as the core uses loopback, so a single machine does not depend on Cloudflare: its install script finds the core there, and the node keeps that address by itself. An owner who has a private network to the core can enter that address instead.
+Each node has a setting for the core address it uses. By default it is the address for machines, or the panel's own name when none is set. A node on the same machine as the core uses loopback, so a single machine does not depend on Cloudflare: its install script finds the core there, and the node keeps that address by itself. An owner who has a private network to the core can enter that address instead.
 
 The panel always asks for its own admin password, whichever way a request arrived. Cloudflare Access can be added in front as a second layer, but never as the only one. The reason is the single machine case: every Minecraft server on that machine can reach loopback, so a login that is enforced only at Cloudflare could be skipped by any plugin. For the same reason the core runs as its own user, with a configuration file that `mc` cannot read.
 
@@ -176,7 +176,9 @@ The panel shows one command for each new node:
 curl -fsSL https://CORE-ADDRESS/install-agent.sh | sudo bash -s -- --token 9f3a51c0
 ```
 
-The token works once. The script downloads the agent for the node's processor architecture from the core, creates the user `mc`, registers the agent as a service and starts it. On the core's own machine it uses the core's local address in place of the public one. The node's memory budget is worked out from the machine's memory when the agent first calls.
+The token works once. The script downloads the agent for the node's processor from the core, lets the agent trade the token for the node's own, registers the agent with systemd and starts it. On the core's own machine it uses the core's local address in place of the public one. The node's memory budget is worked out from the machine's memory when the agent first calls. The same command without a token updates the agent of a machine that is a node already.
+
+Both install scripts are short and use the system's own tools, so that a person can read what they do and see a real error where one occurs. The core's script takes no options: it downloads the core, makes its user, installs PostgreSQL with `apt-get` and makes its two databases with `psql`, writes the configuration, registers the core with systemd and shows the admin password. Cloudflare's connector is installed with the command Cloudflare's own dashboard shows.
 
 ### Folders on a node
 
@@ -342,7 +344,7 @@ url    = "https://example.com/WorldEdit.jar"
 sha256 = "the fingerprint of that file"
 ```
 
-Optional fields override what is otherwise derived or add to it: `java`, `heap`, `flags`, `start`, `cpu_weight` for the priority, `cpus` for the core limit, `start_timeout`, `menu` for whether the lobby menu shows it, `port` for a fixed port, which Velocity needs, `ports` for extra ports such as a voice chat port on UDP, and `managed` for the paths of a persistent server that are replaced at every start. The file name in such a path may have a `*`. `plugins/*.jar` makes the plugins' jars the module's own: at every start the old ones go and the module's come, so a plugin that was updated, renamed or dropped never stays behind, while everything the plugins save in their folders stays.
+Optional fields override what is otherwise derived or add to it: `java`, `heap`, `flags`, `start`, `cpu_weight` for the priority, `cpus` for the core limit, `start_timeout`, `menu` for whether the lobby menu shows it, `lobby = true` for a module that is made to be the lobby, `port` for a fixed port, which Velocity needs, `ports` for extra ports such as a voice chat port on UDP, and `managed` for the paths of a persistent server that are replaced at every start. The file name in such a path may have a `*`. `plugins/*.jar` makes the plugins' jars the module's own: at every start the old ones go and the module's come, so a plugin that was updated, renamed or dropped never stays behind, while everything the plugins save in their folders stays.
 
 `build` is a number for Paper, Folia and Velocity, the versions of the loader and the installer for Fabric, such as `0.20.1 2.0.1`, and what follows the plus sign for Pumpkin, such as `26.3-26.60`. With it, the same version of a module always runs the same program, and Git shows when that changed.
 
@@ -399,6 +401,24 @@ A persistent module, such as an SMP or Velocity itself, uses its zip once to cre
 The label, icon and order exist so that the lobby menu can build itself. Adding a module in the panel adds it to the menu, and closing it takes it out.
 
 A module with `bridge = false` runs without the bridge. This is meant for servers that have nothing to report about a game: an SMP on any server program, or the lobby. The core learns the address and port from the agent, Velocity registers the server, checks that it answers before sending anyone, and counts its players itself. Such a server joins the network without any plugin or mod of ours, which avoids writing and maintaining a bridge for Fabric, Forge, NeoForge and Pumpkin. The first content, four SMP servers and a Pumpkin lobby, needs no bridge at all except the one in Velocity.
+
+### Velocity and the lobby are modules too
+
+Velocity and the lobby are modules like any other: a folder in the modules' repository, a zip, a page in the panel, and a node that the owner chooses. Nothing ties either of them to the core's machine. A few things about them are special, and each is handled where it arises.
+
+| What is special | For whom | How it is handled |
+|---|---|---|
+| The way in for players | Velocity | Its module asks for the fixed port 25565, and the agent lets Velocity listen on every address of its node. Every other server listens on its node's game address only. |
+| The bridge | Velocity | `bridge = true`. The agent puts the core's own bridge into the folder at every start, so bridge and core are always of one build. The bridge calls the core at its node's core address. |
+| Being reachable for Velocity | Every game server, the lobby included | The game address of its node. The panel warns when that is a local address on another node than Velocity's. |
+| One database for all | Velocity and the servers with LuckPerms | The values for all modules hold one address for the whole network, so all of them use the same database wherever they run. The panel warns when that is a local address and a server that uses it runs on another machine than the core's. |
+| Being the lobby | One module | A module with `lobby = true` becomes the lobby while the network has none. Any module that runs a game server can be made the lobby on its own page. |
+| Starting first | Velocity, then the lobby | The list the core hands an agent has them first, so that players can join as early as possible after a reboot. |
+| No place in the lobby menu, a console of its own | Velocity | It is the way to the menu, not an entry in it, and it takes commands through its bridge. |
+
+The core tells Velocity apart by its platform, as it tells Paper from Fabric. There is one Velocity: the core takes the list of players and the reports of one proxy. A network with several proxies would change the game side of the core, not the modules.
+
+The bridge and the lobby's plugin are built with Chunkfleet and not with the modules, because both speak the core's message formats. The core carries the bridge inside, and the lobby module carries the plugin as a file.
 
 ### A module describes itself
 
@@ -544,7 +564,7 @@ A server counts as ready when it has finished loading, unless the module says it
 
 ## 8. Database
 
-PostgreSQL can be installed next to the core or be a hosted service. Its connection details are entered when the core is installed. It holds three databases, each with its own user and password. If a hosted service offers only one database, the three become three schemas inside it.
+PostgreSQL can be installed next to the core or be a hosted service. The core's install script installs it on the core's machine unless the core's configuration already names another. It holds three databases, each with its own user and password; the install script makes `panel` and `luckperms`, and `network` comes with stage two, which is the first to use it. If a hosted service offers only one database, the three become three schemas inside it.
 
 | Database | Holds | Who connects |
 |---|---|---|
@@ -558,7 +578,9 @@ Game code never connects to the database. Plugins with their own database suppor
 
 LuckPerms uses PostgreSQL as storage and leaves its messaging service on `auto`. With PostgreSQL storage, `auto` selects LuckPerms's own PostgreSQL messenger, which sends change notices through the database itself, so permissions stay in step everywhere without Redis and without a player having to be online. Its pool is set to three connections for each server.
 
-Connections need a look in both cases, because every server with LuckPerms holds three. PostgreSQL allows 100 by default, which about thirty instances would use up. When the install script installs PostgreSQL itself, it raises the limit to the highest expected number of instances times three, plus a margin. With a hosted service, choose a plan that allows that many, and give LuckPerms the service's direct address and not a pooled one, because its change notices do not pass through a connection pooler.
+Connections need a look in both cases, because every server with LuckPerms holds three. PostgreSQL allows 100 by default, which about thirty instances would use up; a larger network raises `max_connections`. With a hosted service, choose a plan that allows that many, and give LuckPerms the service's direct address and not a pooled one, because its change notices do not pass through a connection pooler.
+
+All servers find the database through the same values, so Velocity and every game server use the same one wherever they run. After a first install its address is `127.0.0.1`, which is right while everything is on one machine. The panel warns when a server that uses the address runs on another machine, and the README says how PostgreSQL is opened to a private network.
 
 Where the database sits matters for speed. Every request for stored data passes through the core and then the database, so the two should be close to each other. Every server also talks to the database directly for LuckPerms when a player joins.
 

@@ -13,6 +13,7 @@ const MIGRATIONS: &[(i32, &str)] = &[
     (3, include_str!("migrations/0003_history.sql")),
     (4, include_str!("migrations/0004_modules.sql")),
     (5, include_str!("migrations/0005_once.sql")),
+    (6, include_str!("migrations/0006_addresses.sql")),
 ];
 
 pub async fn open(url: &str) -> Result<PgPool> {
@@ -78,6 +79,5 @@ pub mod keys {
     pub const ADMIN_HASH: &str = "admin-password-hash";
     pub const FORWARDING_SECRET: &str = "forwarding-secret";
     pub const LOBBY: &str = "lobby";
-    pub const PANEL_URL: &str = "panel-url";
     pub const MACHINES_URL: &str = "machines-url";
 }

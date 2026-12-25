@@ -17,23 +17,23 @@ export function GettingStarted() {
     {
       done: nodes.some((n) => n.enrolled),
       title: "Add a node",
-      text: "A node is a machine that runs servers. The machine the core is on can be one. You name it and paste one command there.",
+      text: "A node is a machine that runs game servers. The machine the core runs on can be one. You give it a name and run one command on it.",
       to: "/nodes",
       action: "Open Nodes",
     },
     {
       done: servers.length > 0,
       title: "Import the modules",
-      text: "A module is something to run: Velocity, a lobby, a survival world. Paste their addresses, or upload their zips.",
+      text: "A module is something to run: Velocity, which is the way in for players, a lobby, a survival world. The README of chunkfleet-modules lists a link for each. Paste them all at once, or upload zips of your own.",
       to: "/modules",
       action: "Open Modules",
     },
     {
       done: Boolean(settings?.lobby),
-      title: "Choose the lobby",
-      text: "The module players arrive in, and return to with /lobby.",
-      to: "/settings",
-      action: "Open Settings",
+      title: "Have a lobby",
+      text: "The server players land on when they join, and return to with /lobby. A module that is made as a lobby becomes it by itself. Any other module that runs a server can be made the lobby on its own page.",
+      to: "/modules",
+      action: "Open Modules",
     },
     {
       done: false,
@@ -41,7 +41,7 @@ export function GettingStarted() {
       text:
         waiting > 0
           ? `${waiting} switched on and not running yet. Before a first start the core fetches the server programs, which takes a few minutes. The notices at the top say what a server waits for.`
-          : "Each module's page has the switch. Velocity is the way in for players, so it comes first.",
+          : "Each module's page has the switch. Velocity comes first, since players join through it: at the address of the machine it runs on, port 25565.",
       to: "/modules",
       action: "Open Modules",
     },

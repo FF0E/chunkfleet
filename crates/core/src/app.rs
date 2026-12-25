@@ -78,6 +78,8 @@ pub struct App {
     pub waiting: Mutex<HashMap<Uuid, crate::lists::Waiting>>,
     /// The bridge jar shipped inside the core, by SHA-256 once stored.
     pub bridge_jar: Mutex<Option<String>>,
+    /// The placeholders the files of a module's version use, by the version's SHA-256, read once from its zip.
+    pub placeholders: Mutex<HashMap<String, std::collections::BTreeSet<String>>>,
 }
 
 /// After this long without a call, a node counts as silent.

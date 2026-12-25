@@ -19,9 +19,10 @@ import {
   BreadcrumbSeparator,
 } from "~/components/ui/breadcrumb";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { toast } from "~/components/ui/toast";
 import { request, sentence } from "~/lib/api";
+import { capital } from "~/lib/format";
 import { instancesQuery, invalidateAll, load, modulesQuery, nodesQuery, queryClient } from "~/lib/queries";
 
 export async function clientLoader({ params }: Route.ClientLoaderArgs) {
@@ -32,9 +33,9 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
 }
 
 export default function ModulePage({ params }: Route.ComponentProps) {
-  const module = useSuspenseQuery({ ...modulesQuery, refetchInterval: 10_000 }).data.find(
-    (m) => m.name === params.name,
-  );
+  const modules = useSuspenseQuery({ ...modulesQuery, refetchInterval: 10_000 }).data;
+  const module = modules.find((m) => m.name === params.name);
+  const lobby = modules.find((m) => m.lobby);
   const { running } = useSuspenseQuery({ ...instancesQuery, refetchInterval: 2_000 }).data;
   const nodes = useSuspenseQuery(nodesQuery).data;
   const navigate = useNavigate();
@@ -85,10 +86,14 @@ export default function ModulePage({ params }: Route.ComponentProps) {
           )}
         </div>
         <p className="text-sm text-muted-foreground">
-          <code translate="no">{module.name}</code>
-          {module.platform && `, ${module.platform} ${module.version ?? ""}`}
-          {module.build && `, pinned to ${module.build}`}
-          {module.base.length > 0 && `, with ${module.base.join(", ")}`}
+          {module.layer
+            ? "A shared layer. It runs no server: its files are copied into every module that names it, before that module's own files."
+            : `Runs ${capital(module.build ?? `${module.platform} ${module.version ?? ""}, whose exact build the core is still choosing`)}${
+                module.base.length > 0
+                  ? `, with the shared ${module.base.length > 1 ? "layers" : "layer"} ${module.base.join(" and ")}`
+                  : ""
+              }.`}{" "}
+          Files and other modules name it <code translate="no">{module.name}</code>.
         </p>
       </div>
       {server?.stale && module.switched_on && (
@@ -109,7 +114,7 @@ export default function ModulePage({ params }: Route.ComponentProps) {
       <div className="grid items-start gap-4 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
         {!module.layer && (
           <div className="lg:col-start-3">
-            <ModuleRun module={module} nodes={nodes} />
+            <ModuleRun module={module} nodes={nodes} lobby={lobby && (lobby.label ?? lobby.name)} />
           </div>
         )}
         <div className="lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
@@ -123,6 +128,10 @@ export default function ModulePage({ params }: Route.ComponentProps) {
           <Card>
             <CardHeader>
               <CardTitle>Versions</CardTitle>
+              <CardDescription>
+                Every zip you add is kept as a version. The server uses the active one from its next start, and an
+                earlier one can be made active again.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <ModuleVersions module={module} />

@@ -64,7 +64,12 @@ impl Core {
         let init = core()
             .args(["init", "--config"])
             .arg(&config)
-            .args(["--pg-host", "127.0.0.1"])
+            .args([
+                "--value",
+                "PG_HOST=127.0.0.1",
+                "--secret",
+                "LUCKPERMS_DB_PASSWORD=from-the-script",
+            ])
             .output()
             .unwrap();
         assert!(
@@ -179,11 +184,16 @@ impl Core {
 
     /// An agent's call with its node token, and the status and answer.
     async fn sync(&self, token: &str, instances: Vec<InstanceReport>) -> (u16, Value) {
+        self.sync_from(token, &self.base, instances).await
+    }
+
+    /// The same from an agent that reaches the core at `core`.
+    async fn sync_from(&self, token: &str, core: &str, instances: Vec<InstanceReport>) -> (u16, Value) {
         let report = Sync {
             protocol: PROTOCOL,
             version: "test".into(),
             list: 0,
-            core: self.base.clone(),
+            core: core.to_string(),
             facts: facts(),
             usage: Usage {
                 cpu: 1.0,
@@ -301,12 +311,27 @@ async fn the_api_from_the_first_sign_in_to_the_last_removal() {
         json!({"values": [{"name": "API_KEY", "value": "s3cret", "secret": true}, {"name": "REGION", "value": "eu"}]});
     core.ok("PATCH", "/api/settings", secret).await;
     assert!(
-        core.refused("PATCH", "/api/settings", json!({"panel_url": "panel.example.net"}))
-            .await
-            .contains("https://")
+        core.refused(
+            "PATCH",
+            "/api/settings",
+            json!({"machines_url": "machines.example.net"})
+        )
+        .await
+        .contains("https://")
     );
     let settings = core.ok("GET", "/api/settings", Value::Null).await;
     assert_eq!(settings["machines_url"], "https://machines.example.net");
+    // What the install script named at the first set up is among the values, a secret as a secret.
+    let from_script = |name: &str| {
+        settings["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == name)
+            .cloned()
+    };
+    assert_eq!(from_script("PG_HOST").unwrap()["value"], "127.0.0.1");
+    assert_eq!(from_script("LUCKPERMS_DB_PASSWORD").unwrap()["value"], Value::Null);
     let key = settings["values"]
         .as_array()
         .unwrap()
@@ -408,7 +433,7 @@ async fn the_api_from_the_first_sign_in_to_the_last_removal() {
     let (status, answer) = core
         .upload(zip(&[
             ("module.toml", LAYER),
-            ("plugins/db.yml", "password: ${DB_PASSWORD}"),
+            ("plugins/db.yml", "address: ${PG_HOST}\npassword: ${DB_PASSWORD}"),
         ]))
         .await;
     assert_eq!((status, &answer["created"]), (200, &json!(true)), "{answer}");
@@ -477,13 +502,19 @@ async fn the_api_from_the_first_sign_in_to_the_last_removal() {
             .contains("no module")
     );
 
-    // The lobby is a module that runs a server.
+    // A module that is made to be a lobby becomes the lobby while the network has none. The owner can choose
+    // another module that runs a server.
+    let hub = "name = \"hub\"\nplatform = \"pumpkin\"\nversion = \"0.2.2\"\nbuild = \"26.3-26.60\"\n\
+               memory = \"1G\"\nslots = 100\npersistent = true\nlobby = true\n";
+    assert_eq!(core.upload(zip(&[("module.toml", hub)])).await.0, 200);
+    assert_eq!(core.ok("GET", "/api/settings", Value::Null).await["lobby"], "hub");
     assert!(
         core.refused("PATCH", "/api/settings", json!({"lobby": "common"}))
             .await
             .contains("not a module that runs")
     );
     core.ok("PATCH", "/api/settings", json!({"lobby": "smp"})).await;
+    core.ok("DELETE", "/api/modules/hub", Value::Null).await;
 
     // Switching on: the server gets its UUID, and its node hears of it with the next call.
     assert!(
@@ -560,6 +591,20 @@ async fn the_api_from_the_first_sign_in_to_the_last_removal() {
         slow.expect("a notice about the slow world")["link"],
         format!("/instances/{instance}")
     );
+    // The first set up gave the database's address as 127.0.0.1, which is right on the core's own machine.
+    // A node that calls from another machine is told that its servers look in the wrong place.
+    let about_address = |notices: &Value| -> bool {
+        let mut texts = notices.as_array().unwrap().iter().filter_map(|n| n["text"].as_str());
+        texts.any(|t| t.contains("smp on node") && t.contains("PG_HOST"))
+    };
+    assert!(!about_address(&notices), "{notices}");
+    core.sync_from(
+        &token,
+        "https://machines.example.net",
+        vec![report(State::Running, None)],
+    )
+    .await;
+    assert!(about_address(&core.ok("GET", "/api/notices", Value::Null).await));
     let one = core.ok("GET", &format!("/api/instances/{instance}"), Value::Null).await;
     assert!(
         one["folder"]

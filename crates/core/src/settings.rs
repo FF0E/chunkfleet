@@ -32,7 +32,7 @@ pub fn standard(m: &Manifest) -> Vec<Setting> {
     let memory = Field::new("memory", "Memory", Kind::Size)
         .range(256.0, 1_048_576.0)
         .default(m.memory.as_deref().unwrap_or_default());
-    add("Resources", false, memory.help("The most one server may use, such as 4G or 1536M. A server that goes above it is ended and starts again. Java's heap is this minus a reserve for what Java needs besides."));
+    add("Resources", false, memory.help("The most memory one server may use, such as 4G or 1536M. It counts against the memory budget of its node. A server that needs more is ended by the system and starts again. Java gets this less a reserve as its heap, since Java needs memory beside the heap."));
     let mut cpus = Field::new("cpus", "Core limit", Kind::Number)
         .range(0.1, 1024.0)
         .step(0.1);
@@ -45,24 +45,38 @@ pub fn standard(m: &Manifest) -> Vec<Setting> {
     let slots = Field::new("slots", "Player limit", Kind::Number)
         .range(1.0, 100_000.0)
         .default(m.slots);
-    add("Players", false, slots.help("The most players on one server."));
+    add(
+        "Players",
+        false,
+        slots.help(if m.platform() == Some(Platform::Velocity) {
+            "How many players the whole network takes at once. Velocity turns away whoever comes after."
+        } else {
+            "How many players this server takes at once. Velocity sends nobody to a server that is full."
+        }),
+    );
     if m.platform() != Some(Platform::Velocity) {
         add(
             "Lobby menu",
             true,
             Field::new("menu", "Show in the lobby menu", Kind::Switch)
                 .default(m.menu.unwrap_or(m.label.is_some()))
-                .help("Off hides it from players. You can still move players there yourself."),
+                .help("Players find it in the menu that the lobby's compass opens. Off hides it from them; you can still move players there from this panel."),
         );
         let mut label = Field::new("label", "Name", Kind::Text);
         label.default = Some(m.label.clone().unwrap_or_else(|| m.name.clone()));
-        add("Lobby menu", true, label.help("How the menu and this panel call it."));
+        add(
+            "Lobby menu",
+            true,
+            label.help("The name players see in the lobby's menu, and the name this panel shows."),
+        );
         let mut icon = Field::new("icon", "Icon", Kind::Text);
         icon.default = Some(m.icon.clone().unwrap_or_else(|| "paper".into()));
         add(
             "Lobby menu",
             true,
-            icon.help("A Minecraft item, such as diamond_sword."),
+            icon.help(
+                "The Minecraft item that stands for it in the lobby's menu, such as diamond_sword or grass_block.",
+            ),
         );
         add(
             "Lobby menu",
@@ -70,7 +84,7 @@ pub fn standard(m: &Manifest) -> Vec<Setting> {
             Field::new("order", "Place", Kind::Number)
                 .range(-1000.0, 1000.0)
                 .default(m.order)
-                .help("Lower numbers come first."),
+                .help("Its place in the lobby's menu. Lower numbers come first."),
         );
     }
     let timeout = Field::new("start_timeout", "Start timeout in seconds", Kind::Number)
@@ -79,7 +93,7 @@ pub fn standard(m: &Manifest) -> Vec<Setting> {
     add(
         "Starting",
         true,
-        timeout.help("A start that takes longer is stopped and counts as failed. A large world may need more time."),
+        timeout.help("How long a start may take. A server that is not ready by then is stopped, counts as failed, and is tried again after a pause. A large world may need more time."),
     );
     out
 }

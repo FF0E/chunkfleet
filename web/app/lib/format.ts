@@ -30,6 +30,11 @@ export function percent(value: number) {
   return `${tenths.format(value)}%`;
 }
 
+// capital writes a program's name as a sentence begins: "paper 26.3 build 277" becomes "Paper 26.3 build 277".
+export function capital(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 // ticks shows how many ticks a second a world makes, such as "20" or "8".
 export function ticks(value: number) {
   return number.format(Math.round(value));

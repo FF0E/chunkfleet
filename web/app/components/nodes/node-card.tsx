@@ -20,6 +20,7 @@ import { request, sentence } from "~/lib/api";
 import { percent, size, used } from "~/lib/format";
 import { invalidateAll } from "~/lib/queries";
 import type { NodeInfo } from "~/lib/types";
+import { wayToCore } from "~/lib/ways";
 
 function Status({ node }: { node: NodeInfo }) {
   if (!node.enrolled) return <Badge variant="outline">Not installed</Badge>;
@@ -79,10 +80,19 @@ export function NodeCard({ node }: { node: NodeInfo }) {
             <Row label="Memory budget">{used(node.memory_planned_mb, node.memory_mb)} taken by its servers' limits</Row>
             <Row label="Servers">{node.instances}</Row>
             <Row label="Game address">
-              {node.game_address}, ports {node.port_min} to {node.port_max}
+              {node.game_address}, ports {node.port_min} to {node.port_max}.{" "}
+              <span className="text-muted-foreground">Velocity reaches its servers here, directly.</span>
             </Row>
-            <Row label="Core address">{node.core_used ?? (node.core_url || "The machines address")}</Row>
-            {node.compression && <Row label="Compression">On, to Velocity</Row>}
+            <Row label="Calls the core at">
+              {node.core_used ? (
+                <>
+                  {node.core_used}, <span className="text-muted-foreground">{wayToCore(node.core_used)}.</span>
+                </>
+              ) : (
+                node.core_url || "The address for machines"
+              )}
+            </Row>
+            {node.compression && <Row label="Compression">On, between Velocity and its servers</Row>}
             {node.update_command && (
               <Row label="Update">
                 <span className="flex flex-col items-start gap-1.5">

@@ -48,8 +48,9 @@ export default function Modules() {
             </EmptyMedia>
             <EmptyTitle>No modules yet</EmptyTitle>
             <EmptyDescription>
-              A module is something to run: Velocity, a lobby, a survival world. It comes as a zip with module.toml at
-              its top. Import from addresses takes a whole list of them at once.
+              A module is something to run: Velocity, which lets players into the network, a lobby, a survival world. It
+              comes as a zip. The README of chunkfleet-modules has a link for each module of a first network, and Import
+              from addresses takes them all at once.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -59,7 +60,10 @@ export default function Modules() {
       {layers.length > 0 && (
         <section className="flex flex-col gap-2">
           <h2 className="font-heading text-base font-semibold">Shared layers</h2>
-          <p className="text-sm text-muted-foreground">Copied before the modules that name them.</p>
+          <p className="text-sm text-muted-foreground">
+            A shared layer runs no server. Its files, such as a plugin that several servers need, are copied into every
+            module that names it, before that module's own files.
+          </p>
           <ul className="flex flex-col gap-1 text-sm">
             {layers.map((l) => (
               <li key={l.name}>

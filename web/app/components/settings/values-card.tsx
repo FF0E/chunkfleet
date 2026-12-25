@@ -47,8 +47,10 @@ export function ValuesCard({ values }: { values: NetworkValue[] }) {
       <CardHeader>
         <CardTitle>Values for all modules</CardTitle>
         <CardDescription>
-          Each fills the placeholder of its name, such as <code>{"${PG_HOST}"}</code>, in the files a module names. A
-          server takes a change at its next start.
+          What is the same for every server, such as where plugins find their database. A module's files use a value by
+          its name: <code>{"${PG_HOST}"}</code> becomes the value of PG_HOST each time a server starts, so a server
+          takes a change at its next start. An address here is used from every node. With servers on several machines it
+          must be one that all of them can reach, and not 127.0.0.1.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">

@@ -175,9 +175,16 @@ pub async fn one(State(app): State<Arc<App>>, Path(id): Path<Uuid>) -> Out {
         .filter(|p| velocity || p.instance == Some(id))
         .collect();
     here.sort_by_key(|p| p.name.to_lowercase());
+    // The machine's own addresses, which is where players reach a Velocity on it.
+    let addresses: Vec<String> = node
+        .and_then(|n| {
+            let seen = app.seen.lock().unwrap();
+            seen.get(&n).map(|s| s.report.facts.addresses.clone())
+        })
+        .unwrap_or_default();
     Ok(Json(json!({
         "id": id, "module": module.name, "label": m.label, "platform": m.platform,
-        "node": node, "node_name": node.and_then(|n| node_names.get(&n)),
+        "node": node, "node_name": node.and_then(|n| node_names.get(&n)), "node_addresses": addresses,
         "switched_on": module.switched_on,
         // Where its world lies on that node, as the agent lays its folders out.
         "folder": format!("/opt/{}/persistent/{id}", messages::NAME),

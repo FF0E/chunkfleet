@@ -2,13 +2,14 @@
 //! They are worked out afresh from the current state each time, so each disappears by itself when
 //! its problem is gone. Each one leads to the page where the problem can be seen or solved.
 
+use crate::agents::is_loopback;
 use crate::app::{App, SILENT};
 use crate::db::{self, keys};
-use crate::inventory;
+use crate::inventory::{self, Module};
 use messages::agent::{ExitKind, Platform, State};
 use messages::bridge::ProblemKind;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::IpAddr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
@@ -75,6 +76,12 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
     let machines = db::setting(&app.pool, keys::MACHINES_URL).await?.unwrap_or_default();
     // What each instance does, by the word of an agent that still calls.
     let mut states: HashMap<Uuid, State> = HashMap::new();
+    // The servers that still run with earlier settings.
+    let mut stale: HashSet<Uuid> = HashSet::new();
+    // The nodes on other machines than the core's: their agent calls the core on an address that is not a
+    // local one, and the machine has another name than the core's.
+    let mut elsewhere: HashSet<Uuid> = HashSet::new();
+    let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
     {
         let seen = app.seen.lock().unwrap();
         for node in nodes.iter().filter(|n| n.enrolled) {
@@ -88,6 +95,9 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
                 }
                 continue;
             };
+            if !is_loopback(&s.report.core) && s.report.facts.hostname != hostname.trim() {
+                elsewhere.insert(node.id);
+            }
             if s.at.elapsed() >= SILENT {
                 out.push(n(
                     format!("Node {name} has been silent for {}.", ago(s.at.elapsed())),
@@ -131,6 +141,9 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
             }
             for i in &s.report.instances {
                 states.insert(i.id, i.state);
+                if i.stale {
+                    stale.insert(i.id);
+                }
                 if i.state == State::Failed
                     && let Some(e) = &i.error
                 {
@@ -187,8 +200,16 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
             ProblemKind::Unreachable if states.get(&p.server).is_some_and(|s| *s != State::Running) => continue,
             ProblemKind::Unreachable => {
                 let since = p.since.duration_since(UNIX_EPOCH).map_or(now, |d| d.as_secs() as i64);
+                // A server takes a new game address or port only when it starts, and Velocity looks for it at
+                // the new one at once.
+                let cause = if stale.contains(&p.server) {
+                    "It still runs with earlier settings, as after a change of its node's game address or ports: \
+                     restart it"
+                } else {
+                    "A closed firewall or a wrong game address is the usual cause"
+                };
                 format!(
-                    "Velocity cannot reach {}: {}. A closed firewall or a wrong game address is the usual cause. Since {} ago.",
+                    "Velocity cannot reach {}: {}. {cause}. Since {} ago.",
                     label(&p.server),
                     p.detail,
                     ago(Duration::from_secs((now - since).max(0) as u64))
@@ -270,6 +291,37 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
             }
         }
     }
+    // A value such as the database's address is set once for all servers. One that means "this machine" leads
+    // each server to its own machine, which is right only on the machine the value was written for.
+    let local: Vec<(String, String)> = sqlx::query_as("SELECT name, value FROM network_values WHERE NOT secret")
+        .fetch_all(&app.pool)
+        .await?
+        .into_iter()
+        .filter(|(_, value): &(String, String)| is_loopback(value))
+        .collect();
+    for node in nodes.iter().filter(|n| elsewhere.contains(&n.id)) {
+        for (value, address) in &local {
+            let mut users = Vec::new();
+            for m in servers.iter().filter(|m| m.node == Some(node.id)) {
+                if placeholders(app, m, &modules).await.contains(value) {
+                    users.push(m.name.as_str());
+                }
+            }
+            if !users.is_empty() {
+                let text = format!(
+                    "{} on node {} {} {value}, which is {address}. On every machine that address means the \
+                     machine itself, and node {} is not the core's machine, so {} in the wrong place. On the \
+                     Settings page, give {value} an address that every node can reach.",
+                    users.join(" and "),
+                    node.name,
+                    if users.len() == 1 { "uses" } else { "use" },
+                    node.name,
+                    if users.len() == 1 { "it looks" } else { "they look" },
+                );
+                out.push(n(text, "/settings"));
+            }
+        }
+    }
     if modules.iter().any(|m| !m.layer) && db::setting(&app.pool, keys::LOBBY).await?.is_none() {
         let text = "No module is chosen as the lobby, so Velocity has nowhere to put players who join. Choose one on \
                     the Settings page.";
@@ -281,6 +333,25 @@ pub async fn list(app: &App) -> anyhow::Result<Vec<Notice>> {
         out.push(n(text.into(), "/instances"));
     }
     Ok(out)
+}
+
+/// The placeholders that the files of a module and of its shared layers use, read from their zips once.
+async fn placeholders(app: &App, module: &Module, all: &[Module]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let layers = all.iter().filter(|l| l.layer && module.manifest.base.contains(&l.name));
+    for m in std::iter::once(module).chain(layers) {
+        if let Some(known) = app.placeholders.lock().unwrap().get(&m.sha256) {
+            out.extend(known.iter().cloned());
+            continue;
+        }
+        let (zip, render) = (app.store.path(&m.sha256), m.manifest.render.clone());
+        let found = tokio::task::spawn_blocking(move || crate::modules::placeholders_of(&zip, &render)).await;
+        if let Ok(Ok(found)) = found {
+            out.extend(found.iter().cloned());
+            app.placeholders.lock().unwrap().insert(m.sha256.clone(), found);
+        }
+    }
+    out
 }
 
 fn unix_now() -> i64 {

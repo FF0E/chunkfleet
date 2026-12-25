@@ -5,7 +5,9 @@
 //!
 //! ```text
 //! core [serve] [--config FILE]                start the core
-//! core init [--config FILE] [options]         first set up: settings, and the admin password, shown once
+//! core init [--config FILE] [--value NAME=VALUE]... [--secret NAME=VALUE]...
+//!                                             first set up: the forwarding secret, values for all modules,
+//!                                             and the admin password, shown once
 //! core reset-password [--config FILE]         a new admin password, shown once
 //! core version
 //! ```
@@ -45,16 +47,18 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 
 #[tokio::main]
 async fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .with_target(false)
-        .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = args
         .first()
         .filter(|a| !a.starts_with("--"))
         .map(String::as_str)
         .unwrap_or("serve");
+    // The core says what it does while it serves. The other commands only say what they are asked for.
+    let level = if command == "serve" { "info" } else { "warn" };
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| level.into()))
+        .with_target(false)
+        .init();
     let config = || {
         Config::load(
             &flag(&args, "--config")
@@ -97,10 +101,6 @@ async fn main() {
 
 async fn serve(config: Config) -> Result<()> {
     let pool = db::open(&config.database).await?;
-    if let Some(password) = auth::ensure_password(&pool).await? {
-        // Only when there was none, as when `init` was skipped.
-        tracing::warn!("made the admin password, shown only this once: {password}");
-    }
     tokio::fs::create_dir_all(&config.data)
         .await
         .with_context(|| format!("cannot make {}", config.data.display()))?;
@@ -116,6 +116,7 @@ async fn serve(config: Config) -> Result<()> {
         resolving: Mutex::default(),
         waiting: Mutex::default(),
         bridge_jar: Mutex::default(),
+        placeholders: Mutex::default(),
         config: config.clone(),
     });
     tokio::spawn(resolve::run(app.clone()));
@@ -135,8 +136,19 @@ async fn serve(config: Config) -> Result<()> {
         messages::BUILD,
         config.listen
     );
+    ready();
     axum::serve(listener, router).await?;
     Ok(())
+}
+
+/// Tells systemd that the core answers now. The core's unit is of the type `notify`, so `systemctl start`
+/// returns at this moment, or says why the core did not get here.
+fn ready() {
+    if let Some(socket) = std::env::var_os("NOTIFY_SOCKET")
+        && let Ok(sender) = std::os::unix::net::UnixDatagram::unbound()
+    {
+        let _ = sender.send_to(b"READY=1", socket);
+    }
 }
 
 /// The command that makes a new admin password, as the install script lays things out.
@@ -144,33 +156,32 @@ fn reset_command() -> String {
     format!("sudo -u {0} /opt/{0}/core/core reset-password", messages::NAME)
 }
 
-/// First set up, run by the install script: the database's tables, the addresses, a forwarding
-/// secret, the values plugins need to reach PostgreSQL, and the admin password, shown once.
+/// First set up, run by the install script: a forwarding secret, the values the script names for all
+/// modules, such as where LuckPerms finds its database, and the admin password, shown once. What is there
+/// already stays, so it is safe to run again.
 async fn init(config: Config, args: &[String]) -> Result<()> {
     let pool = db::open(&config.database).await?;
-    for (flag_name, key) in [("--panel-url", keys::PANEL_URL), ("--machines-url", keys::MACHINES_URL)] {
-        if let Some(v) = flag(args, flag_name) {
-            db::set_setting(&pool, key, v.trim_end_matches('/')).await?;
-        }
-    }
     if db::setting(&pool, keys::FORWARDING_SECRET).await?.is_none() {
         db::set_setting(&pool, keys::FORWARDING_SECRET, &auth::new_token().replace('-', "")).await?;
     }
-    for (flag_name, name, secret) in [
-        ("--pg-host", "PG_HOST", false),
-        ("--pg-port", "PG_PORT", false),
-        ("--luckperms-db", "LUCKPERMS_DB", false),
-        ("--luckperms-user", "LUCKPERMS_DB_USER", false),
-        ("--luckperms-password", "LUCKPERMS_DB_PASSWORD", true),
-    ] {
-        if let Some(v) = flag(args, flag_name) {
-            sqlx::query("INSERT INTO network_values (name, value, secret) VALUES ($1, $2, $3) ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, secret = EXCLUDED.secret")
-                .bind(name)
-                .bind(v)
-                .bind(secret)
-                .execute(&pool)
-                .await?;
-        }
+    for pair in args.windows(2) {
+        let secret = match pair[0].as_str() {
+            "--value" => false,
+            "--secret" => true,
+            _ => continue,
+        };
+        let (name, value) = pair[1]
+            .split_once('=')
+            .with_context(|| format!("{} {} is not NAME=VALUE", pair[0], pair[1]))?;
+        sqlx::query(
+            "INSERT INTO network_values (name, value, secret) VALUES ($1, $2, $3) \
+             ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value, secret = EXCLUDED.secret",
+        )
+        .bind(name)
+        .bind(value)
+        .bind(secret)
+        .execute(&pool)
+        .await?;
     }
     match auth::ensure_password(&pool).await? {
         Some(password) => println!(

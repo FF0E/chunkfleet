@@ -80,6 +80,7 @@ export type Module = {
   slots: number;
   base: string[];
   build: string | null;
+  port: number | null; // a fixed port, as Velocity's for players
   lobby: boolean; // players join here
   versions: Version[];
   settings: Setting[];
@@ -143,6 +144,7 @@ export type InstanceDetail = {
   platform: string | null;
   node: string | null;
   node_name: string | null;
+  node_addresses: string[]; // the machine's own addresses
   switched_on: boolean;
   folder: string; // where its world lies on its node
   running: RunningInstance | null; // none while no agent reports it, as when it is off
@@ -169,8 +171,7 @@ export type Instances = { running: RunningInstance[]; history: HistoryEntry[]; s
 export type NetworkValue = { name: string; value: string | null; secret: boolean; has_value: boolean };
 
 export type Settings = {
-  panel_url: string | null;
-  machines_url: string | null;
+  machines_url: string | null; // for agents and bridges on other machines; empty means the panel's own
   lobby: string | null;
   forwarding_secret_set: boolean;
   values: NetworkValue[];

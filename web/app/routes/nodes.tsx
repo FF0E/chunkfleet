@@ -29,8 +29,9 @@ export default function Nodes() {
             </EmptyMedia>
             <EmptyTitle>No nodes yet</EmptyTitle>
             <EmptyDescription>
-              A node is a machine that runs servers. The machine the core is on can be one. Add node makes the command
-              to run there.
+              A node is a machine that runs game servers. A small program on it, the agent, calls the core and starts
+              and stops the servers as this panel says. The machine the core runs on can be a node too. Add node gives
+              you the one command to run on the machine.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

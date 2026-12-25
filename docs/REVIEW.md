@@ -99,13 +99,25 @@ After the lobby was chosen on Settings, six switches started six servers, and a 
 | A slow world | The panel says "running" while a world is frozen. Known since 22 December. | Show the tick rate on the server's page. |
 | A licence | The public repository has none. By law nobody else may then use or copy the code. | Nothing to do if that is intended. If others should use it, choose one, MIT or GPL for example. |
 
+## What the owner decided on 25 December 2026
+
+| What | Decision | What was done |
+|---|---|---|
+| Backups | Not for now. | Nothing. The README still says what to copy and how. |
+| Bans | A plugin for Velocity, later. | Nothing yet. The panel's kick goes through Chunkfleet's own bridge in Velocity. Minecraft's own server can ban, and the agent could ask it to, but such a ban counts on that one server only; a ban for the whole network has to sit in Velocity, which has none of its own. |
+| Servers that can read each other | Fence them in. | Every server runs as a Linux user of its own, inside systemd's fences. Fences alone turned out not to be enough while all servers shared one user. |
+| A slow world | One measure for every server: its tick rate. | The agent measures the ticks a second of every world on Paper, Fabric, Forge and NeoForge, and the panel shows the number, says Slow or Frozen, and has a notice. A server that does not run has no tick rate, and neither have Velocity, Folia and Pumpkin, which cannot be asked this way. |
+| A licence | Not for now. | Nothing. |
+
+Three more things were asked for on that day, and the design and the decisions describe each: install scripts that are short and use the system's own tools, descriptions in the panel that say what connects to what, and a look at whether Velocity and the lobby are modules like the others. They are, and can run on any node; what is special about them is listed in section 5 of the design.
+
 ## Smaller things that were noted and left
 
 * `VelocityBridge.java` has 580 lines. It is in clear sections and can be split when the minigames add to it.
 * The core writes its answers for the panel by hand, and the pages keep a hand written list of what to expect. A mistake between the two shows only in the browser. The new API test covers the core's side.
 * The bridge does not know which build it belongs to, so the panel cannot say that a Velocity runs an old one. It says that a restart is due, which leads to the same step.
 * The lobby's menu shows the first nine modules. A network with more needs a second row.
-* A removed server lies in the node's trash for a week, but the panel has no button to bring it back. Its world can be copied into a new server by hand.
+* A removed server lies in the node's trash for a week, but the panel has no button to bring it back. Its world can be copied into a new server by hand. Until 25 December 2026 the trash was never emptied either, which was found and fixed then.
 * The log of a stopped server shows one line from systemd about a file it could not open. It is harmless.
 
 ## What was not tested

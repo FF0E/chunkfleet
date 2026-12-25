@@ -87,7 +87,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=(dist/*-core-* dist/install-core.sh dist/SHA256SUMS dist/lobby.wasm)
+          files=(dist/*-core-* dist/install-core.sh dist/lobby.wasm)
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
           if [ "$TAG" = test ]; then
             gh release delete test --cleanup-tag --yes || true

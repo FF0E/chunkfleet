@@ -46,6 +46,8 @@ pub struct Problem {
     pub kind: ProblemKind,
     pub detail: String,
     pub since: SystemTime,
+    /// The instance whose bridge reported it.
+    pub by: Uuid,
 }
 
 /// What the panel shows of the live list.
@@ -443,6 +445,9 @@ impl World {
                 if let Some(s) = self.sessions.get_mut(&instance) {
                     s.protocol = Some(protocol);
                 }
+                // A bridge names the problems it still has right after its hello. What an earlier run of it
+                // reported is forgotten: a Velocity that started again does not know those to take them back.
+                self.problems.retain(|_, p| p.by != instance);
             }
             FromBridge::State {
                 state,
@@ -479,6 +484,7 @@ impl World {
                         kind,
                         detail,
                         since,
+                        by: instance,
                     },
                 );
                 self.witnessed_ends();
@@ -501,9 +507,10 @@ impl World {
             }
             FromBridge::Goodbye => {
                 // The server shuts down: an observed end for a game server. Velocity is not in
-                // the list of servers, so nothing changes for it.
+                // the list of servers, so nothing changes for it. What it reported goes with it.
                 self.ended(instance);
                 self.sessions.remove(&instance);
+                self.problems.retain(|_, p| p.by != instance);
             }
             FromBridge::Unknown => {}
         }
@@ -672,6 +679,29 @@ mod tests {
         w.entries.values_mut().for_each(|e| e.state = LiveState::Unknown);
         w.witnessed_ends();
         assert!(w.registry(true).instances.is_empty());
+    }
+
+    #[test]
+    fn a_velocity_that_starts_again_brings_its_own_problems() {
+        let mut w = World::default();
+        let velocity = Uuid::from_u128(5);
+        let problem = FromBridge::Problem {
+            server: Uuid::from_u128(1),
+            kind: ProblemKind::Unreachable,
+            detail: "refused".into(),
+        };
+        w.bridge(velocity, problem, Instant::now());
+        assert_eq!(w.snapshot(true).problems.len(), 1);
+        // The new Velocity never had this problem, so it would never report that it is over.
+        let hello = FromBridge::Hello {
+            protocol: 1,
+            instance: velocity,
+            version: "0".into(),
+            module: "velocity".into(),
+            slots: 1,
+        };
+        w.bridge(velocity, hello, Instant::now());
+        assert!(w.snapshot(true).problems.is_empty());
     }
 
     #[test]

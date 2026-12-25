@@ -109,6 +109,8 @@ pub async fn list(State(app): State<Arc<App>>) -> Out {
             "label": m.label, "icon": m.icon, "order": m.order, "platform": m.platform, "version": m.version,
             "persistent": m.persistent(), "bridge": m.bridge, "memory_mb": m.memory_mb(), "slots": m.slots,
             "base": m.base, "build": module.pin.as_ref().map(|p| &p.build),
+            // The port a module asks for, as Velocity does for the players' way in.
+            "port": m.port,
             "lobby": lobby.as_ref() == Some(&module.name),
             "versions": mine, "settings": described, "missing": missing,
             "node": module.node, "switched_on": module.switched_on, "restart": module.restart,
@@ -193,6 +195,14 @@ async fn add_version(app: &Arc<App>, tmp: &std::path::Path, origin: &str) -> Out
         .bind(&m.name)
         .execute(&mut *tx)
         .await?;
+    // A module that is made to be a lobby becomes the network's lobby while there is none.
+    if m.lobby {
+        sqlx::query("INSERT INTO settings (name, value) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING")
+            .bind(keys::LOBBY)
+            .bind(&m.name)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     app.resolve.notify_one();
     push_modules(app).await;
