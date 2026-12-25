@@ -48,7 +48,7 @@ One thing looked defensive and stays: the core reads the modules from the databa
 
 **A standard form.** Rust is formatted by rustfmt and the pages by Prettier, with lines of at most 120. Before, 333 lines of Rust were longer. clippy, Rust's checker for likely mistakes, had 12 remarks; they are settled, and any new one stops the build. `rust-toolchain.toml` names the exact Rust, so GitHub and a developer's machine build with the same one.
 
-**Checks that run by themselves.** The 56 Rust tests ran only when somebody remembered to run them. GitHub now runs the format checks, clippy, all 64 tests and a check of the shell scripts before it builds, and publishes nothing when one fails. One of the new tests starts the core against a real database and walks through the API, from the first sign in to the last removal. The first build with the checks took nine and a half minutes, since nothing was stored yet for the new Rust. Later builds should be much shorter; the next change will show.
+**Checks that run by themselves.** The 56 Rust tests ran only when somebody remembered to run them. GitHub now runs the format checks, clippy, all 64 tests and a check of the shell scripts before it builds, and publishes nothing when one fails. One of the new tests starts the core against a real database and walks through the API, from the first sign in to the last removal. The first build with the checks took nine and a half minutes, since nothing was stored yet for the new Rust. The next one took four, where a build without checks took two.
 
 **Notes for whoever maintains it.** `CLAUDE.md` at the top says where things are, which checks to run, and the rules of the code.
 
@@ -99,17 +99,67 @@ After the lobby was chosen on Settings, six switches started six servers, and a 
 | A slow world | The panel says "running" while a world is frozen. Known since 22 December. | Show the tick rate on the server's page. |
 | A licence | The public repository has none. By law nobody else may then use or copy the code. | Nothing to do if that is intended. If others should use it, choose one, MIT or GPL for example. |
 
-## What the owner decided on 25 December 2026
+## The round of 25 December 2026
+
+The owner answered the five open points above and asked for three more things: a look at whether Velocity and the lobby can be modules that run on any machine, install scripts that are short and use the system's own tools, and descriptions in the panel that really inform. This part says what came of each.
+
+### Velocity and the lobby as modules
+
+**They are modules already, and they can run on any node.** Each is a folder in chunkfleet-modules, a zip, and a page in the panel, and the field Node on that page chooses the machine, exactly as for a survival world. Nothing ties either of them to the core's machine. This was tried: Velocity was moved to a second machine, and a real client joined through it and stood in the lobby on the first.
+
+**Little about them is special, and each thing is handled on its own.** Section 5 of the design has the full list. In short:
+
+| What | How it is handled |
+|---|---|
+| Velocity is the way in for players. | Port 25565 must be open to the internet on its machine. Its module's page says so, and the page of the Velocity server shows that machine's addresses. |
+| Velocity carries Chunkfleet's bridge. | The agent adds the bridge at every start, on whatever node Velocity runs. |
+| Velocity and the servers with LuckPerms share one database. | All of them take its address from the same values on the Settings page, so they always use the same database. |
+| One module is the lobby. | The lobby module now says so itself and becomes the lobby without a step. Any other module can be made the lobby on its own page. |
+
+**One gap was found and closed.** After a first install the database's address is `127.0.0.1`, which is right only on the database's own machine. A Velocity on another machine would have looked for the database on itself, and nothing said so. The panel now warns, naming the server, the node and the value, and the README has the three commands that open PostgreSQL to a private network. In the test the warning went away after those steps, and LuckPerms on three servers was connected over the machine's address.
+
+**Two faults came up on the way and are fixed.** A Velocity that was restarted could leave "cannot reach" notices of its earlier run behind for good. And after a change of a node's game address, the panel blamed a firewall where the servers only needed their restart.
+
+**What stays built in.** A network has one Velocity, since the core takes the word of one proxy; several would change the core, not the modules. The bridge and the lobby's plugin are built with Chunkfleet, because they speak its message formats.
+
+### The five open points
 
 | What | Decision | What was done |
 |---|---|---|
 | Backups | Not for now. | Nothing. The README still says what to copy and how. |
-| Bans | A plugin for Velocity, later. | Nothing yet. The panel's kick goes through Chunkfleet's own bridge in Velocity. Minecraft's own server can ban, and the agent could ask it to, but such a ban counts on that one server only; a ban for the whole network has to sit in Velocity, which has none of its own. |
-| Servers that can read each other | Fence them in. | Every server runs as a Linux user of its own, inside systemd's fences. Fences alone turned out not to be enough while all servers shared one user. |
-| A slow world | One measure for every server: its tick rate. | The agent measures the ticks a second of every world on Paper, Fabric, Forge and NeoForge, and the panel shows the number, says Slow or Frozen, and has a notice. A server that does not run has no tick rate, and neither have Velocity, Folia and Pumpkin, which cannot be asked this way. |
+| Bans | A plugin for Velocity, later. | Nothing yet. The panel's kick goes through Chunkfleet's own bridge in Velocity. Minecraft's own server can ban, but such a ban counts on that one server only; a ban for the whole network has to sit in Velocity, which has none of its own. |
+| Servers that can read each other | Fence them in. | Every server runs as a Linux user of its own, inside systemd's fences. Fences alone turned out not to be enough: while all servers shared one user, a fenced server still read another's folder and secrets. What every server must know stays shared, which is the forwarding secret and the database password of LuckPerms. |
+| A slow world | One measure for every server: its tick rate. | The agent measures the ticks a second of every world on Paper, Fabric, Forge and NeoForge. The panel shows the number in the list and on the server's page, says Slow below 15 and Frozen below 1, and has a notice for both. A server that does not run has no tick rate instead of a number such as -1, and the panel says "Not running". Velocity has no world. Folia and Pumpkin cannot be asked this way, and their pages say so. |
 | A licence | Not for now. | Nothing. |
 
-Three more things were asked for on that day, and the design and the decisions describe each: install scripts that are short and use the system's own tools, descriptions in the panel that say what connects to what, and a look at whether Velocity and the lobby are modules like the others. They are, and can run on any node; what is special about them is listed in section 5 of the design.
+While the fences were tried, one more fault showed: a removed server's folder was never deleted from the trash after its week, because the helper was not allowed into the trash folder. It is now.
+
+### The install
+
+The core's install script takes no options and has 111 lines where it had 193. Every step is one of the system's own commands, shows its own output, and stops the script with its own error: `curl`, `useradd`, `apt-get install postgresql`, `psql`, `systemctl`. The admin password comes last.
+
+What went, and why: the options for the two public names and the tunnel's token, since Cloudflare's dashboard shows the command that installs its connector and one public name is enough; the options for a database elsewhere, since writing three lines of configuration first does the same; the change of PostgreSQL's connection limit; a database that only stage two will use; a checksum that came over the same connection as the program; the search for the first version of Chunkfleet; the checks for root, systemd and the processor, which the commands themselves make; and the loop that waited for the core, since the core now tells systemd when it is ready.
+
+The node's script makes no shared user any more. On a cleared machine both scripts ran through, and six servers ran a minute after the modules were switched on.
+
+### The panel's words
+
+The Settings page begins with a list of every connection of the network: the browser to the panel, the nodes to the core, players to Velocity, Velocity to the servers, and the servers to the database. Each line has the address that is really in use and says whether the way is direct or leads through Cloudflare.
+
+Each address in a node's settings says who uses it, what it connects to, and what is right for this node, such as "Velocity runs on this node, so 127.0.0.1 is right". A server's page says where it is reached. The help of every standard setting says what the setting does and what follows from it.
+
+The setting "Panel address" is gone, since nothing ever read it. The address for machines is now needed only when the panel's own name is locked behind Cloudflare Access.
+
+### What this update asks of a running network
+
+1. **Run the same update commands as before.** The command for the core has no options any more. Servers keep running.
+2. **Restart every server once, when it suits.** Only then does it get its own user and its fences. Velocity is marked for a restart anyway, for its new bridge.
+3. **Take the new lobby after that.** Its module now says that it is a lobby, which only the new core understands.
+4. **The user `mc` is no longer used.** Once every server has been restarted, `sudo userdel mc` removes it.
+
+### What was not tested in this round
+
+A real machine, real accounts, and Cloudflare, whose connector command was not run. The second machine was a second systemd on the same test machine, under another name and behind a stand in for the public address, so the network between two real machines was not tried either. The test machine has Ubuntu 24.04 with systemd 255; Debian was not tried.
 
 ## Smaller things that were noted and left
 
